@@ -9,6 +9,10 @@ final class Numbers {
     private var tags = Tags([], in: .zero) { _ in 0 }, watch: Task<Void, Error>?
     /// The part of the screen that is seen of the window.
     private var area = CGRect.zero
+    /// Whether that window is still the one in front at a place. Behind another one everything in it stays where it is.
+    var isInFront: (CGPoint) -> Bool = { _ in true }
+    /// The request whose things have the numbers. Nil when everything has one.
+    private(set) var request: String?
 
     /// Tests pass a panel that never comes on screen, and where each control is.
     init(panel: NSPanel? = nil, frame: ((Int) async -> CGRect?)? = nil) {
@@ -22,37 +26,44 @@ final class Numbers {
 
     /// Looked up again, because the page may have moved.
     func place(of tag: Tags.Tag) async -> CGPoint? {
-        let frame = await frame(tag.control)?.intersection(area)
-        return frame.flatMap { $0.isEmpty ? nil : CGPoint(x: $0.midX, y: $0.midY) }
+        guard let frame = await frame(tag.control)?.intersection(area), !frame.isEmpty else { return nil }
+        let place = CGPoint(x: frame.midX, y: frame.midY)
+        return isInFront(place) ? place : nil
     }
 
-    func show() async throws {
-        guard let app = NSWorkspace.shared.frontmostApplication, let window = frontWindow(of: app.processIdentifier), let main = NSScreen.screens.first,
+    /// On everything, or only on what a request like "click Reply" calls by name. Reading a window can take a second, and
+    /// `isWanted` says whether anybody still wants it then.
+    func show(for request: String? = nil, isWanted: () -> Bool) async throws {
+        guard let app = NSWorkspace.shared.frontmostApplication, let front = windows().first(where: { $0.app == app.processIdentifier }), let main = NSScreen.screens.first,
               !Capture.staysOut(app.processIdentifier, app.bundleIdentifier ?? "") else { throw ActionError.refused("There is no window to number.") }
         // They have asked for it, so it may take longer than for a look.
-        let controls = await reader.read(app.processIdentifier, within: .seconds(1))?.controls ?? []
+        let window = front.frame, controls = await reader.read(app.processIdentifier, within: .seconds(1))?.controls ?? []
+        guard isWanted() else { throw ActionError.stopped }
         // Counted from the top left, as events are.
         let screens = NSScreen.screens.map { ($0.frame, CGRect(x: $0.frame.minX, y: main.frame.maxY - $0.frame.maxY, width: $0.frame.width, height: $0.frame.height)) }
         guard let (frame, screen) = screens.first(where: { $0.1.contains(CGPoint(x: window.midX, y: window.midY)) }) ?? screens.first else { return }
         panel.setFrame(frame, display: false)
-        await show(controls, in: window.intersection(screen), on: screen)
+        isInFront = { place in windows().first { $0.frame.contains(place) }?.number == front.number }
+        await show(controls, chosen: request.map { ByName.called($0, in: controls) }, in: window.intersection(screen), on: screen)
         guard isShown else { throw ActionError.refused("This window does not say what can be clicked. Say what you want instead.") }
+        self.request = request
     }
 
-    func show(_ controls: [Control], in area: CGRect, on screen: CGRect) async {
-        (self.area, tags) = (area, Tags(controls, in: area, width: NumbersView.width))
+    func show(_ controls: [Control], chosen: Set<Int>? = nil, in area: CGRect, on screen: CGRect) async {
+        (self.area, tags) = (area, Tags(controls, chosen: chosen, in: area, width: NumbersView.width))
         guard isShown else { return hide() }
         panel.contentView = NumbersView(tags: tags, area: screen)
         panel.orderFrontRegardless()
         // A few of them tell whether the page still stands where it did.
         let some = stride(from: 0, to: tags.all.count, by: max(tags.all.count / 5, 1)).map { tags.all[$0] }
-        var places: [CGPoint?] = []
-        for tag in some { places.append(await place(of: tag)) }
+        var frames: [CGRect?] = []
+        for tag in some { frames.append(await frame(tag.control)) }
         watch?.cancel()
         watch = Task { [weak self] in
             for _ in 0..<100 {
                 try await Task.sleep(for: .milliseconds(300))
-                for (tag, place) in zip(some, places) where await self?.place(of: tag) != place { return self?.hide() ?? () }
+                guard self?.isInFront(CGPoint(x: area.midX, y: area.midY)) == true else { break }
+                for (tag, frame) in zip(some, frames) where await self?.frame(tag.control) != frame { return self?.hide() ?? () }
             }
             self?.hide()
         }
@@ -63,7 +74,7 @@ final class Numbers {
 
     func hide() {
         watch?.cancel()
-        tags = Tags([], in: .zero) { _ in 0 }
+        (tags, request) = (Tags([], in: .zero) { _ in 0 }, nil)
         panel.orderOut(nil)
         panel.contentView = nil
     }

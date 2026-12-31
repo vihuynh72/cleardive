@@ -1,15 +1,21 @@
 import AppKit
 
-/// The frame of an app's window that is nearest to the person, in global points from the top left, as events are.
-@MainActor func frontWindow(of app: pid_t?) -> CGRect? { windows(of: app).first }
+/// A window on the screen, or a sheet. Its frame is in global points from the top left, as events are.
+struct ScreenWindow { let number: Int, app: pid_t, frame: CGRect }
 
-/// The frames of all its windows on the screen, sheets included, from front to back.
-@MainActor func windows(of app: pid_t?) -> [CGRect] {
+/// All of them, from front to back.
+@MainActor func windows() -> [ScreenWindow] {
     let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
         as? [[String: Any]] ?? []
-    return windows.filter { $0[kCGWindowOwnerPID as String] as? pid_t == app && $0[kCGWindowLayer as String] as? Int == 0 }
-        .compactMap { ($0[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) } }
+    return windows.filter { $0[kCGWindowLayer as String] as? Int == 0 }.compactMap { window in
+        guard let number = window[kCGWindowNumber as String] as? Int, let app = window[kCGWindowOwnerPID as String] as? pid_t, let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+              let frame = CGRect(dictionaryRepresentation: bounds) else { return nil }
+        return ScreenWindow(number: number, app: app, frame: frame)
+    }
 }
+
+/// The frame of an app's window that is nearest to the person.
+@MainActor func frontWindow(of app: pid_t?) -> CGRect? { windows().first { $0.app == app }?.frame }
 
 /// Whether macOS has a question on the screen, about a permission or for a password. Only the person may answer those.
 func macOSAsks() -> Bool {

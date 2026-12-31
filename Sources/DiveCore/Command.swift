@@ -52,6 +52,8 @@ public enum Command: Equatable, Sendable {
     case window(Place), minimize
     /// A number on everything that can be clicked, and a click on one of them.
     case showNumbers, hideNumbers, pick(Int, button: MouseButton = .left, count: Int = 1)
+    /// The same only on what a request like "click Reply" calls by name.
+    case number(String)
     case brighter, dimmer
     case volumeUp, volumeDown
     /// 0 to 100.

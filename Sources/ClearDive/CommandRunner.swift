@@ -34,26 +34,30 @@ final class CommandRunner {
         }
         switch command {
         case .scroll(let direction, let distance):
-            let isNumbered = numbers.isShown
+            let isNumbered = numbers.isShown, request = numbers.request
             numbers.hide()
             try await scroll(direction, distance, ticket)
             // The one they are looking for was further down.
             if isNumbered {
                 try await Task.sleep(for: .milliseconds(150))
-                try await numbers.show()
+                // Nothing may be called that down there.
+                try? await number(request, ticket)
             }
         case .keepScrolling(let direction): try await keepScrolling(direction, ticket)
         case .open(let name): try await apps.open(name)
         case .lastApp: try await apps.openLast()
         case .window(let place): try await Windows.put(place)
-        case .showNumbers: try await numbers.show()
+        case .showNumbers: try await number(nil, ticket)
+        case .number(let request): try await number(request, ticket)
         case .hideNumbers: numbers.hide()
         case .pick(let number, let button, let count):
             guard let tag = numbers.tag(number) else { throw ActionError.refused("There is no number \(number).") }
+            // Also after a stop.
+            defer { numbers.hide() }
             // What cannot be taken back is on show for a moment, for as long as it can still be stopped.
-            if tag.isFinal, count == 1, button == .left {
+            if tag.isFinal, button == .left {
                 numbers.pointOut(number)
-                try await Task.sleep(for: .milliseconds(600))
+                try await runner.hold(for: .milliseconds(600), ticket: ticket)
             }
             guard let place = await numbers.place(of: tag) else { throw ActionError.refused("Number \(number) is no longer there.") }
             // First, or the click could look as if it had done nothing.
@@ -64,6 +68,10 @@ final class CommandRunner {
         case .unmute: setVolume("output muted false")
         default: break
         }
+    }
+
+    private func number(_ request: String?, _ ticket: Gate.Ticket) async throws {
+        try await numbers.show(for: request) { runner.isOpen(ticket) }
     }
 
     // MARK: Scrolling

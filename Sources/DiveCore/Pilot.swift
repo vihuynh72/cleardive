@@ -24,6 +24,8 @@ public actor Pilot {
         case dictates
         /// What was heard was not meant for the computer.
         case ignored
+        /// Many things have the name that the request calls, and only the person knows which one is meant.
+        case several(String)
         case finished(String)
         case failed(String)
     }
@@ -173,6 +175,13 @@ public actor Pilot {
                 idle = 0
             }
             words = nil
+            if isAtTheRequest, let request = said.last, ByName.areSeveral(for: request, in: scene) {
+                clear = false
+                while !isMeant, words == nil { try await Task.sleep(for: .milliseconds(4), tolerance: .zero) }
+                // Or there was more to come.
+                if words == nil { return tell(.several(request)) }
+                continue
+            }
             let lines = noted.filter { known.insert($0).inserted }
             noted = []
             if !lines.isEmpty { news.append(.noted(lines)) }

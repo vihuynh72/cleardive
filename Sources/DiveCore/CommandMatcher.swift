@@ -32,7 +32,8 @@ public enum CommandMatcher {
 
     /// What somebody picks while the numbers are shown, as in "seven", "click number 12" or "double click three".
     public static func pick(in text: String) -> Command? {
-        var said = trimmed(trimmed(words(in: text), start: openers), end: closers)
+        // "Too" is a two here.
+        var said = trimmed(trimmed(words(in: text), start: openers), end: closers.subtracting(["too"]))
         let ways: [(String, MouseButton, Int)] = [("double click", .left, 2), ("right click", .right, 1), ("click", .left, 1), ("press", .left, 1), ("tab", .left, 1),
                                                   ("open", .left, 1), ("pick", .left, 1), ("take", .left, 1), ("select", .left, 1), ("choose", .left, 1)]
         let way = ways.first { phrase(said.prefix($0.0.split(separator: " ").count)) == $0.0 }
@@ -260,6 +261,7 @@ public enum CommandMatcher {
         for what in ["your menu", "the clear dive menu", "your settings", "the clear dive settings", "clear dive settings"] {
             add(.menu(""), "\(what)|open \(what)|show \(what)|show me \(what)")
         }
+        add(.menu("What you can say"), "what can i say|what can i say to you|what can you do|what do you understand|show me what you can do|show me what i can say")
         add(.showNumbers, "show numbers|show the numbers|show me numbers|show me the numbers|numbers|number everything|show number")
         add(.hideNumbers, "hide numbers|hide the numbers|no numbers|numbers off|hide number")
         for what in ["window", "the window", "this window"] {

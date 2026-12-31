@@ -2,15 +2,35 @@ import CoreGraphics
 
 /// Answers "click Sign in" without a model, when exactly one thing in view has that name. In doubt there is no answer, because
 /// a wrong click costs more than a short wait.
-enum ByName {
+public enum ByName {
     /// The steps, as a model would write them. `isClear` when nothing else in view begins with that name, so that nobody has to
     /// wait whether more of it comes.
     static func plan(for request: String, in scene: Scene) -> (steps: String, isClear: Bool)? {
         // In a list that was cut off, the only one can be one of many.
-        guard scene.isWhole, let (click, name, kind) = wish(in: request), !letters(name).isEmpty else { return nil }
-        let inView = scene.controls.enumerated().filter { _, control in
-            scene.picture.map { !control.frame.intersection($0.area).isEmpty } ?? true
-        }
+        guard scene.isWhole, let (click, name, _) = wish(in: request) else { return nil }
+        let inView = inView(scene), same = called(request, among: inView), wanted = letters(name)
+        guard let one = same.min(by: { $0.element.frame.width < $1.element.frame.width }),
+              // A button often lies in a link with the same name, and it does not matter which of them is clicked.
+              same.allSatisfy({ $0.offset == one.offset || $0.element.frame.intersects(one.element.frame) }) else { return nil }
+        // Whoever made the page has made the name, and a line of it must not become a step.
+        let label = one.element.name.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(40)
+        let isClear = !inView.contains { letters($0.element.name).count > letters(one.element.name).count && letters($0.element.name).starts(with: wanted) }
+        let notice = same.contains { mayBeFinal($0.element) } ? "careful Clicking \(label)\n" : ""
+        return ("\(notice)\(click) #\(one.offset + 1)\ndone Clicked \(label)", isClear)
+    }
+
+    /// Whether so many have the name that nobody but the person can know which one is meant. Of two, a model mostly knows it.
+    static func areSeveral(for request: String, in scene: Scene) -> Bool {
+        var places: [CGRect] = []
+        for (_, control) in called(request, among: inView(scene)) where !places.contains(where: control.frame.intersects) { places.append(control.frame) }
+        return places.count > 2
+    }
+
+    /// Which of them the request calls by name, by their place in the list.
+    public static func called(_ request: String, in controls: [Control]) -> Set<Int> { Set(called(request, among: Array(controls.enumerated())).map(\.offset)) }
+
+    private static func called(_ request: String, among controls: [(offset: Int, element: Control)]) -> [(offset: Int, element: Control)] {
+        guard let (_, name, kind) = wish(in: request), !letters(name).isEmpty else { return [] }
         let wanted = letters(name)
         // Only as it is written. By its sound "exit" is "accept", and "past" is "post".
         let ways: [(Control) -> Bool] = [
@@ -21,15 +41,11 @@ enum ByName {
             // A number beside it changes all the time, as in "Inbox 12".
             { letters($0.name.replacing(#/\b\d[\d.,]*\b/#, with: "")) == wanted },
         ]
-        guard let same = ways.lazy.map({ way in inView.filter { way($0.element) } }).first(where: { !$0.isEmpty }),
-              let one = same.min(by: { $0.element.frame.width < $1.element.frame.width }),
-              // A button often lies in a link with the same name, and it does not matter which of them is clicked.
-              same.allSatisfy({ $0.offset == one.offset || $0.element.frame.intersects(one.element.frame) }) else { return nil }
-        // Whoever made the page has made the name, and a line of it must not become a step.
-        let label = one.element.name.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(40)
-        let isClear = !inView.contains { letters($0.element.name).count > letters(one.element.name).count && letters($0.element.name).starts(with: wanted) }
-        let notice = same.contains { mayBeFinal($0.element) } ? "careful Clicking \(label)\n" : ""
-        return ("\(notice)\(click) #\(one.offset + 1)\ndone Clicked \(label)", isClear)
+        return ways.lazy.map { way in controls.filter { way($0.element) } }.first { !$0.isEmpty } ?? []
+    }
+
+    private static func inView(_ scene: Scene) -> [(offset: Int, element: Control)] {
+        scene.controls.enumerated().filter { _, control in scene.picture.map { !control.frame.intersection($0.area).isEmpty } ?? true }
     }
 
     /// Whether it is worth a look before a model is asked.

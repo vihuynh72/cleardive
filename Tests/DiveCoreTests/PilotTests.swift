@@ -18,12 +18,16 @@ private final class PretendDesk: Desk {
     let isSeen: Bool
     /// How long one step takes, and how long it takes to see that it has changed something.
     let pace: Duration, patience = Mutex(Duration.zero)
+    /// What stands there, one below the other.
+    let names: [String]
 
-    init(pace: Duration = .zero, isFrozen: Bool = false, isSeen: Bool = false) { (self.pace, self.isFrozen, self.isSeen) = (pace, isFrozen, isSeen) }
+    init(pace: Duration = .zero, isFrozen: Bool = false, isSeen: Bool = false, names: [String] = ["One", "Two"]) {
+        (self.pace, self.isFrozen, self.isSeen, self.names) = (pace, isFrozen, isSeen, names)
+    }
 
     func see() async throws -> Scene {
         if questions.withLock({ $0 -= 1; return $0 >= 0 }) { throw DeskError.person }
-        return Scene(app: "Pretend", title: isFrozen ? "" : "\(done.withLock { $0.count })", controls: ["One", "Two"].map { Control(kind: "button", name: $0, frame: .zero) },
+        return Scene(app: "Pretend", title: isFrozen ? "" : "\(done.withLock { $0.count })", controls: names.enumerated().map { Control(kind: "button", name: $1, frame: CGRect(x: 0, y: 40 * $0, width: 80, height: 30)) },
               picture: isSeen ? .init(jpeg: .init(), size: .zero, area: .zero) : nil)
     }
 
@@ -210,6 +214,24 @@ private final class ScriptedModel: DriverSource, Driver {
         let desk = PretendDesk(), model = ScriptedModel("done No")
         await pilot(desk, model).run("click Two")
         #expect(desk.done.withLock { $0 } == [.click(.control(2))] && model.asked.withLock { $0.isEmpty } && model.ended.withLock { $0 } == 0)
+    }
+
+    /// The model could only guess. Nothing happens before the person is done, and more words can say which one is meant.
+    @Test func manyOfOneNameGetNumbers() async throws {
+        let desk = PretendDesk(names: ["Reply", "Share", "Reply", "Reply"]), model = ScriptedModel("click #3\ndone Ok")
+        let first = pilot(desk, model), work = Task { await first.run("click Reply", isMeant: false) }
+        try await Task.sleep(for: .milliseconds(40))
+        await first.confirm()
+        await work.value
+        try await events.wait(for: .several("click Reply"))
+        #expect(model.asked.withLock { $0.isEmpty } && desk.done.withLock { $0.isEmpty })
+
+        let second = pilot(desk, model), more = Task { await second.run("click Reply", isMeant: false) }
+        try await Task.sleep(for: .milliseconds(40))
+        await second.hear("click Reply below the comment of Sam")
+        await second.confirm()
+        await more.value
+        #expect(desk.done.withLock { $0 } == [.click(.control(3))] && model.asked.withLock { $0.count } == 1)
     }
 
     /// The text comes with the first look when the request is about it, and otherwise when the model asks for it.

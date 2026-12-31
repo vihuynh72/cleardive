@@ -74,6 +74,8 @@ final class Conversation {
     private var hasStoppedTheAI = false
     /// The AI has brought the caret to where they want to dictate.
     private var dictatesNext = false
+    /// A request that is over, because many things have the name that it calls.
+    private var several: String?
     /// What a line of the app's menu does that is called like this, while the menu is open, and how it opens.
     /// The second one says whether the name may be misheard.
     var menuLine: (String, Bool) -> (@MainActor () -> Void)? = { _, _ in nil }, openMenu = {}
@@ -121,6 +123,7 @@ final class Conversation {
             self?.speak($0)
         }
         assistant.onDictate = { [weak self] in self?.dictatesNext = true }
+        assistant.onSeveral = { [weak self] in self?.several = $0 }
         assistant.isDictating = { [weak self] in self?.scribe != nil }
         assistant.onEnd = { [weak self] in
             self?.hush()
@@ -128,6 +131,8 @@ final class Conversation {
             self?.scribe?.forget()
             self?.typeWhatWaited()
             if self?.dictatesNext == true { self?.dictate() }
+            if let request = self?.several { self?.carryOut(.number(request)) }
+            self?.several = nil
         }
         escape.act = { [weak self] in
             guard let self else { return }
@@ -586,7 +591,9 @@ final class Conversation {
         latest += 1
         switch command {
         case .model(let name): return switchModel(to: name)
-        case .menu(let name): return name.isEmpty ? openMenu() : menuLine(name, true)?() ?? ()
+        case .menu(let name):
+            if name.isEmpty || menuLine(name, true) == nil { openMenu() }
+            return menuLine(name, true)?() ?? ()
         case .news: return tell(jobs.news)
         case .stopWork:
             tell(jobs.going.isEmpty ? jobs.news : command.summary)
@@ -598,7 +605,7 @@ final class Conversation {
         }
         // They stand where things were before.
         switch command {
-        case .pick, .scroll: break
+        case .pick, .scroll, .number: break
         default: commands.numbers.hide()
         }
         let mine = latest, wasOpen = isOpen

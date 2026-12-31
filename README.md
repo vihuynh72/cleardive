@@ -19,7 +19,7 @@ Say what you want done. Commands it knows run at once, on your Mac, without any 
 | "turn the brightness down" | It changes the brightness of the screen |
 | "stop" | It ends whatever is going on |
 
-When you name something on the screen, as in "click Sign in" or "press the Save button", your Mac finds it and clicks it itself, half a second after your last word. It does that only when exactly one thing in view has that name. A button that may send, pay or delete something is shown for 0.6 seconds first, like everything that cannot be taken back.
+When you name something on the screen, as in "click Sign in" or "press the Save button", your Mac finds it and clicks it itself, half a second after your last word. It does that only when exactly one thing in view has that name. When three or more do, as with "click Reply" below a post, each gets a number, and you say which. A button that may send, pay or delete something is shown for 0.6 seconds first, like everything that cannot be taken back.
 
 Everything else goes to an AI model, to Claude unless you choose another one: "open the comments of the top story", "search for B-trees and open the article", "fill this in: Sam Rivera, sam@example.com, Oakland, then save it". It looks at the window in front, and clicks and types with a cursor of its own while the notch says what it is doing. Your pointer stays yours. When you click or type, it steps back, and it goes on once you pause.
 
@@ -27,7 +27,7 @@ It asks for no confirmation. "Stop", Escape or a click on the notch ends it at a
 
 You can also call it. Switch on "Listen for “Clear Dive”" under "Voice" in the menu, and "Clear Dive, open the top story" works from across the room, in one breath. After that the microphone stays open for what you say next. While a film or music plays, every request needs the phrase, because films talk too. When you have called it that way, it says answers aloud: "Clear Dive, how long does it take to drive to Santa Cruz?" The voice runs on your Mac as well.
 
-When you cannot talk, move the pointer onto the notch and press the keyboard beside "Click to talk". The icon next to it begins a dictation. The three dots open the menu: what was done today, the jobs and the settings. So do a right-click on the notch, the icon in the menu bar, and "show me your settings". While the menu is open, you can say its lines: "model", "Opus 5.6", "back", "close".
+When you cannot talk, move the pointer onto the notch and press the keyboard beside "Click to talk". The icon next to it begins a dictation. The three dots open the menu: what was done today, the jobs and the settings. So do a right-click on the notch, the icon in the menu bar, and "show me your settings". "What can I say?" opens a page with examples. While the menu is open, you can say its lines: "model", "Opus 5.6", "back", "close".
 
 It looks things up while it works. "Draft a task list for my team since the last meeting, in Word": while Word opens, a second Claude reads your meeting notes, and then the list goes in. It can read what you have connected at claude.ai (Granola, Gmail, Google Calendar and Google Drive), your documents, your projects with their notes, and the web. It cannot send or change anything there.
 
