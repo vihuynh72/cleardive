@@ -15,16 +15,24 @@ Say what you want done. Commands it knows run at once, on your Mac, without any 
 | "play", "pause", "volume forty", "mute" | It changes what you hear |
 | "stop" | It ends whatever is going on |
 
-Everything else goes to Claude: "open the comments of the top story", "search for B-trees and open the article", "fill this in: Sam Rivera, sam@example.com, Oakland, then save it". It looks at the window in front, and clicks and types with a cursor of its own while the notch says what it is doing. Your pointer stays yours. When you click or type, it steps back, and it goes on once you pause.
+Everything else goes to an AI model, to Claude unless you choose another one: "open the comments of the top story", "search for B-trees and open the article", "fill this in: Sam Rivera, sam@example.com, Oakland, then save it". It looks at the window in front, and clicks and types with a cursor of its own while the notch says what it is doing. Your pointer stays yours. When you click or type, it steps back, and it goes on once you pause.
 
 It asks for no confirmation. "Stop", Escape or a click on the notch ends it at any moment. The microphone closes when you click the notch again, or after 30 seconds without a word.
+
+## Which model does it
+
+The menu bar icon has a "Model" menu, and you can also just say it: "switch to Haiku", "use Opus". The next request goes to the new one.
+
+- **Your Claude plan:** Sonnet 5.6 to start with, or Sonnet 5.5, Haiku 5.5, Opus 5.6 or Fable 5.2.
+- **With a key:** the same models through the Claude API, three from OpenAI, and any other server that speaks OpenAI's chat completions. These cost what the provider asks. The key stays in the keychain of your Mac.
+- **On this Mac:** what Ollama and LM Studio have, as long as it can see pictures.
 
 ## What leaves your Mac
 
 - Your Mac turns speech into text itself. No sound leaves it, and none is kept, unless you turn on "Keep recordings for 3 days" in the menu. Then your sentences stay in a folder on this Mac for that long, so that you can check what was misheard.
-- For a request that goes to Claude, Anthropic gets your words, a picture of the screen, and the names of the buttons, links and fields in the window in front with what the fields hold. For a known command nobody gets anything.
+- For a request that goes to a model, whoever runs that model gets your words, a picture of the screen, and the names of the buttons, links and fields in the window in front with what the fields hold. That is Anthropic to start with, and nobody when the model runs on your Mac. A server that you add gets no picture until you allow it in the menu. For a known command nobody gets anything.
 - Password managers are cut out of the picture, and what is in a password field is never read.
-- Claude runs through the Claude Code that you have installed and signed in to, on your own plan. Clear Dive uses no API key and stops when the plan is used up, so it adds no cost.
+- On your Claude plan it runs through the Claude Code that you have installed and signed in to. It never pays with an API key there, and it stops when the plan is used up, so it adds no cost.
 
 ## Build it
 
