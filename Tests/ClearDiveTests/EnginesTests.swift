@@ -123,33 +123,24 @@ extension ServerTests {
             #expect(driver.request([]).timeoutInterval == 100)
         }
 
-        @Test func theMenuFollowsTheKeysAndTheChoice() throws {
-            let engines = engines(), menu = ModelMenu(engines: engines), list = try #require(menu.item.submenu)
-            func titles(isOn: Bool? = nil) -> [String] {
-                menu.menuNeedsUpdate(list)
-                return list.items.filter { !$0.isSeparatorItem && (isOn == nil || ($0.state == .on) == isOn) }.map(\.title)
-            }
-            func press(_ title: String) throws {
-                let item = try #require(list.item(withTitle: title))
-                _ = item.target?.perform(item.action, with: item)
-            }
-            let plan = ["Your Claude plan", "Sonnet 5.6", "Sonnet 5.5", "Haiku 5.5", "Opus 5.6", "Fable 5.2"]
-            let add = ["Add a key for Claude API…", "Add a key for OpenAI…", "Add another server…"]
-            #expect(titles() == plan + add)
+        @Test func theListFollowsTheKeysAndTheChoice() throws {
+            let engines = engines(), plan = ["Sonnet 5.6", "Sonnet 5.5", "Haiku 5.5", "Opus 5.6", "Fable 5.2"]
+            func names() -> [String] { engines.all.map(\.name) }
+            #expect(names() == plan && engines.providers.isEmpty)
             try keychain.save("not-a-real-key", for: "OpenAI")
-            #expect(titles() == plan + ["With a key", "GPT-6 Luna", "GPT-6.1 Terra", "GPT-6.2 Sol"] + add + ["Remove key for OpenAI"])
-            try press("GPT-6 Luna")
-            #expect(titles(isOn: true) == ["GPT-6 Luna"])
-            try press("Remove key for OpenAI")
-            #expect(titles(isOn: true) == ["Sonnet 5.6"] && titles() == plan + add)
+            #expect(names() == plan + ["GPT-6 Luna", "GPT-6.1 Terra", "GPT-6.2 Sol"] && engines.providers == ["OpenAI"])
+            try engines.choose(try #require(engines.all.first { $0.name == "GPT-6 Luna" }))
+            #expect(engines.chosen.name == "GPT-6 Luna")
+            engines.removeKey(for: "OpenAI")
+            #expect(engines.chosen.name == "Sonnet 5.6" && names() == plan)
             // What was allowed before does not count for a server that is added again.
             for _ in 0..<2 {
                 try engines.addServer(at: example, model: "org/big", key: "not-a-real-key")
-                #expect(titles(isOn: true) == ["big"] && !engines.maySeeScreen)
-                try press("May see pictures of my screen")
-                #expect(titles(isOn: true) == ["big", "May see pictures of my screen"] && self.engines().maySeeScreen)
-                try press("Remove key for api.example.com")
-                #expect(titles(isOn: true) == ["Sonnet 5.6"] && titles() == plan + add)
+                #expect(engines.chosen.name == "big" && !engines.maySeeScreen)
+                engines.toggleSight()
+                #expect(engines.maySeeScreen)
+                engines.removeKey(for: engines.chosen.provider)
+                #expect(names() == plan)
             }
         }
 
