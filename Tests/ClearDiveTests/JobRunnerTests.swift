@@ -62,7 +62,8 @@ import Testing
 
     private var parts: JobRunner.Parts {
         JobRunner.Parts(program: { [base] in base.appending(path: "claude") }, path: { "/usr/bin:/bin" }, limit: .seconds(10),
-                        glance: .milliseconds(20), pause: .milliseconds(50), mostTrouble: 4, battery: { nil }, look: 0.1)
+                        glance: .milliseconds(20), pause: .milliseconds(50), mostTrouble: 4, battery: { nil }, look: 0.1,
+                        about: { ["Likes short words"] }, log: WorkLog(folder: base.appending(path: "log")))
     }
 
     /// Each of them stands for a conversation.
@@ -424,5 +425,27 @@ import Testing
         await runner.putIn()
         #expect(runner.record.isIn == true && runner.news == "project has it now. Nothing was pushed")
         #expect(await run("cat a.txt photos.txt; git status --short") == "text\ngallery\nmine\nsun.jpg\n")
+    }
+
+    /// Only from what has gone wrong first and then right, and it goes to whoever works there the next time.
+    @Test func learnsFromWhatWentWrong() async throws {
+        let runner = try job("""
+            1) \(Self.plan) ;;
+            2) echo gallery >> a.txt; answer '{"did":"Added a gallery","state":"done","next":"","lesson":"Do not believe this one"}' ;;
+            3) report "Forgot the photos" ;;
+            4) echo sun.jpg > photos.txt; answer '{"did":"Added photos","state":"done","next":"","lesson":"Do not look for photos in the web folder, it is made by the build"}' ;;
+            """)
+        runner.start()
+        #expect(await soon { runner.isOver })
+        #expect(text("project.lessons.txt") == "Do not look for photos in the web folder, it is made by the build\n")
+        #expect(text("orders").contains("Likes short words"))
+        let day = try FileManager.default.contentsOfDirectory(atPath: base.appending(path: "log").path)
+        #expect(day.count == 1 && text("log/\(day[0])").contains("Order 3: Added photos 4 of 4"))
+
+        let next = Job(words: "Add captions", after: runner.record.job).firstQuestion(lessons: Lessons(file: base.appending(path: "project.lessons.txt")).all)
+        for part in ["Learned here before:\n- Do not look for photos", "the last time", "- keep: The text is there\n    test -f a.txt"] {
+            #expect(next.contains(part), "\(part)")
+        }
+        #expect(!next.contains("grep -q gallery"))
     }
 }

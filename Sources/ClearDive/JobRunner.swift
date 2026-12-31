@@ -62,6 +62,7 @@ final class JobRunner {
         var battery: @Sendable () -> Double? = { Power.battery }, leastBattery = 0.2
         /// How often it looks whether that is over.
         var look = 60.0
+        var about: () -> [String] = { AboutMe().facts }, log = WorkLog()
     }
 
     let folder: URL
@@ -154,7 +155,7 @@ final class JobRunner {
                 doing = "Copying the project"
                 try await copy.make()
             }
-            if record.job.checks.isEmpty, !record.isWaiting { give(JobPlan.order(for: record.job.words), for: record.job, isNew: true) }
+            if record.job.checks.isEmpty, !record.isWaiting { give(record.job.firstQuestion(lessons: lessons.all, about: parts.about()), for: record.job, isNew: true) }
             while !isOver {
                 // Without an order, the app was closed while it ran the checks.
                 let answer = record.isWaiting ? try await answer() : WorkAnswer()
@@ -243,8 +244,14 @@ final class JobRunner {
         try Task.checkCancellation()
         var job = record.job
         let next = job.take(checks, after: report)
+        // From red to green, and not what somebody only thinks.
+        if record.job.hasStumbled, job.passing > record.job.passing { lessons.add(report.lesson ?? "") }
+        parts.log.write("Order \(record.job.orders): \(report.did) \(job.passing) of \(job.checks.count), \(Int((used ?? 0) * 100))% of the plan", for: name)
         try await carryOut(next, job, did: report.did)
     }
+
+    /// Beside the jobs, because it outlives them.
+    private var lessons: Lessons { Lessons(file: folder.deletingLastPathComponent().appending(path: "\(name).lessons.txt")) }
 
     /// The job counts as it is now only once all is saved, because the app can be closed at any moment.
     private func carryOut(_ next: Job.Next, _ job: Job, did: String = "") async throws {

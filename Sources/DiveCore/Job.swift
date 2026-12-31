@@ -58,6 +58,8 @@ public struct Job: Codable, Equatable, Sendable {
     public var state = State.planning
     /// What the person has said afterwards, in their own words too.
     public private(set) var later: [String]?
+    /// The project's own tests and the like, as they worked in the last job there, so that nobody has to find them again.
+    private var known: [Check]?
     /// Rounds without a step forward since the last one.
     public private(set) var tries = 0
     /// Orders since somebody has said what has to be true.
@@ -81,7 +83,18 @@ public struct Job: Codable, Equatable, Sendable {
     /// And the project as the person has changed it meanwhile.
     public static let theirs = "refs/clear-dive/theirs"
 
-    public init(words: String) { self.words = words }
+    public init(words: String, after last: Job? = nil) {
+        self.words = words
+        known = last.map { $0.checks.filter { $0.kind == .keep && $0.passes } }
+    }
+
+    /// The question before the work begins. `about` is what is known about the person.
+    public func firstQuestion(lessons: [String] = [], about: [String] = []) -> String {
+        JobPlan.order(for: said, known: known ?? [], lessons: lessons, about: about)
+    }
+
+    /// Whether the last order needed more than one attempt, so that there is something to learn from it.
+    public var hasStumbled: Bool { tries > 0 }
 
     public var passing: Int { checks.count(where: \.passes) }
     private var open: [Int] { checks.indices.filter { !checks[$0].passes && !checks[$0].isGivenUp } }

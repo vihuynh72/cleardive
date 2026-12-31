@@ -25,7 +25,7 @@ import Testing
 
     private func jobs() -> Jobs {
         Jobs(folder: base.appending(path: "jobs"), projects: { [site, game] in [site, game] }, made: base.appending(path: "made"),
-             parts: .init(program: { [base] in base.appending(path: "claude") }, path: { "/usr/bin:/bin" }, glance: .milliseconds(20), battery: { nil }))
+             parts: .init(program: { [base] in base.appending(path: "claude") }, path: { "/usr/bin:/bin" }, glance: .milliseconds(20), battery: { nil }, about: { [] }, log: WorkLog(folder: base.appending(path: "log"))))
     }
 
     private func soon(_ isTrue: () -> Bool) async -> Bool {

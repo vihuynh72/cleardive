@@ -17,14 +17,17 @@ public struct JobPlan: Codable, Equatable, Sendable {
     public var drop: [Int]?
 
     /// The question before the work begins.
-    public static func order(for words: String) -> String {
-        """
+    static func order(for words: String, known: [Job.Check] = [], lessons: [String] = [], about: [String] = []) -> String {
+        func list(_ title: String, _ lines: [String]) -> String { lines.isEmpty ? "" : "\n\(title)\n\(lines.joined(separator: "\n"))\n" }
+        return """
         \(words)
 
         That is what a person wants done in this project. They said it aloud, so words can be misheard, above all names. Somebody else will do the work, alone and over hours. Before they start, find out how to tell that it is done, and answer with checks.
 
         Read CLAUDE.md, the README and what else you need, and find out how the project is built and tested. When the words only name the project, or ask to finish it, its own plan or list of open points says what is wanted: take those in their order.
 
+        \(list("What is known about them:", about.map { "- \($0)" }))\(list("Learned here before:", lessons.map { "- \($0)" }))\
+        \(list("These worked here the last time. Take them over as they are, unless the project has changed:", known.map { "- keep: \($0.claim)\n\($0.script.indented)" }))
         \(rules)
         Give one to three of the kind "keep", two to eight "new" in the order in which it is best built, and one to three "secret". Run every script before you answer.
         """
