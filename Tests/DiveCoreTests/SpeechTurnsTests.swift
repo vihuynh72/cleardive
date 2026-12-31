@@ -7,10 +7,10 @@ import Testing
     static let voice: Float = 0.1    // -20 dB
 
     /// Feeds a steady level in buffers of 20 ms and returns every step that was not the one before it.
-    private func play(_ level: Float, for seconds: Double, text: String = "", to turns: inout SpeechTurns) -> [SpeechTurns.Step] {
+    private func play(_ level: Float, for seconds: Double, to turns: inout SpeechTurns) -> [SpeechTurns.Step] {
         var steps: [SpeechTurns.Step] = []
         for _ in 0..<Int((seconds * 50).rounded()) {
-            let step = turns.hear([Float](repeating: level, count: 320), text: text)
+            let step = turns.hear([Float](repeating: level, count: 320))
             if step != steps.last { steps.append(step) }
         }
         return steps
@@ -21,39 +21,46 @@ import Testing
         #expect(play(Self.room, for: 5, to: &turns) == [.waiting])
     }
 
-    @Test func aCommandEndsAfterAShortPause() {
+    @Test func countsTheSilenceUntilTheSentenceEnds() {
         var turns = SpeechTurns()
         _ = play(Self.room, for: 1, to: &turns)
-        #expect(play(Self.voice, for: 0.5, text: "Scroll down", to: &turns) == [.speaking])
-        #expect(play(Self.room, for: 0.28, text: "Scroll down", to: &turns) == [.speaking])
-        #expect(play(Self.room, for: 0.02, text: "Scroll down", to: &turns) == [.ended(silence: 4800)])
+        #expect(play(Self.voice, for: 0.5, to: &turns) == [.speaking])
+        #expect(turns.silence == 0)
+        #expect(play(Self.room, for: 0.3, to: &turns) == [.speaking])
+        #expect(turns.silence == 0.3)
+        #expect(turns.end() == 4800)
         #expect(play(Self.room, for: 1, to: &turns) == [.waiting])
+        #expect(play(Self.voice, for: 0.1, to: &turns) == [.speaking])
     }
 
-    @Test func aWordTooShortToShowStillEnds() {
+    @Test func countsTheTimeWithoutANewWord() {
         var turns = SpeechTurns()
-        _ = play(Self.voice, for: 0.3, to: &turns)
-        #expect(play(Self.room, for: 0.3, to: &turns) == [.speaking, .ended(silence: 4800)])
+        _ = play(Self.voice, for: 1, to: &turns)
+        #expect(turns.sameWords == 0)
+        turns.read("Volume")
+        _ = play(Self.voice, for: 0.4, to: &turns)
+        turns.read("Volume down")
+        _ = play(Self.voice, for: 1, to: &turns)
+        turns.read("Volume down")
+        #expect(turns.sameWords == 1)
+        // In a loud room the last half second is surely free of the sentence.
+        #expect(turns.end() == 8000)
     }
 
-    @Test func aLongSentenceSurvivesACommaButNotAStop() {
-        let text = "Text Sam I'm running 10 minutes late"
+    @Test func aVoiceThatComesBackBringsANewWord() {
         var turns = SpeechTurns()
-        _ = play(Self.voice, for: 0.5, text: text, to: &turns)
-        #expect(play(Self.room, for: 0.5, text: text, to: &turns) == [.speaking])
-        #expect(play(Self.voice, for: 0.4, text: text, to: &turns) == [.speaking])
-        #expect(play(Self.room, for: 0.6, text: text + ", no", to: &turns).last == .ended(silence: 9600))
-    }
-
-    @Test func settledTextEndsASentenceInALoudRoom() {
-        var turns = SpeechTurns()
-        #expect(play(Self.voice, for: 1.48, text: "Volume down", to: &turns) == [.speaking])
-        #expect(play(Self.voice, for: 0.04, text: "Volume down", to: &turns).first == .ended(silence: 8000))
+        _ = play(Self.voice, for: 0.5, to: &turns)
+        turns.read("Text Sam")
+        _ = play(Self.room, for: 1.4, to: &turns)
+        #expect(turns.sameWords == 1.4)
+        _ = play(Self.voice, for: 0.1, to: &turns)
+        #expect(turns.sameWords <= 0.1)
     }
 
     @Test func getsUsedToASteadyNoise() {
         var turns = SpeechTurns()
         _ = play(0.01, for: 12, to: &turns)
+        _ = turns.end()
         #expect(play(0.01, for: 1, to: &turns) == [.waiting])
         #expect(play(Self.voice, for: 0.1, to: &turns) == [.speaking])
     }
@@ -61,7 +68,7 @@ import Testing
     @Test func saysOnceThatNobodySpoke() {
         var turns = SpeechTurns()
         #expect(play(Self.room, for: 70, to: &turns) == [.waiting, .quiet, .waiting])
-        turns.heardWords()
+        turns.read("Hello")
         #expect(play(Self.room, for: 29, to: &turns) == [.waiting])
         #expect(play(Self.room, for: 2, to: &turns) == [.waiting, .quiet, .waiting])
     }
@@ -79,12 +86,11 @@ import Testing
         var turns = SpeechTurns()
         let audio = [Float](repeating: Self.voice, count: 8000) + [Float](repeating: Self.room, count: 6000)
         var heard = 0
-        var end: Int?
-        while heard < audio.count, end == nil {
+        while heard < audio.count, turns.silence < 0.3 {
             let buffer = audio[heard..<min(heard + 1111, audio.count)]
             heard += buffer.count
-            if case .ended(let silence) = turns.hear(Array(buffer), text: "Stop") { end = heard - silence }
+            _ = turns.hear(Array(buffer))
         }
-        #expect(end == 8000)
+        #expect(heard - turns.end() == 8000)
     }
 }

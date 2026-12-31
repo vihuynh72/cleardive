@@ -35,7 +35,7 @@ public enum Command: Equatable, Sendable {
     /// What a sentence means that two recognizers have heard. The first one counts, and the second one helps where
     /// it understood nothing. On a single letter they have to agree, because an E for a T presses the wrong key.
     public static func agreed(_ first: Command?, _ second: Command?) -> Command? {
-        guard let first else { return second }
+        guard let first else { return second?.isOneLetter == true ? nil : second }
         return first.isOneLetter && first != second ? nil : first
     }
 

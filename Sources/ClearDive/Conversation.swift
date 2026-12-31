@@ -6,17 +6,20 @@ import DiveCore
 final class Conversation {
     private let notch: NotchModel
     private let setup: SetupGuide
-    private let listener = Listener()
+    private lazy var listener = Listener { [weak self] in await self?.isOver($0, $1) ?? false }
     private let second = SecondOpinion()
     private let commands = CommandRunner()
     private var sentence = SentenceReader()
     private var check: VoiceCheck?
     private var isOpen = false
+    /// What the words so far mean, worked out at the last pause.
+    private var meaning: Meaning?
     /// Counts the finished sentences, so that an answer that comes late does not act after a newer one.
     private var sentences = 0
     /// Counts the commands, so that the end of an older one is not shown over a newer one.
     private var latest = 0
     private var fading: Task<Void, Error>?
+    private var unloading: Task<Void, Never>?
 
     init(notch: NotchModel, setup: SetupGuide) {
         self.notch = notch
@@ -27,6 +30,7 @@ final class Conversation {
         Task {
             await listener.load()
             await second.prepare(hints: hints)
+            if !isOpen { restLater() }
         }
     }
 
@@ -47,11 +51,17 @@ final class Conversation {
     private func open() {
         guard Permissions.here().allowed.isSuperset(of: [.control, .microphone]) else { return setup.open() }
         isOpen = true
+        unloading?.cancel()
         commands.apps.refresh()
         show(.loading(1))
         Task { [check] in
             await second.prepare(hints: hints)
             await listener.start(tape: check?.tape.add)
+        }
+        // The first time ever, macOS prepares the models for this Mac, which can take most of a minute.
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            if isOpen, notch.state == .loading(1) { show(.loading(0.99)) }
         }
     }
 
@@ -65,6 +75,16 @@ final class Conversation {
         commands.stop()
         show(last, for: last == .asleep ? nil : .seconds(6))
         Task { await listener.stop() }
+        restLater()
+    }
+
+    /// The models take more than a gigabyte, so they do not stay when nobody talks for a while.
+    private func restLater() {
+        unloading?.cancel()
+        unloading = Task {
+            try? await Task.sleep(for: .seconds(300))
+            if !Task.isCancelled, !isOpen { await listener.rest() }
+        }
     }
 
     private func take(_ event: ListenerEvent) {
@@ -73,55 +93,72 @@ final class Conversation {
         case .loading(let part): show(.loading(part))
         case .open: show(resting)
         case .hearing(let words):
-            if let check { show(check.state(heard: words)) } else { hear(words) }
-        case .said(let words, let sound):
+            if let check { return show(check.state(heard: words)) }
+            if case .command(let command) = sentence.hear(words, isOver: false, isApp: commands.apps.has) { carryOut(command) }
+        case .goesOn:
+            // What was said before it comes again with the rest, so an answer to it that is still on its way is too late.
             sentences += 1
-            if let check { hear(words, sound, in: check) } else { hear(words, sound) }
+            sentence.goOn()
+        case .said(let heard, let sound, _):
+            sentences += 1
+            let mine = sentences, known = meaning
+            meaning = nil
+            Task {
+                let meaning = if let known, known.heard == heard { known } else { await understand(heard, sound) }
+                if mine == sentences, isOpen { hear(meaning) }
+            }
         case .quiet: close()
         case .failed(let reason): close(showing: .trouble(reason))
         }
     }
 
-    private func hear(_ words: String, _ sound: [Float], in check: VoiceCheck) {
-        Task {
-            let (command, again) = await hearAgain(sound, first: CommandMatcher.match(words, isApp: commands.apps.has))
-            guard self.check === check else { return }
-            do {
-                let isRight = try check.hear(words, again: again, command: command)
-                guard !check.isOver else { return close(showing: check.state()) }
-                show(isRight ? .did(words) : .missed(words), for: .seconds(0.7))
-            } catch {
-                close(showing: .trouble(error.localizedDescription))
-            }
+    // MARK: Understanding
+
+    /// What was heard, and the command that it means.
+    private struct Meaning {
+        let heard: Heard
+        let command: Command?
+    }
+
+    private func understand(_ heard: Heard, _ sound: [Float]) async -> Meaning {
+        func match(_ text: String) -> Command? { CommandMatcher.match(text, isApp: commands.apps.has) }
+        let one = match(heard.text), two = match(heard.other)
+        guard one == nil, two == nil, asksForAnApp(heard.text), let third = await second.text(of: sound),
+              SentenceReader.areAlike(heard.text, third) else { return Meaning(heard: heard, command: .agreed(one, two)) }
+        return Meaning(heard: heard, command: match(third))
+    }
+
+    /// Unusual names are the one thing that Apple's recognizer is better at, because it can be told which ones there are.
+    private func asksForAnApp(_ text: String) -> Bool {
+        let text = text.lowercased()
+        return ["open ", "launch ", "start ", "switch to ", "go to "].contains(where: text.hasPrefix) && text.split(separator: " ").count <= 5
+    }
+
+    /// Whether the person is done at this pause. A known command is complete, and anything else gets more time.
+    private func isOver(_ heard: Heard, _ sound: [Float]) async -> Bool {
+        if sentence.isDone { return true }
+        let meaning = await understand(heard, sound)
+        self.meaning = meaning
+        return meaning.command != nil
+    }
+
+    private func hear(_ meaning: Meaning) {
+        if let check { return hear(meaning, in: check) }
+        guard sentence.hear(meaning.heard.text, isOver: true, isApp: commands.apps.has) != .done else { return }
+        if let command = meaning.command { carryOut(command) } else { show(.missed(meaning.heard.text), for: .seconds(2)) }
+    }
+
+    private func hear(_ meaning: Meaning, in check: VoiceCheck) {
+        do {
+            let isRight = try check.hear(meaning.heard.text, again: meaning.heard.other, command: meaning.command)
+            guard !check.isOver else { return close(showing: check.state()) }
+            show(isRight ? .did(meaning.heard.text) : .missed(meaning.heard.text), for: .seconds(0.7))
+        } catch {
+            close(showing: .trouble(error.localizedDescription))
         }
     }
 
-    /// The sound comes with a finished sentence.
-    private func hear(_ words: String, _ sound: [Float]? = nil) {
-        switch sentence.hear(words, isOver: sound != nil, isApp: commands.apps.has) {
-        case .command(let command) where !command.isOneLetter: carryOut(command)
-        case .command(let command): makeSure(words, sound ?? [], first: command)
-        case .unknown: makeSure(words, sound ?? [], first: nil)
-        case .unsure: show(.listening)
-        case .done: break
-        }
-    }
-
-    private func makeSure(_ words: String, _ sound: [Float], first: Command?) {
-        let mine = sentences
-        show(.listening)
-        Task {
-            let command = await hearAgain(sound, first: first).command
-            guard mine == sentences, isOpen else { return }
-            if let command { carryOut(command) } else { show(.missed(words), for: .seconds(2)) }
-        }
-    }
-
-    private func hearAgain(_ sound: [Float], first: Command?) async -> (command: Command?, again: String?) {
-        // No command takes ten seconds to say.
-        guard sound.count < 10 * SpeechTurns.sampleRate, let again = await second.text(of: sound) else { return (first, nil) }
-        return (.agreed(first, CommandMatcher.match(again, isApp: commands.apps.has)), again)
-    }
+    // MARK: Doing
 
     private func carryOut(_ command: Command) {
         latest += 1
