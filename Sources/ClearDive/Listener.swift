@@ -50,7 +50,8 @@ actor Listener {
     }
 
     /// Opens the microphone, after loading the models and asking for permission if needed.
-    func start() async {
+    /// `tape` gets everything it hears, as samples at 16 kHz.
+    func start(tape: (@Sendable ([Float]) -> Void)? = nil) async {
         wanted = true
         guard await load(), wanted else { return }
         guard await AVCaptureDevice.requestAccess(for: .audio) else {
@@ -65,7 +66,11 @@ actor Listener {
         let (audio, feed) = AsyncStream<[Float]>.makeStream()
         let converter = SpeechConverter()
         let microphone = Microphone(
-            onAudio: { feed.yield(converter.convert($0)) },
+            onAudio: {
+                let samples = converter.convert($0)
+                tape?(samples)
+                feed.yield(samples)
+            },
             onFailure: { [session] reason in Task { await self.fail(reason, in: session) } })
         self.microphone = microphone
         listening = Task(priority: .userInitiated) { [session] in await listen(to: audio, in: session) }

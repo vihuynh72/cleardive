@@ -27,8 +27,8 @@ import Testing
         let panel = macBook.panelFrame(on: screen)
         #expect(panel.midX == screen.midX)
         #expect(panel.maxY == screen.maxY)
-        for state in [.asleep, .peek, .setup, .loading(0.5), .listening(""), .did(""), .missed(""), .trouble("")]
-            as [NotchState] {
+        for state in [.asleep, .peek, .setup, .loading(0.5), .listening(""), .did(""), .missed(""), .trouble(""),
+                      .reading(say: "", heard: "", progress: "")] as [NotchState] {
             let size = macBook.size(for: state)
             #expect(size.width <= panel.width && size.height <= panel.height)
         }

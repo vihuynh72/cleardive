@@ -18,10 +18,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                      accessibilityDescription: "Clear Dive")
         let menu = NSMenu()
         menu.addItem(withTitle: "Set up…", action: #selector(openSetup), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Check my voice…", action: #selector(checkVoice), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Quit Clear Dive", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         item.menu = menu
         statusItem = item
     }
+
+    @objc private func checkVoice() { conversation?.checkVoice() }
 
     @objc private func openSetup() {
         conversation?.close()
