@@ -31,10 +31,8 @@ public actor Pilot {
 
     private let desk: any Desk
     private let source: any DriverSource
-    /// Those that the person uses, so that a misheard one is understood.
-    private let names: [String]
-    /// How the work stands that goes on by itself, and what is known about the person.
-    private let work: [String], about: [String]
+    /// What everybody has to know who works on the request: `Prompt.start`.
+    private let background: String
     /// Puts a question to a helper, with a picture of the screen, and returns its answer while it is being written.
     public typealias Ask = @Sendable (Step.Helper, _ question: String, _ picture: Data?) async throws -> AsyncThrowingStream<String, Error>
     private let ask: Ask
@@ -60,11 +58,11 @@ public actor Pilot {
     private var plan: Task<Turn, Error>?
     private var waiting: CheckedContinuation<Void, Never>?
 
-    public init(desk: any Desk, source: any DriverSource, names: [String] = [], work: [String] = [], about: [String] = [],
+    public init(desk: any Desk, source: any DriverSource, background: String = Prompt.start(names: []),
                 notice: Duration = .milliseconds(600),
                 ask: @escaping Ask = { _, _, _ in throw DriverError.missing("There is nobody to ask.") },
                 tell: @escaping @Sendable (Event) -> Void) {
-        (self.desk, self.source, self.names, self.work, self.about) = (desk, source, names, work, about)
+        (self.desk, self.source, self.background) = (desk, source, background)
         (self.notice, self.ask, self.tell) = (notice, ask, tell)
     }
 
@@ -130,7 +128,7 @@ public actor Pilot {
             words = nil
             news += answers + asked.compactMap { if case .consult(_, let question) = $0.question { .asked(question) } else { nil } }
             answers = []
-            let message = (number == 1 ? Prompt.start(names: names, work: work, about: about) : "") + Prompt.look(at: scene, after: news)
+            let message = (number == 1 ? background : "") + Prompt.look(at: scene, after: news)
             news = []
             switch try await follow(driver.look(message, picture: scene.picture?.jpeg), in: scene) {
             case .over:
@@ -295,7 +293,7 @@ public actor Pilot {
 
     /// The answer comes with the next look after it has arrived. Meanwhile the work goes on.
     private func consult(_ helper: Step.Helper, _ question: String, _ step: Step, at scene: Scene) {
-        let message = Prompt.question(question, said: said, at: scene)
+        let message = background + Prompt.question(question, said: said, at: scene)
         asked.append((step, Task {
             var written = "", answer: Answer
             do {

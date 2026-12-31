@@ -5,27 +5,22 @@ import Foundation
 /// web. It is a second conversation with Claude on their plan, with the connectors that they have added at claude.ai.
 /// It can read, and nothing else.
 struct Finder: Sendable {
-    private let about: AboutMe, limit: Duration, source: any DriverSource
+    private let limit: Duration, source: any DriverSource
 
     /// `limit` is how long an answer may take.
-    init(about: AboutMe = AboutMe(), limit: Duration = .seconds(90), source: any DriverSource = claude) {
-        (self.about, self.limit, self.source) = (about, limit, source)
+    init(limit: Duration = .seconds(90), source: any DriverSource = claude) {
+        (self.limit, self.source) = (limit, source)
     }
 
-    /// What belongs in a document stands in the answer between a line `<<<` and a line `>>>`. Several questions can go on at the
+    /// `question` says as well what is known about the person. What belongs in a document stands in the answer between a line `<<<` and a line `>>>`. Several questions can go on at the
     /// same time.
     func answer(_ question: String, picture: Data? = nil) async throws -> String {
         let driver = try await source.next()
         defer { driver.end() }
-        let message = """
-            Now: \(Date.now.formatted(date: .complete, time: .shortened))
-            What is known about the person:\(about.facts.map { "\n- \($0)" }.joined())
-            The question: \(question)
-            """
         let answer = try await withThrowingTaskGroup(of: String.self) { group in
             defer { group.cancelAll() }
             group.addTask {
-                let answer = try await driver.look(message, picture: picture).reduce("", +)
+                let answer = try await driver.look(question, picture: picture).reduce("", +)
                 // A stream that is cancelled ends like one that is complete.
                 try Task.checkCancellation()
                 return answer.trimmingCharacters(in: .whitespacesAndNewlines)

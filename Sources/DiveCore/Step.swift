@@ -15,7 +15,8 @@ public enum Step: Equatable, Sendable {
         case finder
     }
 
-    case click(Target, button: MouseButton = .left, count: Int = 1)
+    /// `holding` opens a link in a new tab, or adds to what is selected.
+    case click(Target, button: MouseButton = .left, count: Int = 1, holding: Modifiers = [])
     /// Clicks whatever looks like the place of the last click, wherever it shows up, so many times at most.
     case again(Int)
     case drag(Target, Target)

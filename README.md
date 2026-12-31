@@ -55,7 +55,7 @@ On your Claude plan, it asks Opus 5.6 in the background when something takes tho
 - Your Mac turns speech into text itself. No sound leaves it, and none is kept, unless you turn on "Keep recordings for 3 days" in the menu. Then your sentences stay in a folder on this Mac for that long, so that you can check what was misheard.
 - For a request that goes to a model, whoever runs that model gets your words, a picture of the screen, the names of the buttons, links and fields in the window in front with what the fields hold, and the names of your apps with the words from "My words". That is Anthropic to start with, and nobody when the model runs on your Mac. A server that you add gets no picture until you allow it in the menu. For a known command nobody gets anything.
 - For work that goes on by itself, Anthropic gets what the session reads in the copy of the project, as when you use Claude Code yourself.
-- The page "About me" goes along with every request, to whoever runs the model. What is looked up for you is read by Claude, whatever model you have chosen, and only on your Claude plan.
+- The page "About me" goes along with every request, to whoever runs the model, and so do your requests of the last hour with how they ended, so that you can say "and two days later?". What is looked up for you is read by Claude, whatever model you have chosen, and only on your Claude plan.
 - Password managers are cut out of the picture, and what is in a password field is never read.
 - On your Claude plan it runs through the Claude Code that you have installed and signed in to. It never pays with an API key there, and it stops when the plan is used up, so it adds no cost.
 

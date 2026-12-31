@@ -113,7 +113,9 @@ final class MacDesk: WorkingDesk {
         switch step {
         case .open: 3
         case .key(let chord) where chord.key == .code(UInt16(kVK_Return)): 2
-        case .click(.control(let number), _, _) where scene.controls.indices.contains(number - 1):
+        // It opens behind this one, or only selects.
+        case .click(_, _, _, let held) where !held.isEmpty: little
+        case .click(.control(let number), _, _, _) where scene.controls.indices.contains(number - 1):
             switch scene.controls[number - 1].kind {
             case "link": 2
             case "field", "search", "password", "checkbox", "radio", "switch": little
@@ -142,11 +144,11 @@ final class MacDesk: WorkingDesk {
         cursor.think(false)
         defer { lastStep = (ProcessInfo.processInfo.systemUptime, Self.patience(after: step, in: scene)) }
         switch step {
-        case .click(let target, let button, let count):
+        case .click(let target, let button, let count, let held):
             let point = try await place(of: target, in: scene)
             try await cursor.glide(to: point)
             clicked = eyes.patch(at: point).map { (point, $0) }
-            try await act(.click(at: point, button: button, count: count))
+            try await act(.click(at: point, button: button, count: count, holding: held))
             freshField = if case .control(let number) = target, scene.controls[number - 1].text != nil { number } else { nil }
             // Only now, or it would show a click that was called off.
             cursor.press()

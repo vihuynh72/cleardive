@@ -2,8 +2,8 @@ extension Step {
     /// What the notch says while the step is carried out. Empty for what is said in other ways.
     public func summary(in scene: Scene) -> String {
         switch self {
-        case .click(let target, .right, _): "Right-clicking \(name(of: target, in: scene))"
-        case .click(let target, _, let count): "\(count > 1 ? "Opening" : "Clicking") \(name(of: target, in: scene))"
+        case .click(let target, .right, _, _): "Right-clicking \(name(of: target, in: scene))"
+        case .click(let target, _, let count, _): "\(count > 1 ? "Opening" : "Clicking") \(name(of: target, in: scene))"
         case .again: "Clicking what looks the same"
         case .drag(let start, let end): "Dragging \(name(of: start, in: scene)) to \(name(of: end, in: scene))"
         case .type(let text): "Typing \(Self.short(text))"
