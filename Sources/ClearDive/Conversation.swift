@@ -9,6 +9,7 @@ final class Conversation {
     private let listener = Listener()
     private let commands = CommandRunner()
     private var sentence = SentenceReader()
+    private var check: VoiceCheck?
     private var isOpen = false
     /// Counts the commands, so that the end of an older one is not shown over a newer one.
     private var latest = 0
@@ -23,19 +24,34 @@ final class Conversation {
     }
 
     /// Opens the microphone, or closes it.
-    func toggle() {
-        if isOpen { return close() }
+    func toggle() { isOpen ? close() : open() }
+
+    /// Lets the person read commands aloud. They are only heard, not carried out.
+    func checkVoice() {
+        close()
+        do {
+            check = try VoiceCheck(apps: commands.apps)
+            open()
+        } catch {
+            show(.trouble(error.localizedDescription), for: .seconds(6))
+        }
+    }
+
+    private func open() {
         guard Permissions.here().allowed.isSuperset(of: [.control, .microphone]) else { return setup.open() }
         isOpen = true
         commands.apps.refresh()
         show(.loading(1))
-        Task { await listener.start() }
+        Task { [check] in await listener.start(tape: check?.tape.add) }
     }
 
-    func close() {
+    func close() { close(showing: .asleep) }
+
+    private func close(showing last: NotchState) {
         isOpen = false
+        check = nil
         commands.stop()
-        show(.asleep)
+        show(last, for: last == .asleep ? nil : .seconds(6))
         Task { await listener.stop() }
     }
 
@@ -43,13 +59,23 @@ final class Conversation {
         guard isOpen else { return }
         switch event {
         case .loading(let part): show(.loading(part))
-        case .open: show(.listening(""))
-        case .hearing(let words): hear(words, isOver: false)
-        case .said(let words): hear(words, isOver: true)
+        case .open: show(resting)
+        case .hearing(let words):
+            if let check { show(check.state(heard: words)) } else { hear(words, isOver: false) }
+        case .said(let words):
+            if let check { hear(words, in: check) } else { hear(words, isOver: true) }
         case .quiet: close()
-        case .failed(let reason):
-            isOpen = false
-            show(.trouble(reason), for: .seconds(6))
+        case .failed(let reason): close(showing: .trouble(reason))
+        }
+    }
+
+    private func hear(_ words: String, in check: VoiceCheck) {
+        do {
+            let isRight = try check.hear(words)
+            guard !check.isOver else { return close(showing: check.state()) }
+            show(isRight ? .did(words) : .missed(words), for: .seconds(0.7))
+        } catch {
+            close(showing: .trouble(error.localizedDescription))
         }
     }
 
@@ -80,6 +106,9 @@ final class Conversation {
         }
     }
 
+    /// What the notch shows while nothing is going on.
+    private var resting: NotchState { isOpen ? check?.state() ?? .listening("") : .asleep }
+
     /// With a time, the state then makes room again, unless something newer is on show.
     private func show(_ state: NotchState, for time: Duration? = nil) {
         fading?.cancel()
@@ -89,7 +118,7 @@ final class Conversation {
         guard let time else { return }
         fading = Task {
             try await Task.sleep(for: time)
-            show(isOpen ? .listening("") : .asleep)
+            show(resting)
         }
     }
 }

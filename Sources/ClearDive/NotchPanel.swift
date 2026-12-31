@@ -122,11 +122,30 @@ private struct NotchLine: View {
         case .listening(let words): words.isEmpty ? "Listening" : words
         case .did(let what): what
         case .missed(let words): words
+        case .reading(let say, _, _): "Read aloud: \(say)"
         case .trouble(let why): why
         }
     }
 
     var body: some View {
+        if case .reading(let say, let heard, let progress) = state {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack {
+                    Text("“\(say)”").font(.system(size: 16, weight: .semibold))
+                    Spacer()
+                    Text(progress).font(.system(size: 11).monospacedDigit()).foregroundStyle(.white.opacity(0.6))
+                }
+                Text(heard.isEmpty ? "Read it aloud" : heard).font(.system(size: 12)).foregroundStyle(.white.opacity(0.6))
+                    .lineLimit(1).truncationMode(.head)
+            }
+            .foregroundStyle(.white)
+            .transaction { $0.animation = nil }
+        } else {
+            line
+        }
+    }
+
+    private var line: some View {
         HStack(spacing: 8) {
             Group {
                 switch state {
@@ -136,7 +155,7 @@ private struct NotchLine: View {
                 case .did: Image(systemName: "checkmark").foregroundStyle(SetupCard.lime)
                 case .missed: Image(systemName: "questionmark")
                 case .trouble: Image(systemName: "exclamationmark")
-                case .asleep, .peek, .setup: EmptyView()
+                case .asleep, .peek, .setup, .reading: EmptyView()
                 }
             }
             .font(.system(size: 10, weight: .bold))

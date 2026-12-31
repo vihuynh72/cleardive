@@ -16,6 +16,8 @@ public enum NotchState: Equatable, Sendable {
     case did(String)
     /// The microphone is open, and these words were not a command.
     case missed(String)
+    /// The voice check: a command to read aloud, what was heard of it, and how far along it is.
+    case reading(say: String, heard: String, progress: String)
     /// Something did not work, in words for the person.
     case trouble(String)
 
@@ -47,7 +49,7 @@ public struct NotchLayout: Equatable, Sendable {
         case .setup: CGSize(width: max(closed.width, 460), height: closed.height + 252)
         case .loading, .listening, .did, .missed: CGSize(width: max(closed.width, 420), height: closed.height + 38)
         // Room for a second line, because what went wrong takes more words.
-        case .trouble: CGSize(width: max(closed.width, 420), height: closed.height + 54)
+        case .trouble, .reading: CGSize(width: max(closed.width, 420), height: closed.height + 54)
         }
     }
 
