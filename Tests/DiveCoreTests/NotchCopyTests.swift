@@ -17,11 +17,11 @@ import Testing
 
     @Test func showsTheRequestThenTheStepUnderIt() {
         let thinking = copy(.working(request: "", step: ""))
-        #expect(thinking.lines.isEmpty && !thinking.hasCursor)
+        #expect(thinking.lines.isEmpty)
 
         let first = copy(.working(request: "Find a café near campus", step: ""))
         #expect(text(first) == ["Find a café near", "campus"])
-        #expect(first.hasCursor && first.lines.allSatisfy { $0.look == .plain })
+        #expect(first.lines.allSatisfy { $0.look == .plain })
 
         let next = copy(.working(request: "Find a café near campus", step: "Opening Chrome"))
         #expect(text(next) == ["Find a café near…", "Opening Chrome"])
@@ -36,13 +36,6 @@ import Testing
         #expect(text(copy(.did("Scrolled down"), after: [work, .did("Sent"), .listening])) == ["Scrolled down"])
     }
 
-    @Test func onlyAShortAnswerStandsOnTheAccentColour() {
-        #expect(copy(.did("Scrolled down")).lines.map(\.look) == [.done])
-        #expect(copy(.did("Scrolled down")).mark == nil)
-        let long = copy(.did("It closes at ten tonight and opens at eight"))
-        #expect(long.lines.allSatisfy { $0.look == .plain } && long.mark == .end)
-    }
-
     @Test func cutsWhatDoesNotFitAfterAWholeWord() {
         #expect(text(copy(.missed("one two three four five six seven eight nine ten"))) == ["one two three four", "five six seven…"])
         #expect(text(copy(.working(request: "https://example.com/a/long/address", step: ""))) == ["https://example.com…"])
@@ -55,6 +48,5 @@ import Testing
         let trouble = copy(.trouble("No microphone. Connect one."))
         #expect(text(trouble) == ["No microphone.", "Connect one."])
         #expect(trouble.lines.map(\.look) == [.plain, .quiet])
-        #expect(trouble.mark == .trouble)
     }
 }

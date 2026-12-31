@@ -152,8 +152,7 @@ struct BarView: View {
         .animation(.notch(0.2), value: step)
         .overlay(alignment: .bottomTrailing) {
             Ink.lime.frame(width: 20, height: 20).overlay {
-                Path { $0.addLines([CGPoint(x: 5, y: 10), CGPoint(x: 8.3, y: 13.2), CGPoint(x: 14.6, y: 6.4)]) }
-                    .trim(from: 0, to: isDone ? 1 : 0).stroke(Ink.onLime, lineWidth: 2)
+                Block.check.trim(from: 0, to: isDone ? 1 : 0).stroke(Ink.onLime, lineWidth: 2)
                     .animation(isDone && !reduceMotion ? .linear(duration: 0.14).delay(0.04) : nil, value: isDone)
             }
         }
@@ -202,6 +201,8 @@ struct Figure: View {
 /// The corners of the notch: on all four sides, or on the lower right one alone, as on its own corner and on what can be pressed.
 struct Block: Shape {
     var isPiece = true
+    /// Stands on the corner when something is done.
+    static let check = Path { $0.addLines([CGPoint(x: 5, y: 10), CGPoint(x: 8.3, y: 13.2), CGPoint(x: 14.6, y: 6.4)]) }
 
     func path(in r: CGRect) -> Path {
         let round: CGFloat = 10, other = isPiece ? 0 : round

@@ -2,8 +2,12 @@ import CoreGraphics
 
 /// Where the notch is, and where its panel sits, in points.
 public struct NotchLayout: Equatable, Sendable {
+    /// The notch itself, or a place as large where a screen has none.
     public let closed: CGSize
     public let hasNotch: Bool
+
+    /// What is black while the app sleeps. Without a notch that is nothing.
+    public var asleep: CGSize { CGSize(width: closed.width, height: hasNotch ? closed.height : 0) }
 
     /// `left` and `right` are the free strips beside the notch, nil on a screen without one.
     public init(screenWidth: CGFloat, left: CGFloat?, right: CGFloat?, inset: CGFloat, menuBar: CGFloat) {

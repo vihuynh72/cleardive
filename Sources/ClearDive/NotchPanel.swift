@@ -13,41 +13,41 @@ final class NotchModel: ObservableObject {
     @Published var progress: Double?
     var news: [String] = [] { didSet { if news != oldValue, state == .peek { note() } } }
     /// The AI's cursor is the lower right corner of the notch, gone to work. While it is out, the notch has a hole there.
-    @Published var isCornerOut = false
+    @Published var isCornerOut = false { didSet { if isCornerOut != oldValue { note() } } }
     /// The middle of the upper edge of its screen, counted from the top left as in events.
     var top = CGPoint.zero
-    static let cornerSize: CGFloat = 20
     /// Where the corner belongs, counted the same way. The cursor leaves from here and comes home to it.
     var corner: CGRect {
-        CGRect(x: top.x + size.width / 2 - Self.cornerSize, y: top.y + size.height - Self.cornerSize,
-               width: Self.cornerSize, height: Self.cornerSize)
+        CGRect(x: top.x + size.width / 2 - NotchFace.corner, y: top.y + size.height - NotchFace.corner,
+               width: NotchFace.corner, height: NotchFace.corner)
     }
     /// Whether something still moves because of the latest state.
     @Published private(set) var isMoving = false
     /// How loud the voice was at a time that has passed, from 0 to 1.
     var level: (Double) -> Double = { _ in 0 }
-    private var events = [NotchMoment.Event(at: 0, state: .asleep, copy: NotchCopy(.asleep, room: 0) { _ in 0 })]
+    private var events = [NotchMoment.Event(at: 0, state: .asleep, copy: NotchCopy(.asleep, room: 0) { _ in 0 }, isCornerOut: false)]
     private var settling: Task<Void, Error>?
 
     func moment(at time: Date, reduceMotion: Bool) -> NotchMoment {
         // A picture can be meant for a time just before the state it shows.
         NotchMoment(now: max(time.timeIntervalSinceReferenceDate, events.last!.at), events: events, level: level,
-                    closed: layout.closed, progress: progress, reduceMotion: reduceMotion)
+                    layout: layout, progress: progress, reduceMotion: reduceMotion)
     }
 
-    /// The black shape once nothing moves any more.
-    var size: CGSize { NotchFace.size(of: state, lines: events.last!.copy.lines.count, closed: layout.closed) }
+    /// The place that reacts to the pointer: the black shape once nothing moves any more, and the whole notch while it sleeps.
+    var size: CGSize { state == .asleep ? layout.closed : NotchFace.size(of: state, lines: events.last!.copy.lines.count, in: layout) }
 
     var spoken: String {
         let lines = events.last!.copy.lines.map(\.text)
         guard lines.isEmpty else { return lines.joined(separator: ", ") }
-        return state == .working(request: "", step: "") ? "thinking" : state.isMicrophoneOpen ? "listening" : "asleep"
+        return state.isUnderway ? "thinking" : state.mayHear ? "listening" : "asleep"
     }
 
     private func note() {
         let copy = NotchCopy(state, after: events.map(\.state), news: news, room: NotchFace.room(in: layout.closed), width: NotchFace.width)
         // A movement can start out of the one before it, so the last few are kept.
-        events = events.suffix(11) + [NotchMoment.Event(at: Date.now.timeIntervalSinceReferenceDate, state: state, copy: copy)]
+        events = events.suffix(11) + [NotchMoment.Event(at: Date.now.timeIntervalSinceReferenceDate, state: state, copy: copy,
+                                                          isCornerOut: isCornerOut)]
         isMoving = true
         settling?.cancel()
         settling = Task {
@@ -98,7 +98,7 @@ final class NotchPanel {
     private func openField() {
         let notch = panel.frame, black = model.size
         field.open(in: CGRect(x: notch.midX - black.width / 2 + NotchFace.margin, y: notch.maxY - black.height + TypingField.edge,
-                              width: black.width - 2 * NotchFace.margin, height: CGFloat(TypingField.rows) * 22))
+                              width: NotchFace.room(in: model.layout.closed), height: CGFloat(TypingField.rows) * 22))
     }
 
     /// Sits on the screen with a notch, or at the top of the main screen when there is none.
@@ -139,9 +139,9 @@ private struct NotchView: View {
 
     var body: some View {
         let isSetup = model.state == .setup
-        // Full speed while something moves, half for the voice meter, and nothing at all while the notch is asleep.
+        // Full speed while something moves, half for the voice, and nothing at all while the notch is asleep.
         TimelineView(.animation(minimumInterval: model.isMoving ? nil : 1 / 30,
-                                paused: !model.isMoving && !model.state.isMicrophoneOpen)) { time in
+                                paused: !model.isMoving && !model.state.mayHear)) { time in
             NotchFace(moment: model.moment(at: time.date, reduceMotion: reduceMotion))
         }
         .accessibilityHidden(true)
