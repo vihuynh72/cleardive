@@ -32,11 +32,19 @@ enum Power {
         }
     }
 
-    /// While a job goes on, macOS opens the app again when it has gone: every five minutes after a crash, and once the person
-    /// has logged in after a restart of the Mac. The agent for that lies in the app, see `build.sh`.
+    /// While a job goes on, macOS opens the app again when it has gone: within a minute after a crash, and once the person
+    /// has logged in after a restart of the Mac. The agent for that lies in the app, see `build.sh`. It stays from the first job
+    /// on, because macOS tells the person about it every time that it is new. Without the signs it does nothing.
     static func reopensApp(_ isNeeded: Bool) {
+        for sign in [Self.sign, URL(filePath: "/private/tmp/app.cleardive.jobs/going")] {
+            guard isNeeded else { try? FileManager.default.removeItem(at: sign); continue }
+            try? FileManager.default.createDirectory(at: sign.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? Data().write(to: sign)
+        }
         let agent = SMAppService.agent(plistName: "app.cleardive.keeper.plist")
         if isNeeded, agent.status != .enabled { try? agent.register() }
-        if !isNeeded, agent.status == .enabled { try? agent.unregister() }
     }
+
+    /// Is there while a job goes on, also after a restart. The other one is for macOS, which knows no folder of a person.
+    static let sign = URL.applicationSupportDirectory.appending(path: "Clear Dive/jobs/going")
 }

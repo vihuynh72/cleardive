@@ -422,8 +422,10 @@ import Testing
         #expect(runner.record.wantsIn == true && !runner.isOver)
         #expect(await soon { runner.isOver })
         #expect(text("orders").contains("Both have changed: a.txt") && runner.record.job.state == .done)
+        // Without that a model would take "I like it, take it" for more work.
+        #expect(runner.brief.hasSuffix("work project: put it in"))
         await runner.putIn()
-        #expect(runner.record.isIn == true && runner.news == "project has it now. Nothing was pushed")
+        #expect(runner.record.isIn == true && runner.news == "project has it now. Nothing was pushed" && !runner.brief.contains("put it in"))
         #expect(await run("cat a.txt photos.txt; git status --short") == "text\ngallery\nmine\nsun.jpg\n")
     }
 
