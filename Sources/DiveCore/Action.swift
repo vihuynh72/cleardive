@@ -14,6 +14,8 @@ public enum Action: Equatable, Sendable {
     case scroll(dx: Int32, dy: Int32, at: CGPoint? = nil)
     case press(KeyChord)
     case type(String)
+    /// In one go and through the clipboard. In an editor for programs, typed lines would get an indent on top of their own.
+    case paste(Answer.Text)
 }
 
 public enum ActionError: LocalizedError, Equatable {
