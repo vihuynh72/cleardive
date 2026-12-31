@@ -22,8 +22,8 @@ public enum NotchState: Equatable, Sendable {
     case thinking(since: Double, model: String? = nil)
     /// What it does, and the part it is at.
     case working(String, part: String = "", since: Double)
-    /// It makes way for the person, and goes on when they pause.
-    case paused(String, after: Double)
+    /// It makes way for the person, and goes on when they pause, or have answered what macOS asks.
+    case paused(String, after: Double, isAsked: Bool = false)
     /// It cannot go on without an answer. The one that was given stays on show for a moment.
     case asking(String, answers: [String] = [], picked: String? = nil)
     /// What is true now, and what proves it. With the time it took when that matters.

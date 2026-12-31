@@ -80,7 +80,7 @@ final class AgentCursor {
             if notch.isCornerOut {
                 show(.works)
                 let arrival = fly(to: notch.corner.origin, isHome: true)
-                try await Task.sleep(for: .seconds(max(0, arrival - clock())), tolerance: .zero)
+                while clock() < arrival { try await Task.sleep(for: .seconds(arrival - clock()), tolerance: .zero) }
                 notch.isCornerOut = false
                 // From here on the notch draws it, and lies above it. Gone any sooner, it could leave a hole for one picture.
                 try await Task.sleep(for: .milliseconds(20), tolerance: .zero)

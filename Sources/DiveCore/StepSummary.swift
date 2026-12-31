@@ -39,6 +39,9 @@ extension Step {
         ["Typing ", "Putting in "].first(where: summary.hasPrefix).map { String(summary.dropFirst($0.count)) }
     }
 
-    /// Whether a helper was asked. That can take a minute, and nothing else may happen meanwhile.
-    static func asksAHelper(_ summary: String) -> Bool { summary == "Thinking it through" || summary.hasPrefix("Looking up: ") }
+    /// What a helper does once it knows the way.
+    static let writing = "Writing it"
+
+    /// Whether it is what a helper does. That can take a minute, and nothing else may happen meanwhile.
+    static func asksAHelper(_ summary: String) -> Bool { ["Thinking it through", writing].contains(summary) || summary.hasPrefix("Looking up: ") }
 }

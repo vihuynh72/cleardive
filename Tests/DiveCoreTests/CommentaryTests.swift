@@ -86,8 +86,11 @@ import Testing
 
     @Test mutating func theClockStandsWhileThePersonHasTheMouse() {
         commentary.take(.saying("Signing up"), at: 101)
-        commentary.take(.steppedBack, at: 104)
+        commentary.take(.steppedBack(), at: 104)
         #expect(commentary.state(at: 109) == .paused("Signing up", after: 4))
+        var asked = commentary
+        asked.take(.steppedBack(isAsked: true), at: 104)
+        #expect(asked.state(at: 109) == .paused("Signing up", after: 4, isAsked: true))
         commentary.take(.looking(3), at: 110)
         #expect(commentary.state(at: 110) == .working("Signing up", since: 106) && commentary.elapsed(at: 112) == 6)
     }
