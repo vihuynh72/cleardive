@@ -1,4 +1,5 @@
-import Foundation
+import AppKit
+import DiveCore
 
 /// The names and words this person has taught the app, one on each line of a text file that they can read and change.
 struct Words {
@@ -7,6 +8,13 @@ struct Words {
     var all: [String] {
         let text = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
         return text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    /// Finds them in a text by their sound.
+    @MainActor var alikes: SoundAlikes {
+        SoundAlikes(all) {
+            NSSpellChecker.shared.checkSpelling(of: $0, startingAt: 0, language: "en", wrap: false, inSpellDocumentWithTag: 0, wordCount: nil).location == NSNotFound
+        }
     }
 
     /// A name that is there already changes nothing.
