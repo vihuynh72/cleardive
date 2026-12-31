@@ -1,6 +1,5 @@
 import AVFoundation
 import DiveCore
-import Synchronization
 
 /// Shows one command after another to read aloud, and keeps what was heard of each, with its recording.
 @MainActor
@@ -12,14 +11,6 @@ final class VoiceCheck {
         let isRight: Bool
     }
 
-    /// What the microphone hears while one command is on show.
-    final class Tape: Sendable {
-        private let samples = Mutex<[Float]>([])
-        func add(_ new: [Float]) { samples.withLock { $0 += new } }
-        func cut() -> [Float] { samples.withLock { let all = $0; $0 = []; return all } }
-    }
-
-    nonisolated let tape = Tape()
     private let apps: Apps
     private let commands: [(say: String, means: Command)]
     private let folder: URL
@@ -45,13 +36,14 @@ final class VoiceCheck {
 
     var isOver: Bool { results.count == commands.count }
 
-    /// Takes a finished sentence and what it was taken for, and moves on to the next one. True when that was right.
-    func hear(_ sentence: String, again: String?, command: Command?) throws -> Bool {
+    /// Takes a finished sentence, how it sounded and what it was taken for, and moves on to the next one. True when that
+    /// was right.
+    func hear(_ sentence: String, again: String?, command: Command?, sound: [Float]) throws -> Bool {
         let (say, means) = commands[results.count]
         let isRight = isSame(command, means)
         results.append(Result(say: say, heard: sentence, again: again, isRight: isRight))
         let name = String(format: "%02d %@.wav", results.count, say)
-        try SpeechConverter.write(tape.cut(), to: folder.appending(path: name))
+        try SpeechConverter.write(sound, to: folder.appending(path: name))
         // After every command, so that a check given up half way still counts.
         let encoder = JSONEncoder()
         encoder.outputFormatting = .prettyPrinted

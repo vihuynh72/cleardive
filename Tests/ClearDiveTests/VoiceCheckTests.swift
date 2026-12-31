@@ -10,10 +10,10 @@ import Testing
         let check = try VoiceCheck(apps: Apps(), folder: folder)
         guard case .reading("Scroll down", "", _) = check.state() else { Issue.record("nothing to read"); return }
 
-        check.tape.add([Float](repeating: 0.1, count: 16_000))
-        #expect(try check.hear("Skroll down.", again: "Scroll down", command: .scroll(.down, .normal)))
-        #expect(try !check.hear("Scroll.", again: nil, command: nil))
-        while !check.isOver { _ = try check.hear("No.", again: "No", command: nil) }
+        #expect(try check.hear("Skroll down.", again: "Scroll down", command: .scroll(.down, .normal),
+                               sound: [Float](repeating: 0.1, count: 16_000)))
+        #expect(try !check.hear("Scroll.", again: nil, command: nil, sound: []))
+        while !check.isOver { _ = try check.hear("No.", again: "No", command: nil, sound: []) }
         guard case .did(let score) = check.state() else { Issue.record("no score"); return }
         #expect(score.hasPrefix("1 of "))
 

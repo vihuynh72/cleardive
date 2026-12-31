@@ -54,8 +54,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func checkVoice() { conversation?.checkVoice() }
 
-    @objc private func openSetup() {
-        conversation?.close()
-        notch?.setup.open()
-    }
+    @objc private func openSetup() { notch?.setup.open() }
 }

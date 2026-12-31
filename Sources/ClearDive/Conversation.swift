@@ -67,6 +67,7 @@ final class Conversation {
         }
         notch.level = { [meter = listener.meter] in meter.level(at: $0) }
         Task { for await event in listener.events { take(event) } }
+        setup.onOpen = { [weak self] in self?.close() }
         getReady()
         // Whoever moves the pointer onto the notch is about to click it.
         pointer = notch.$state.filter { $0 == .peek }.sink { [weak self] _ in self?.getReady() }
@@ -108,7 +109,8 @@ final class Conversation {
         Task { await engines.refresh() }
         show(.loading(1))
         getReady()
-        Task { [check] in await listener.start(tape: check?.tape.add) }
+        // Whoever reads one command after the other aloud does not go on with the last one.
+        Task { [joins = check == nil] in await listener.start(joins: joins) }
         // A headset can need a while.
         Task {
             try? await Task.sleep(for: .seconds(1))
@@ -226,7 +228,7 @@ final class Conversation {
 
     private func hear(_ meaning: Meaning, _ sound: [Float], isMore: Bool) {
         let heard = meaning.heard
-        if let check { return hear(meaning, in: check) }
+        if let check { return hear(meaning, sound, in: check) }
         let reading = sentence.hear(heard.text, isOver: true, isApp: commands.apps.has)
         keep(sound, [heard.text, heard.other],
              reading == .done ? "done early" : meaning.command.map(commands.summary) ?? "asked the model")
@@ -242,9 +244,9 @@ final class Conversation {
         }
     }
 
-    private func hear(_ meaning: Meaning, in check: VoiceCheck) {
+    private func hear(_ meaning: Meaning, _ sound: [Float], in check: VoiceCheck) {
         do {
-            let isRight = try check.hear(meaning.heard.text, again: meaning.heard.other, command: meaning.command)
+            let isRight = try check.hear(meaning.heard.text, again: meaning.heard.other, command: meaning.command, sound: sound)
             guard !check.isOver else { return close(showing: check.state()) }
             show(isRight ? .did(meaning.heard.text) : .missed(meaning.heard.text), for: .seconds(0.7))
         } catch {
