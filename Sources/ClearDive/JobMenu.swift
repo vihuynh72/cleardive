@@ -48,6 +48,7 @@ struct JobMenu {
                 NSPasteboard.general.setString(runner.record.branch, forType: .string)
             }
         }
+        menu.add("Show in the Finder") { NSWorkspace.shared.activateFileViewerSelecting([runner.record.project]) }
         if runner.isOver {
             menu.add("Remove from the list") { jobs.remove(runner) }
         } else {

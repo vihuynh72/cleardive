@@ -24,7 +24,7 @@ import Testing
     deinit { try? FileManager.default.removeItem(at: base) }
 
     private func jobs() -> Jobs {
-        Jobs(folder: base.appending(path: "jobs"), projects: { [site, game] in [site, game] },
+        Jobs(folder: base.appending(path: "jobs"), projects: { [site, game] in [site, game] }, made: base.appending(path: "made"),
              parts: .init(program: { [base] in base.appending(path: "claude") }, path: { "/usr/bin:/bin" }, glance: .milliseconds(20)))
     }
 
@@ -56,6 +56,20 @@ import Testing
         try jobs.work(on: "Pit Stop", "Stop")
         #expect(await soon { jobs.going.isEmpty })
         #expect(ended == ["break-reminder"] && jobs.news == "break-reminder has stopped")
+    }
+
+    @Test func beginsAProject() async throws {
+        let jobs = jobs(), made = base.appending(path: "made/dog-walker")
+        try FileManager.default.createDirectory(at: base.appending(path: "made/notes"), withIntermediateDirectories: true)
+        #expect(refusal { try jobs.work(on: "new Notes", "x") }.contains("already"))
+        #expect(refusal { try jobs.work(on: "new !", "x") }.contains("no project called"))
+        try jobs.work(on: "new Dog Walker", "Make a site for it")
+        let runner = try #require(jobs.going.first)
+        #expect(runner.record.project == made && runner.record.isNew == true && runner.name == "dog-walker")
+        #expect(await soon { runner.record.isWaiting })
+        #expect(try FileManager.default.contentsOfDirectory(atPath: made.path) == [".git"])
+        jobs.stopAll()
+        #expect(await soon { jobs.going.isEmpty })
     }
 
     @Test func goesOnAfterARestart() async throws {

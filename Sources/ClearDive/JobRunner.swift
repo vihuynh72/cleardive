@@ -9,6 +9,8 @@ final class JobRunner {
     struct Record: Codable, Equatable {
         var job: Job
         let project: URL, branch: String
+        /// Nil in a file from before there were any.
+        var isNew: Bool?
         /// By which Claude Code knows the conversation that is going on, and how far its output was read.
         var session = UUID().uuidString.lowercased(), place: UInt64 = 0
         /// Whether an order is out and not answered yet.
@@ -58,7 +60,8 @@ final class JobRunner {
     /// Named like the project, because some programs go by that. The folder around it can be seen by the session, so it is one
     /// of its own.
     private var copy: WorkCopy {
-        WorkCopy(project: record.project, folder: folder.appending(path: "work/\(record.project.lastPathComponent)"), branch: record.branch)
+        WorkCopy(project: record.project, folder: folder.appending(path: "work/\(record.project.lastPathComponent)"), branch: record.branch,
+                 isNew: record.isNew == true)
     }
     /// Each session has its own pipe and its own output, so that nothing of an earlier one is read again.
     private var session: WorkSession {
@@ -76,9 +79,9 @@ final class JobRunner {
         (self.folder, self.record, self.parts) = (folder, record, parts)
     }
 
-    init(_ job: Job, project: URL, branch: String, in folder: URL, parts: Parts = Parts()) {
+    init(_ job: Job, project: URL, isNew: Bool = false, branch: String, in folder: URL, parts: Parts = Parts()) {
         (self.folder, self.parts) = (folder, parts)
-        record = Record(job: job, project: project, branch: branch)
+        record = Record(job: job, project: project, branch: branch, isNew: isNew)
         save()
     }
 

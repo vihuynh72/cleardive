@@ -11,12 +11,12 @@ final class Jobs {
     var onEnd: (JobRunner) -> Void = { _ in }
 
     private let folder: URL
-    private let projects: () -> [Project]
+    private let projects: () -> [Project], made: URL
     private let parts: JobRunner.Parts
 
     init(folder: URL = .applicationSupportDirectory.appending(path: "Clear Dive/jobs"), projects: @escaping () -> [Project] = { Project.all() },
-         parts: JobRunner.Parts = .init()) {
-        (self.folder, self.projects, self.parts) = (folder, projects, parts)
+         made: URL = Project.made, parts: JobRunner.Parts = .init()) {
+        (self.folder, self.projects, self.made, self.parts) = (folder, projects, made, parts)
     }
 
     var going: [JobRunner] { runners.filter { !$0.isOver } }
@@ -35,13 +35,17 @@ final class Jobs {
     /// In gigabytes. A build can take several, and a full disk harms more than this work.
     private static let leastSpace = 10
 
-    /// Begins to work on a project, by the name that the person gives it, or ends that work when the wish is "stop".
+    /// Begins to work on a project, by the name that the person gives it, or ends that work when the wish is "stop". With "new" in
+    /// front of the name it begins the project too.
     /// What it throws is in words for the model, which may know better which project is meant.
     func work(on name: String, _ wish: String) throws {
-        let all = projects()
-        guard let project = Project.named(name, in: all) else {
+        let all = projects(), isNew = name.lowercased().hasPrefix("new ")
+        guard let project = isNew ? Project(new: String(name.dropFirst(4)), in: made) : Project.named(name, in: all) else {
             let list = all.prefix(30).map { $0.names.count > 1 ? "\($0.names[0]) (\($0.names[1]))" : $0.names[0] }
             throw DeskError.refused("There is no project called \"\(name)\". There are: \(list.joined(separator: ", ")).")
+        }
+        guard !isNew || !FileManager.default.fileExists(atPath: project.folder.path) else {
+            throw DeskError.refused("There is something called \"\(project.names[0])\" in \(made.path) already.")
         }
         let called = project.names[0], runner = going.first { $0.record.project == project.folder }
         if wish.lowercased() == "stop" {
@@ -57,7 +61,7 @@ final class Jobs {
         }
         let time = Date.now.formatted(.verbatim("\(month: .twoDigits)\(day: .twoDigits)-\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased))\(minute: .twoDigits)\(second: .twoDigits)", timeZone: .current, calendar: .current))
         let words = wish.lowercased().split { !($0.isASCII && ($0.isLetter || $0.isNumber)) }.prefix(5).joined(separator: "-").prefix(40)
-        add(JobRunner(Job(words: wish), project: project.folder, branch: "clear-dive/\(words)-\(time)", in: folder.appending(path: "\(called)-\(time)"), parts: parts))
+        add(JobRunner(Job(words: wish), project: project.folder, isNew: isNew, branch: "clear-dive/\(words)-\(time)", in: folder.appending(path: "\(called)-\(time)"), parts: parts))
     }
 
     /// Forgets one that is over. The branch with its result stays in the project.
@@ -97,6 +101,7 @@ extension JobRunner {
     /// For somebody who reads it elsewhere.
     var report: String {
         if case .stuck(let why) = record.job.state { return "\(news). \(why)" }
+        if record.isNew == true { return "\(news). It is in \(record.project.path)." }
         return record.commits > 0 ? "\(news). The work is on the branch \(record.branch)." : news
     }
 

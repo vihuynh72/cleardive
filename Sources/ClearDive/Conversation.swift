@@ -61,7 +61,7 @@ final class Conversation {
         let mac = MacDesk(runner: runner, apps: commands.apps, notch: notch)
         mac.work = { try jobs.work(on: $0, $1) }
         assistant = Assistant(desk: parts.desk?(runner) ?? mac, log: parts.log, vocabulary: parts.vocabulary,
-                              names: { [apps = commands.apps] in apps.all }, work: { jobs.runners.suffix(5).map(\.news) }, source: {
+                              names: { [apps = commands.apps] in apps.all }, work: { jobs.runners.suffix(5).map { "\($0.news), in \($0.record.project.path)" } }, source: {
             mac.showsScreen = engines.maySeeScreen
             return engines.source
         }, adviser: { engines.makeAdviser() }, finder: { engines.makeFinder() }, about: parts.about) { [weak self] in self?.show($0, for: $1) }
