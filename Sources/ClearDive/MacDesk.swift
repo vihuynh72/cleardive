@@ -187,7 +187,7 @@ final class MacDesk: WorkingDesk {
             try await wait(for: make(name, of: text.words))
         case .work(let project, let wish): try work(project, wish)
         // Those are words for the person, which the loop passes on itself.
-        case .careful, .look, .say, .ask, .done, .ignore, .heard, .learn, .remember, .consult: break
+        case .careful, .look, .say, .ask, .done, .ignore, .heard, .learn, .remember, .consult, .dictate: break
         }
     }
 

@@ -33,6 +33,8 @@ final class Assistant {
     private var job: Job?
     /// Called whenever a request is over, however it ended.
     var onEnd = {}
+    /// The caret is where the person wants to dictate, once the request is over.
+    var onDictate = {}
     private var relaxing: Task<Void, Never>?, changing: Task<Void, Error>?
     /// Everything that was said for the job, as it was understood.
     private(set) var said: [String] = []
@@ -185,6 +187,7 @@ final class Assistant {
             tell()
         case .learned(let name): vocabulary.learn(name)
         case .remembered(let fact, let said): about.remember(fact, said: said)
+        case .dictates: onDictate()
         // People also talk to each other, and nobody wants to read that on their screen.
         case .ignored:
             job.commentary = nil

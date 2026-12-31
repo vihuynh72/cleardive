@@ -50,6 +50,8 @@ public enum Step: Equatable, Sendable {
     case save(String, Answer.Text? = nil)
     /// Something that the person has said about themselves, to know it from now on.
     case remember(String)
+    /// From here on, what the person says is text for whatever has the keyboard.
+    case dictate
     /// Work on one of the person's projects that goes on by itself, also when they leave. The wish "stop" ends it.
     case work(project: String, wish: String)
 }

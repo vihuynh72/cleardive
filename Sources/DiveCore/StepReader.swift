@@ -95,6 +95,7 @@ public struct StepReader: Sendable {
             return parts.first.map { .ask($0, Array(parts.dropFirst())) }
         case "done": return .done(text)
         case "ignore" where text.isEmpty: return .ignore
+        case "dictate" where text.isEmpty: return .dictate
         case "heard" where !text.isEmpty: return .heard(text)
         case "learn" where !text.isEmpty: return .learn(withoutStop(text))
         case "think" where !text.isEmpty: return .consult(.thinker, text)

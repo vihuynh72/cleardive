@@ -11,7 +11,7 @@ import Testing
     private lazy var menu = StatusMenu(
         notch: notch, engines: Engines(defaults: UserDefaults(suiteName: folder.lastPathComponent)!, keychain: Keychain(service: "app.cleardive.tests.none")),
         jobs: Jobs(folder: folder.appending(path: "jobs"), projects: { [] }), log: log,
-        acts: .init(click: { [unowned self] in called.append("click") }, type: { [unowned self] in called.append("type") },
+        acts: .init(click: { [unowned self] in called.append("click") }, dictate: { [unowned self] in called.append("dictate") }, type: { [unowned self] in called.append("type") },
                     checkVoice: { [unowned self] in called.append("check") }, doze: {}, setUp: { [unowned self] in called.append("set up") }))
 
     deinit { try? FileManager.default.removeItem(at: folder) }
@@ -31,15 +31,15 @@ import Testing
     @Test func everythingHasItsPlace() throws {
         // Without its picture nobody would find the menu.
         #expect(StatusMenu.icon?.size == CGSize(width: 18, height: 18) && StatusMenu.icon?.isTemplate == true)
-        #expect(titles() == ["Talk", "Type…", "-", "Jobs", "Say “work on”, the project and your wish", "-", "Model",
+        #expect(titles() == ["Talk", "Dictate", "Type…", "-", "Jobs", "Say “work on”, the project and your wish", "-", "Model",
                              "Voice", "About me…", "Permissions…", "-", "Quit Clear Dive"])
         #expect(menu.menu.item(withTitle: "Model")?.badge?.stringValue == "Sonnet 5.6")
         let voice = try #require(menu.menu.item(withTitle: "Voice")?.submenu)
         #expect(titles(of: voice) == ["Listen for “Clear Dive”", "-", "Microphone", "My words…", "Check my voice…", "Keep recordings for 3 days"])
         #expect(voice.item(withTitle: "Microphone")?.submenu?.items.first?.title.hasPrefix("Automatic") == true)
-        for title in ["Talk", "Type…", "Permissions…"] { try press(title) }
+        for title in ["Talk", "Dictate", "Type…", "Permissions…"] { try press(title) }
         try press("Check my voice…", in: voice)
-        #expect(called == ["click", "type", "set up", "check"])
+        #expect(called == ["click", "dictate", "type", "set up", "check"])
     }
 
     @Test func saysWhatIsGoingOnAndStopsIt() throws {

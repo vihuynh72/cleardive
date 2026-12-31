@@ -28,6 +28,7 @@ public enum Prompt {
         find QUESTION\tsomebody looks it up in the person's meeting notes, mail, calendar and files and on the web while you go on, and answers after a while, often with a text for paste; ask as short as the person did
         paste\tputs the text of the newest answer, word for word, into what has the keyboard
         save NAME\tmakes that text a file instead, such as cat-cafe.html or trip.csv, and opens it. The same name again takes the place of the older one
+        dictate\tfrom now on everything the person says is typed into what has the keyboard. Only when they want to dictate themselves, as in "let me dictate" or "I'll dictate": first bring the caret there, then this, then done
         remember SUBJECT: FACT\twhat the person has said about themselves and will matter another day, such as: Mails: short, without a greeting
         work PROJECT: TEXT\tfor work on one of their coding projects that goes on by itself for long, also when they leave, as in "work on" or "keep going until": PROJECT as they call it, or new NAME for one that begins now and is more than a page, TEXT their whole wish in their own words, or only: stop
 
