@@ -33,14 +33,15 @@ final class Apps {
 
     func fullName(of name: String) -> String? { names[name]?.name }
 
-    func open(_ name: String) async throws {
+    @discardableResult
+    func open(_ name: String) async throws -> NSRunningApplication {
         guard let app = names[name] else { throw ActionError.refused("There is no app called \"\(name)\".") }
-        try await show(app.url)
+        return try await show(app.url)
     }
 
     func openLast() async throws {
         guard let before else { throw ActionError.refused("No other app has been in front yet.") }
-        try await show(before)
+        _ = try await show(before)
     }
 
     /// Reads the folders again, for apps that were added or removed.
@@ -85,7 +86,7 @@ final class Apps {
     }
 
     /// Through Launch Services, because macOS lets an app in the background bring up others only this way.
-    private func show(_ app: URL) async throws {
-        _ = try await NSWorkspace.shared.openApplication(at: app, configuration: .init())
+    private func show(_ app: URL) async throws -> NSRunningApplication {
+        try await NSWorkspace.shared.openApplication(at: app, configuration: .init())
     }
 }

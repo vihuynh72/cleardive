@@ -56,7 +56,6 @@ import Testing
         let agent = make()
         try await agent.glide(to: CGPoint(x: 100, y: 300))
         let glide = Task { try await agent.glide(to: CGPoint(x: 900, y: 300)) }
-        await Task.yield()
         glide.cancel()
         await #expect(throws: CancellationError.self) { try await glide.value }
     }

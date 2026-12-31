@@ -24,13 +24,14 @@ import Testing
     @Test func countsTheSilenceUntilTheSentenceEnds() {
         var turns = SpeechTurns()
         _ = play(Self.room, for: 1, to: &turns)
-        #expect(play(Self.voice, for: 0.5, to: &turns) == [.speaking])
+        // The first moment could still be a click.
+        #expect(play(Self.voice, for: 0.5, to: &turns) == [.waiting, .speaking])
         #expect(turns.silence == 0)
         #expect(play(Self.room, for: 0.3, to: &turns) == [.speaking])
         #expect(turns.silence == 0.3)
         #expect(turns.end() == 4800)
         #expect(play(Self.room, for: 1, to: &turns) == [.waiting])
-        #expect(play(Self.voice, for: 0.1, to: &turns) == [.speaking])
+        #expect(play(Self.voice, for: 0.1, to: &turns) == [.waiting, .speaking])
     }
 
     @Test func countsTheTimeWithoutANewWord() {
@@ -57,17 +58,35 @@ import Testing
         #expect(turns.sameWords <= 0.1)
     }
 
+    @Test func aKeyIsNoVoice() {
+        var turns = SpeechTurns()
+        for _ in 0..<4 { #expect(play(Self.voice, for: 0.06, to: &turns) + play(Self.room, for: 0.2, to: &turns) == [.waiting, .waiting]) }
+        _ = play(Self.voice, for: 0.5, to: &turns)
+        for _ in 0..<4 { _ = play(Self.room, for: 0.44, to: &turns) + play(Self.voice, for: 0.06, to: &turns) }
+        #expect(turns.silence == 2)
+    }
+
+    @Test func aLoudNoiseIsNoNewWord() {
+        var turns = SpeechTurns()
+        _ = play(Self.voice, for: 0.5, to: &turns)
+        turns.read("Text Sam")
+        for _ in 0..<4 { _ = play(Self.room, for: 0.4, to: &turns) + play(Self.voice, for: 0.1, to: &turns) }
+        #expect(turns.silence == 0 && turns.sameWords < 0.1)
+        #expect(turns.sinceWord == 2)
+    }
+
     @Test func getsUsedToASteadyNoise() {
         var turns = SpeechTurns()
         _ = play(0.01, for: 12, to: &turns)
         _ = turns.end()
         #expect(play(0.01, for: 1, to: &turns) == [.waiting])
-        #expect(play(Self.voice, for: 0.1, to: &turns) == [.speaking])
+        #expect(play(Self.voice, for: 0.1, to: &turns) == [.waiting, .speaking])
     }
 
-    @Test func saysOnceThatNobodySpoke() {
+    /// Whoever could not close the microphone at the first time gets another chance.
+    @Test func saysEveryHalfMinuteThatNobodySpoke() {
         var turns = SpeechTurns()
-        #expect(play(Self.room, for: 70, to: &turns) == [.waiting, .quiet, .waiting])
+        #expect(play(Self.room, for: 70, to: &turns) == [.waiting, .quiet, .waiting, .quiet, .waiting])
         turns.read("Hello")
         #expect(play(Self.room, for: 29, to: &turns) == [.waiting])
         #expect(play(Self.room, for: 2, to: &turns) == [.waiting, .quiet, .waiting])

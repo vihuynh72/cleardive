@@ -36,6 +36,7 @@ public actor Pilot {
     private var isMeant = true
     /// Whether nothing has been done yet and the last words were the request itself, or a correction of it.
     private var isAtTheRequest = true
+    private var isOver = false
     /// The question that waits for an answer.
     private var question: String?
     /// What the model has to be told with the next look.
@@ -51,12 +52,15 @@ public actor Pilot {
         (self.desk, self.source, self.names, self.notice, self.tell) = (desk, source, names, notice, tell)
     }
 
-    /// An answer to a question, or a new instruction while the work goes on.
-    public func hear(_ words: String, or other: String? = nil) {
+    /// An answer to a question, or a new instruction while the work goes on. False when the work is over already.
+    @discardableResult
+    public func hear(_ words: String, or other: String? = nil) -> Bool {
+        guard !isOver else { return false }
         self.words = .said(words, or: other)
         if isMeant { isAtTheRequest = false }
         plan?.cancel()
         wake()
+        return true
     }
 
     /// Returns when the request is finished or given up. Cancelling the task that runs it stops everything.
@@ -64,6 +68,7 @@ public actor Pilot {
     public func run(_ request: String, or other: String? = nil, isMeant: Bool = true) async {
         self.isMeant = isMeant
         news = [.said(request, or: other)]
+        defer { isOver = true }
         do {
             let driver = try await source.next()
             defer { driver.end() }
@@ -207,7 +212,11 @@ public actor Pilot {
                 return .look
             }
             tell(.doing(step.summary(in: plan.scene), careful: plan.isCareful))
-            if plan.isCareful { try await Task.sleep(for: notice) }
+            if plan.isCareful {
+                try await Task.sleep(for: notice)
+                // Whoever goes on speaking meanwhile may be about to change it.
+                try await waitUntilMeant()
+            }
             plan.isCareful = false
             do {
                 isAtTheRequest = false
