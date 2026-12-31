@@ -60,6 +60,8 @@ import Testing
 
     @Test func comparesWordsOnly() {
         #expect(SentenceReader.areSame("open vs code", "Open VS Code."))
-        #expect(!SentenceReader.areSame("open vs code", "Open VS Code and"))
+        #expect(SentenceReader.areSame("open vs code", "Okay, open VS Code, please."))
+        #expect(!SentenceReader.areSame("open vs code", "Open VS Code and Safari"))
+        #expect(!SentenceReader.areSame("open vs code", "No, open VS Code."))
     }
 }

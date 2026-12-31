@@ -1,7 +1,7 @@
 import AppKit
 import DiveCore
 
-/// Opens apps by name, and remembers which one was in front before.
+/// Opens apps and well-known sites by name, and remembers which app was in front before.
 @MainActor
 final class Apps {
     /// An app under one of the names that people know it by.
@@ -29,14 +29,26 @@ final class Apps {
     /// All names of all apps.
     private(set) var all: [String] = []
 
-    func has(_ name: String) -> Bool { names[name] != nil }
+    func has(_ name: String) -> Bool { find(name) != nil }
 
-    func fullName(of name: String) -> String? { names[name]?.name }
+    func fullName(of name: String) -> String? { find(name)?.name }
+
+    /// An app goes before a site of the same name.
+    private func find(_ name: String) -> Named? { names[name] ?? Site(name).map { Named(name: $0.name, url: $0.address) } }
 
     @discardableResult
     func open(_ name: String) async throws -> NSRunningApplication {
-        guard let app = names[name] else { throw ActionError.refused("There is no app called \"\(name)\".") }
-        return try await show(app.url)
+        guard let found = find(name) else { throw ActionError.refused("There is no app called \"\(name)\".") }
+        return try await found.url.isFileURL ? show(found.url) : visit(found.url)
+    }
+
+    /// In the browser that is in front, or else in the one that opens links on this Mac.
+    func visit(_ page: URL) async throws -> NSRunningApplication {
+        let workspace = NSWorkspace.shared
+        if let front = workspace.frontmostApplication?.bundleURL, workspace.urlsForApplications(toOpen: page).contains(front) {
+            return try await workspace.open([page], withApplicationAt: front, configuration: .init())
+        }
+        return try await workspace.open(page, configuration: .init())
     }
 
     func openLast() async throws {

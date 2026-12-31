@@ -20,8 +20,11 @@ public struct SentenceReader: Sendable {
 
     public init() {}
 
-    /// Whether two texts have the same words. Capitals and full stops only come with the end of a sentence.
-    public static func areSame(_ a: String, _ b: String) -> Bool { letters(a) == letters(b) }
+    /// Whether two texts ask for the same in the same words. Capitals and full stops only come with the end of a sentence,
+    /// and a "please" after it changes nothing.
+    public static func areSame(_ a: String, _ b: String) -> Bool {
+        letters(CommandMatcher.request(in: a)) == letters(CommandMatcher.request(in: b))
+    }
 
     /// Whether two recognizers can have heard the same words. Told which names to expect, a recognizer hears them in
     /// anything, so what it says alone is worth nothing. Of 27 commands that only the second one understood, 25 were alike.
@@ -52,9 +55,8 @@ public struct SentenceReader: Sendable {
             return !isDone ? isOver ? .unknown : .unsure : wasStopped ? .done : .command(.stop)
         }
         if isDone {
-            let rest = words.split(separator: " ").dropFirst(used)
-            let says = rest.contains { !Self.fillers.contains($0.lowercased().filter(\.isLetter)) }
-            return isOver && says ? .rest(rest.joined(separator: " ")) : .done
+            let rest = words.split(separator: " ").dropFirst(used).joined(separator: " ")
+            return isOver && !CommandMatcher.request(in: rest).isEmpty ? .rest(rest) : .done
         }
         guard isOver || CommandMatcher.isSafeEarly(words, isApp: isApp),
               let command = CommandMatcher.match(words, isApp: isApp) else { return isOver ? .unknown : .unsure }
@@ -63,7 +65,4 @@ public struct SentenceReader: Sendable {
         used = words.split(separator: " ").count
         return .command(command)
     }
-
-    /// What people add to a command without asking for more.
-    private static let fillers: Set = ["", "and", "then", "please", "now", "for", "me", "thanks", "thank", "you", "okay", "ok", "um", "uh"]
 }

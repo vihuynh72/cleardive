@@ -9,8 +9,9 @@ Say what you want done. Commands it knows run at once, on your Mac, without any 
 | "scroll down", "scroll up a bit", "page down", "go to the top" | It scrolls |
 | "keep scrolling", "faster", "slower" | It scrolls until you say "stop" |
 | "open Chrome", "go to Messages", "last app" | It opens or switches apps |
+| "open YouTube", "go to Gmail" | It opens a well-known site, in the browser that is in front |
 | "next tab", "new tab", "close tab", "tab three" | It changes tabs |
-| "go back", "go forward", "undo", "redo" | What the words say |
+| "go back", "undo", "copy", "paste", "refresh the page", "zoom in" | What the words say |
 | "press enter", "press command S" | It presses any key |
 | "play", "pause", "volume forty", "mute" | It changes what you hear |
 | "stop" | It ends whatever is going on |

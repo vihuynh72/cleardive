@@ -278,6 +278,25 @@ private final class PretendModel: DriverSource, Driver {
         #expect(click.asked.withLock { $0 } == ["and open the second story"])
     }
 
+    @Test func aCommandAfterACommandNeedsNoModel() async {
+        let stage = Stage(click)
+        await stage.open()
+        await stage.say("scroll down a bit and zoom in")
+        #expect(await stage.soon { stage.notch.state == .did("Pressed ⌘=") })
+        #expect(click.asked.withLock { $0 } == [])
+    }
+
+    @Test func anOkayIsNoRequest() async {
+        let slow = PretendModel(thinking: .milliseconds(300)) { _ in "click #1\ndone Ok" }, stage = Stage(slow)
+        await stage.open()
+        await stage.say("okay")
+        await stage.say("open the comments")
+        #expect(await stage.soon { stage.notch.state == .working(request: "", step: "") })
+        await stage.say("okay thanks")
+        #expect(await stage.soon { stage.done == 1 })
+        #expect(slow.asked.withLock { $0 } == ["open the comments"])
+    }
+
     @Test func aStopRightAfterARequestEndsIt() async {
         let slow = PretendModel(thinking: .milliseconds(400)) { _ in "click #1\ndone Ok" }, stage = Stage(slow)
         await stage.open()
