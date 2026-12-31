@@ -288,14 +288,15 @@ private final class PretendModel: DriverSource, Driver {
         stage.conversation.type()
         stage.conversation.take(typed: "zoom in")
         #expect(await stage.soon { stage.notch.state == .did("Pressed ⌘=") })
+        #expect(await stage.soon { stage.notch.state == .asleep })
         stage.conversation.type()
-        stage.conversation.take(typed: nil)
+        stage.conversation.type()
         #expect(stage.notch.state == .asleep && model.asked.withLock { $0.count } == 2)
     }
 
     /// The microphone closes, and the work goes on.
     @Test func whatIsTypedDuringTheWorkBelongsToIt() async {
-        let slow = PretendModel(thinking: .milliseconds(300)) { _ in "click #1\ndone Ok" }, stage = Stage(slow)
+        let slow = PretendModel(thinking: .seconds(1)) { _ in "click #1\ndone Ok" }, stage = Stage(slow)
         await stage.open()
         await stage.say("open the comments")
         #expect(await stage.soon { stage.notch.state == .working(request: "", step: "") })

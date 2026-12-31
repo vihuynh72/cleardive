@@ -94,8 +94,9 @@ final class Conversation {
         isOpen ? close() : open()
     }
 
-    /// Lets the person type a request instead of saying it.
+    /// Lets the person type a request instead of saying it, or closes the field again.
     func type() {
+        if isTyping { return take(typed: nil) }
         guard parts.isAllowed() else { return setup.open() }
         // The microphone would hear the keys. The work goes on, because what is typed can be meant for it.
         if isOpen { assistant.isWorking ? stopListening() : close() }
@@ -312,7 +313,7 @@ final class Conversation {
         if isInstead { assistant.stop() }
         latest += 1
         if case .model(let name) = command { return switchModel(to: name) }
-        let mine = latest
+        let mine = latest, wasOpen = isOpen
         let done = command == .stop ? NotchState.stopped : .did(commands.summary(of: command))
         show(done)
         Task {
@@ -326,7 +327,8 @@ final class Conversation {
             } catch {
                 end = .trouble(error.localizedDescription)
             }
-            if mine == latest, isOpen { show(end, for: .seconds(1.5)) }
+            // Unless it was closed meanwhile, or opened.
+            if mine == latest, isOpen == wasOpen { show(end, for: .seconds(1.5)) }
         }
     }
 
