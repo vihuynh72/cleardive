@@ -73,8 +73,12 @@ cat > "$APP/Contents/Library/LaunchAgents/app.cleardive.keeper.plist" <<'PLIST'
 	</array>
 	<key>RunAtLoad</key>
 	<true/>
-	<key>StartInterval</key>
-	<integer>300</integer>
+	<key>QueueDirectories</key>
+	<array>
+		<string>/private/tmp/app.cleardive.jobs</string>
+	</array>
+	<key>ThrottleInterval</key>
+	<integer>60</integer>
 </dict>
 </plist>
 PLIST

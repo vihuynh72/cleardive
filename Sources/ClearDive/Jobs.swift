@@ -9,7 +9,7 @@ final class Jobs {
     var onChange: () -> Void = {}
     /// Called once for each job, when it is over.
     var onEnd: (JobRunner) -> Void = { _ in }
-    /// Whether anything goes on, so that the app must not stay closed.
+    /// Whether anything goes on, so that the app must not stay closed. Also called when nothing has changed.
     var onNeed: (Bool) -> Void = { _ in }
     /// Tests bring their own.
     var tell: (String) async -> Void = { await Away().tell($0) }
@@ -29,6 +29,7 @@ final class Jobs {
     func resume() {
         let folders = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         for runner in folders.compactMap({ JobRunner(in: $0, parts: parts) }).sorted(by: { $0.record.began < $1.record.began }) { add(runner) }
+        onNeed(!going.isEmpty)
     }
 
     /// The app quits. What is going on goes on without it.
@@ -171,6 +172,12 @@ extension JobRunner {
     }
 
     var name: String { record.project.lastPathComponent }
+
+    /// How it stands, for a model that has to know what the person can mean by "I like it, take it".
+    var brief: String {
+        let waits = isOver && record.commits > 0 && record.isIn != true
+        return "\(news), in \(record.project.path)" + (waits ? ". Its result is not in the project yet, and this takes it over there: work \(name): put it in" : "")
+    }
 
     /// How it stands, in a few words.
     var news: String {

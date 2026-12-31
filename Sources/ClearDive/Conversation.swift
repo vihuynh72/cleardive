@@ -93,7 +93,7 @@ final class Conversation {
         }
         assistant = Assistant(desk: parts.desk?(runner) ?? mac, log: parts.log, vocabulary: parts.vocabulary,
                               names: { [apps = commands.apps] in apps.all },
-                              work: { jobs.runners.suffix(5).map { "\($0.news), in \($0.record.project.path)" } },
+                              work: { jobs.runners.suffix(5).map(\.brief) },
                               model: { engines.chosen.name }, tip: { [weak self] in self?.tip ?? "" }, source: {
             mac.showsScreen = engines.maySeeScreen
             return engines.source
