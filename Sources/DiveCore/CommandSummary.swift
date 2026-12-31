@@ -19,7 +19,7 @@ extension Command {
         case .tab(let number): "Tab \(number)"
         case .back: "Back"
         case .forward: "Forward"
-        case .press(let chord): "Pressed \(Self.signs(of: chord))"
+        case .press(let chord): "Pressed \((try? KeyChord(chord))?.signs ?? chord)"
         case .undo(let times): times == 1 ? "Undone" : "Undone \(times) times"
         case .redo: "Redone"
         case .playPause: "Play or pause"
@@ -29,12 +29,5 @@ extension Command {
         case .mute: "Muted"
         case .unmute: "Sound on"
         }
-    }
-
-    /// The way menus write it: ⇧⌘S for "cmd+shift+s".
-    private static func signs(of chord: String) -> String {
-        let keys = chord.split(separator: "+").map(String.init)
-        let held = [("ctrl", "⌃"), ("opt", "⌥"), ("shift", "⇧"), ("cmd", "⌘")].filter { keys.dropLast().contains($0.0) }
-        return held.map(\.1).joined() + (keys.last ?? "").capitalized
     }
 }
