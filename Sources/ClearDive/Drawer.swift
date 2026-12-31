@@ -8,7 +8,7 @@ import SwiftUI
 @MainActor
 final class Drawer: ObservableObject {
     /// A job by its folder, and a request by its place in the list.
-    enum Page: Equatable { case home, today, request(Int), jobs, job(URL), model, voice, microphone, about }
+    enum Page: Equatable { case home, today, request(Int), jobs, job(URL), model, voice, microphone, words, about }
 
     /// What stands on a page. Whoever draws it and whoever hears its words read the same.
     enum Item {
@@ -17,7 +17,7 @@ final class Drawer: ObservableObject {
         /// One of several, of which only one can count.
         case choice(String, value: String = "", isChosen: Bool, act: @MainActor () -> Void)
         case text(String, icon: String? = nil, isQuiet: Bool = true)
-        /// Something that is known about the person, and how it is forgotten.
+        /// Something that it has learned, and how it is forgotten.
         case fact(String, forget: @MainActor () -> Void)
         case heading(String), line
 
@@ -48,16 +48,16 @@ final class Drawer: ObservableObject {
     private(set) var requests: [PastRequest] = [], isAllowed = true
     var acts = Acts()
 
-    let notch: NotchModel, engines: Engines, jobs: Jobs, about: AboutMe, defaults: UserDefaults
+    let notch: NotchModel, engines: Engines, jobs: Jobs, about: AboutMe, words: Words, defaults: UserDefaults
     private let setup: SetupGuide, log: WorkLog, isReady: () -> Bool
     private var watch: AnyCancellable?, outside: Any?
     /// When a click elsewhere has closed it.
     private var left = Date.distantPast
 
     init(notch: NotchModel, setup: SetupGuide, engines: Engines, jobs: Jobs, log: WorkLog = WorkLog(), about: AboutMe = AboutMe(),
-         defaults: UserDefaults = .standard, isReady: @escaping () -> Bool = { Permissions.here().next == nil }) {
+         words: Words = Words(), defaults: UserDefaults = .standard, isReady: @escaping () -> Bool = { Permissions.here().next == nil }) {
         (self.notch, self.setup, self.engines, self.jobs, self.log) = (notch, setup, engines, jobs, log)
-        (self.about, self.defaults, self.isReady) = (about, defaults, isReady)
+        (self.about, self.words, self.defaults, self.isReady) = (about, words, defaults, isReady)
         // Whoever clicks to talk wants the notch, and the AI has to see what lies below it. Work that goes on already leaves it open.
         watch = notch.$state.sink { [weak self] new in
             guard let self, isOpen else { return }
@@ -156,6 +156,7 @@ final class Drawer: ObservableObject {
         case .model: models
         case .voice: voice
         case .microphone: microphones
+        case .words: vocabulary
         case .about: facts
         }
     }
@@ -272,7 +273,7 @@ final class Drawer: ObservableObject {
         sheet.top += [
             .row("mic", "Microphone", value: InputDevice.current?.short ?? "none", end: .page) { self.go(to: .microphone) },
             .line,
-            .row("character.book.closed", "My words", value: "\(Words().all.count)", isFigure: true) { self.leave { edit(Words().file) } },
+            .row("character.book.closed", "My words", value: "\(words.all.count)", isFigure: true, end: .page) { self.go(to: .words) },
             .row("waveform.badge.magnifyingglass", "Check how well it hears me") { self.leave(self.acts.checkVoice) },
             .row("record.circle", "Keep recordings for 3 days", end: .isOn(keeps)) {
                 self.toggle(Recordings.setting, from: keeps)
@@ -290,6 +291,12 @@ final class Drawer: ObservableObject {
             .choice(name, value: value, isChosen: uid == chosen) { self.change { self.defaults.set(uid, forKey: InputDevice.setting) } }
         }
         return Sheet(title: "Microphone", list: [choice("Automatic", value: InputDevice.pick(from: all, chosen: nil)?.short ?? "", nil)] + all.map { choice($0.short, $0.uid) })
+    }
+
+    private var vocabulary: Sheet {
+        let hint = "Names that it should write as you do. It learns one when you spell it, or put it right in a text that you have dictated"
+        return Sheet(title: "My words", corner: ("square.and.pencil", "Edit as a text", { self.leave { edit(self.words.file) } }),
+                     top: words.all.isEmpty ? [.text(hint)] : [], list: words.all.map { word in .fact(word) { self.change { self.words.forget(word) } } })
     }
 
     private var facts: Sheet {

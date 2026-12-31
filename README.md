@@ -41,7 +41,7 @@ It knows what you worked on. "Which database does the shop use?" takes two secon
 
 It knows what is next. "What's my next meeting?" takes a second, and "join my next meeting" opens its link, because the coming week in your Google Calendar is read before you ask: when the app starts, when you unlock the Mac, and at most every 20 minutes while you use it. For that you need Google Calendar connected at claude.ai.
 
-It learns your words. Spell a name once, or correct it, and it is understood from then on. "My words", under "Voice" in the menu, opens the list, and you can change it as you like.
+It learns your words. Spell a name once, or correct it, and it is understood from then on. "My words", under "Voice" in the menu, shows them. The trash can beside a word forgets it, and the pencil opens the list as a text.
 
 With a Bluetooth headset on, it listens with the microphone of your Mac. That one is ready at once, and the headset keeps its full sound. Under "Voice" in the menu you can choose another one.
 
