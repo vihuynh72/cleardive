@@ -20,6 +20,8 @@ public actor Pilot {
         case learned(String)
         /// A fact about the person to remember, and everything that they said in this request.
         case remembered(String, said: String)
+        /// What the person says from here on is text.
+        case dictates
         /// What was heard was not meant for the computer.
         case ignored
         case finished(String)
@@ -250,6 +252,7 @@ public actor Pilot {
         case .heard(let request): tell(.heard(request))
         case .learn(let name): tell(.learned(name))
         case .remember(let fact): tell(.remembered(fact, said: said.joined(separator: " ")))
+        case .dictate: tell(.dictates)
         case .ask(let question, let answers): return .question(question, answers)
         case .done(let text):
             // The model expects its last click to work, but some links are dead.

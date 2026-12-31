@@ -58,12 +58,15 @@ actor Listener {
 
     /// While the app itself speaks, it hears nothing, or it would take its own words for a request.
     nonisolated let isDeaf = OSAllocatedUnfairLock(initialState: false)
+    /// While the person dictates, what they say is text, unless it begins with "Clear Dive".
+    nonisolated let isDictating = OSAllocatedUnfairLock(initialState: false)
 
     private let report: AsyncStream<ListenerEvent>.Continuation
     private let parts: Parts
     private var judge: (@Sendable ([Float]) -> Float)?
     /// Asked at a pause, with the sentence so far and its sound, whether that was all. If not, the person gets more time.
-    private let isOver: @MainActor @Sendable (Heard, [Float]) async -> Bool
+    /// `isMore` is for one that the person has gone on with after it seemed to be over.
+    private let isOver: @MainActor @Sendable (Heard, [Float], _ isMore: Bool) async -> Bool
     /// Whether what was said last can still be changed. Once it is done, whoever speaks begins a new sentence.
     private let isUnderway: @MainActor @Sendable () -> Bool
     private var loading: Task<Bool, Never>?
@@ -78,7 +81,7 @@ actor Listener {
     private var session = 0
 
     init(parts: Parts = Parts(), isUnderway: @escaping @MainActor @Sendable () -> Bool = { true },
-         isOver: @escaping @MainActor @Sendable (Heard, [Float]) async -> Bool) {
+         isOver: @escaping @MainActor @Sendable (Heard, [Float], _ isMore: Bool) async -> Bool) {
         self.parts = parts
         self.isUnderway = isUnderway
         self.isOver = isOver
@@ -207,6 +210,8 @@ actor Listener {
     /// Whoever speaks has said a word by then. Before that it was a chair or a fan, which is no part of a sentence.
     private static let longestNoise = SpeechTurns.sampleRate * 12 / 10
 
+    private static let longestText = SpeechTurns.sampleRate * 20
+
     /// The moment before a voice is taken for one belongs to the first word.
     private static let leadIn = SpeechTurns.sampleRate * 36 / 100
     /// How often it glances at the words while somebody speaks.
@@ -223,6 +228,8 @@ actor Listener {
         var dream: [Float] = [], unseen = 0
         /// The last sentence, unless it was complete, and how much was heard since.
         var last: (sound: [Float], age: Int, woken: Int)?
+        /// Whether the last sentence was no more than "Clear Dive".
+        var isCalled = false
         do {
             for await samples in audio where !samples.isEmpty {
                 if isAsleep {
@@ -278,10 +285,14 @@ actor Listener {
                     guard !Task.isCancelled else { return }
                     guard try await isFinished(&sentence, turns) else { break }
                     guard !Task.isCancelled else { return }
-                    if let heard = sentence.heard, !heard.text.isEmpty {
+                    if var heard = sentence.heard, !heard.text.isEmpty {
+                        heard.isCall = heard.isCall || isCalled
                         report.yield(.said(heard, sentence.sound, isMore: sentence.start > 0))
-                        last = self.joins && !sentence.isComplete ? (sentence.sound, 0, sentence.woken) : nil
+                        // In a text one sentence follows the other, so only one that does not sound finished goes on.
+                        let isWhole = sentence.isComplete || isDictating.withLock { $0 } && (judge?(sentence.sound) ?? 0) >= 0.5
+                        last = self.joins && !isWhole ? (sentence.sound, 0, sentence.woken) : nil
                     }
+                    if let heard = sentence.heard { isCalled = heard.isCall && heard.text.isEmpty }
                     recent = recent.suffix(turns.end())
                     sentence = Sentence()
                 }
@@ -301,7 +312,10 @@ actor Listener {
             guard new.count >= Self.leadIn, sentence.sound.count - sentence.glanced >= Self.glance else { return }
             sentence.glanced = sentence.sound.count
             // Only the first part of a sentence has the phrase in it.
-            let text = try await Heard(text: parts.ears.glance(Array(new)), other: "").asked(isWoken: sentence.woken > 0 && sentence.start == 0).text
+            let seen = try await asked(Heard(text: parts.ears.glance(Array(new)), other: ""), isWoken: sentence.woken > 0 && sentence.start == 0)
+            // A call is a sentence of its own, however soon it follows a dictated one.
+            if seen.isCall, sentence.start > 0 { sentence = Sentence(sound: Array(new), glanced: new.count) }
+            let text = seen.text
             guard !text.isEmpty, text != sentence.text, !Task.isCancelled else { return }
             if sentence.start > 0, sentence.text.isEmpty { report.yield(.goesOn) }
             (sentence.text, sentence.heard, sentence.isComplete) = (text, nil, false)
@@ -311,11 +325,13 @@ actor Listener {
         // In a loud room it never gets silent, but a second without a new word means the same.
         if sentence.heard == nil, turns.silence >= 0.3 || turns.sameWords >= 1 {
             let isNoise = sentence.start > 0 && sentence.text.isEmpty
-            let heard = isNoise ? Heard(text: "", other: "") : try await parts.ears.read(sentence.sound).asked(isWoken: sentence.woken > 0)
+            let heard = isNoise ? Heard(text: "", other: "") : try await read(sentence)
             sentence.heard = heard
             guard !heard.text.isEmpty, !Task.isCancelled else { return }
             turns.read(sentence.text.isEmpty ? heard.text : sentence.text)
-            sentence.isComplete = await isOver(heard, sentence.sound)
+            sentence.isComplete = await isOver(heard, sentence.sound, sentence.start > 0)
+            // Whoever dictates can go on for minutes, and all of a sentence is read again at every pause.
+            if sentence.sound.count >= Self.longestText, isDictating.withLock({ $0 }) { sentence.isComplete = true }
         }
     }
 
@@ -330,16 +346,19 @@ actor Listener {
         guard TurnEnd.isOver(silence: turns.silence, sameWords: turns.sameWords, sinceWord: turns.sinceWord, text: text,
                              isCommand: sentence.isComplete,
                              sure: { judge?(sentence.sound) ?? 0 }) else { return false }
-        if sentence.heard == nil { sentence.heard = try await parts.ears.read(sentence.sound).asked(isWoken: sentence.woken > 0) }
+        if sentence.heard == nil { sentence.heard = try await read(sentence) }
         return true
     }
-}
 
-private extension Heard {
+    private func read(_ sentence: Sentence) async throws -> Heard {
+        try await asked(parts.ears.read(sentence.sound, asText: isDictating.withLock { $0 }), isWoken: sentence.woken > 0)
+    }
+
     /// Without the phrase that somebody has called the app with. After `isWoken` it is in there somewhere.
-    func asked(isWoken: Bool) -> Heard {
-        guard isWoken else { return Heard(text: WakePhrase.without(text), other: WakePhrase.without(other)) }
-        let one = WakePhrase.rest(of: text), two = WakePhrase.rest(of: other)
+    private func asked(_ heard: Heard, isWoken: Bool) -> Heard {
+        if isDictating.withLock({ $0 }) { return WakePhrase.call(in: heard.text).map { Heard(text: $0, other: "", isCall: true) } ?? heard }
+        guard isWoken else { return Heard(text: WakePhrase.without(heard.text), other: WakePhrase.without(heard.other)) }
+        let one = WakePhrase.rest(of: heard.text), two = WakePhrase.rest(of: heard.other)
         // Whoever has not understood the phrase does not know where the request begins.
         return Heard(text: one ?? two ?? "", other: two ?? "")
     }

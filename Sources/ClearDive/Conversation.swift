@@ -20,6 +20,9 @@ final class Conversation {
         var isLoud: @MainActor () -> Bool = { InputDevice.isDrownedOut }
         /// Says answers to whoever has called from afar. Nil for somebody who does not want that.
         var mouth: @MainActor () -> (any Speaking)? = { Mouth.isWanted ? Mouth.own : nil }
+        /// The field that has the keyboard, and who carries out what somebody corrects while they dictate.
+        var place: any TextPlace = ControlReader()
+        var corrected: @MainActor (String) async -> String = { [proofreader = Proofreader()] in await proofreader.corrected($0) }
         /// Whether something happens for one of the first five times, so that the notch says more about it.
         var isNew: @MainActor (_ what: String) -> Bool = { what in
             let count = UserDefaults.standard.integer(forKey: what)
@@ -32,9 +35,9 @@ final class Conversation {
     private let notch: NotchModel
     private let setup: SetupGuide
     private lazy var listener = Listener(parts: parts.hearing, isUnderway: { [weak self] in self?.isUnderway ?? false }) { [weak self] in
-        await self?.isOver($0, $1) ?? false
+        await self?.isOver($0, $1, isMore: $2) ?? false
     }
-    private let commands: CommandRunner
+    private let commands: CommandRunner, runner: Runner
     private let engines: Engines
     private let jobs: Jobs
     private var assistant: Assistant!
@@ -55,6 +58,12 @@ final class Conversation {
     private var isTyping = false
     /// Whether something has been made of the last sentence, and not only heard.
     private var isAnswered = true
+    /// Types what is said, as long as the person dictates.
+    private var scribe: Scribe?
+    /// How to end that, how long the last dictated sentence was, and how often in a row nobody has said a word for 30 seconds.
+    private var way = "", dictated = 0, pauses = 0
+    /// The AI has brought the caret to where they want to dictate.
+    private var dictatesNext = false
     /// How many commands are going on.
     private var running = 0
     /// What the words so far mean, worked out at the last pause.
@@ -75,7 +84,7 @@ final class Conversation {
         self.setup = setup
         (self.engines, self.jobs) = (engines, jobs)
         let escape = Relay()
-        let runner = parts.runner { escape.act() }
+        runner = parts.runner { escape.act() }
         commands = CommandRunner(runner: runner)
         let mac = MacDesk(runner: runner, apps: commands.apps, notch: notch)
         mac.work = { try jobs.work(on: $0, $1) }
@@ -89,11 +98,19 @@ final class Conversation {
             self?.show($0)
             self?.speak($0)
         }
-        assistant.onEnd = { [weak self] in self?.hush() }
+        assistant.onDictate = { [weak self] in self?.dictatesNext = true }
+        assistant.onEnd = { [weak self] in
+            self?.hush()
+            // It may have clicked somewhere else.
+            self?.scribe?.forget()
+            if self?.dictatesNext == true { self?.dictate() }
+        }
         escape.act = { [weak self] in
             guard let self else { return }
             take(typed: nil)
-            assistant.isWorking ? carryOut(.stop) : assistant.stop()
+            if assistant.isWorking { return carryOut(.stop) }
+            assistant.stop()
+            endDictation()
         }
         notch.level = { [meter = listener.meter] in meter.level(at: $0) }
         notch.onAnswer = { [weak self] in self?.answer($0) }
@@ -128,7 +145,7 @@ final class Conversation {
 
     /// While a film goes on, whatever it says could pass for a request. So each one has to begin with "Clear Dive" then.
     private func hush() {
-        if isWoken, isOpen, !assistant.isWorking, running == 0, parts.isLoud() { stopListening() }
+        if isWoken, isOpen, scribe == nil, !assistant.isWorking, running == 0, parts.isLoud() { stopListening() }
     }
 
     /// Whoever has called from afar does not see the notch. So they hear a question, what went wrong, and the answer when they
@@ -188,6 +205,7 @@ final class Conversation {
     func type() {
         if isTyping { return take(typed: nil) }
         guard parts.isAllowed() else { return setup.open() }
+        endDictation()
         // The microphone would hear the keys. The work goes on, because what is typed can be meant for it.
         if isOpen { assistant.isWorking ? stopListening() : close() }
         commands.apps.refresh()
@@ -213,7 +231,7 @@ final class Conversation {
         isTyping = false
         // A question that was left open stays on show, but without the field.
         guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return notch.state = resting }
-        match(text).map(carryOut) ?? assistant.hear(Heard(text: text, other: ""))
+        match(text).map(carryOut) ?? ask(Heard(text: text, other: ""))
     }
 
     /// Lets the person read commands aloud. They are only heard, not carried out.
@@ -262,6 +280,7 @@ final class Conversation {
         assistant.stop()
         commands.stop()
         show(last)
+        endDictation()
     }
 
     private func stopListening() {
@@ -296,7 +315,9 @@ final class Conversation {
             isHearing = true
             show(resting)
         case .hearing(let words):
+            pauses = 0
             if let check { return show(check.state(heard: words)) }
+            if dictates { return }
             if !isMidSentence { assistant.getReady() }
             isMidSentence = true
             if case .command(let command) = sentence.hear(words, isOver: false, isApp: commands.apps.has) { carryOut(command) }
@@ -305,7 +326,14 @@ final class Conversation {
             sentences += 1
             sentence.goOn()
             assistant.hold()
+        case .said(let heard, let sound, let isMore) where dictates && (!heard.isCall || Dictation.endsWithAnOrder(heard.text)):
+            dictated = sound.count
+            keep(sound, [heard.text], "dictated")
+            scribe?.hear(heard.text, isMore: isMore)
         case .said(let heard, let sound, let isMore):
+            // What is dictated after it does not belong to it.
+            dictated = .max
+            scribe?.dropDraft()
             (isMidSentence, isAnswered, hint) = (false, false, ("", ""))
             sentences += 1
             let mine = sentences, known = meaning
@@ -317,13 +345,57 @@ final class Conversation {
                 hear(meaning, sound, isMore: isMore)
             }
         // The microphone does not wait for ever for an answer either.
-        case .quiet: if assistant.isAsking || !assistant.isWorking && running == 0 { close() }
+        case .quiet:
+            pauses += 1
+            // Whoever dictates may think for two minutes.
+            if dictates, pauses < 4 { return }
+            if assistant.isAsking || !assistant.isWorking && running == 0 { close() }
         case .failed(let reason): close(showing: .trouble(reason))
         }
     }
 
-    /// Whether the last sentence can still be changed by what follows it.
-    private var isUnderway: Bool { !isAnswered || assistant.isWorking }
+    /// Whether the last sentence can still be changed by what follows it. A dictated one only while it is short, or somebody who
+    /// goes on without a pause would have everything read again each time.
+    private var isUnderway: Bool { dictates ? dictated < 12 * SpeechTurns.sampleRate : !isAnswered || assistant.isWorking }
+
+    // MARK: Dictating
+
+    /// Whether what is said is text. While the AI does something in between, it is meant for the AI.
+    private var dictates: Bool { scribe != nil && !assistant.isWorking }
+
+    /// Types what is said from here on into the field that has the keyboard, beginning with what came in the same breath.
+    func dictate(_ first: String = "") {
+        dictatesNext = false
+        if !isOpen { open() }
+        guard isOpen, scribe == nil else { return }
+        assistant.stop()
+        let new = Scribe(runner: runner, names: parts.vocabulary.alikes, place: parts.place, corrected: parts.corrected)
+        new.onChange = { [weak self] in self.map { $0.show($0.resting) } }
+        new.onTrouble = { [weak self] in self?.show(.trouble($0)) }
+        new.onEnd = { [weak self] wish in
+            self?.show(.command("Done"))
+            self?.endDictation()
+            if !wish.isEmpty { self?.assistant.hear(Heard(text: wish, other: "")) }
+        }
+        listener.isDictating.withLock { $0 = true }
+        (scribe, way, pauses) = (new, parts.isNew("dictations") ? "Say “stop dictating” to end it" : "", 0)
+        Task { _ = await parts.corrected("") }
+        if !first.isEmpty { new.hear(first) }
+        show(resting)
+    }
+
+    private func endDictation() {
+        guard let old = scribe else { return }
+        scribe = nil
+        listener.isDictating.withLock { $0 = false }
+        old.stop()
+    }
+
+    /// A request, or the wish to dictate.
+    private func ask(_ heard: Heard) {
+        if !assistant.isWorking, scribe == nil, let first = Dictation.begun(by: heard.text) { return dictate(first) }
+        assistant.hear(heard)
+    }
 
     // MARK: Understanding
 
@@ -362,8 +434,14 @@ final class Conversation {
 
     /// Whether the person is done at this pause. A known command is complete. Anything else gets more time, and the model
     /// uses that time to think about what was said so far.
-    private func isOver(_ heard: Heard, _ sound: [Float]) async -> Bool {
+    private func isOver(_ heard: Heard, _ sound: [Float], isMore: Bool) async -> Bool {
         if sentence.isDone { return true }
+        if dictates {
+            if Dictation.endsWithAnOrder(heard.text) { return true }
+            if !heard.isCall { scribe?.hear(heard.text, isMore: isMore, isDraft: true) }
+            return false
+        }
+        if Dictation.begun(by: heard.text) == "" { return true }
         let meaning = await understand(heard, sound)
         self.meaning = meaning
         if meaning.command == nil, check == nil, isOpen, !Self.isNothing(heard) { assistant.guess(heard) }
@@ -385,14 +463,14 @@ final class Conversation {
         if isNothing { return assistant.isWorking ? () : assistant.stop() }
         // "Scroll down a bit and open the second story": the first half is done.
         if case .rest(let words) = reading {
-            return match(words).map(carryOut) ?? assistant.hear(Heard(text: words, other: ""))
+            return match(words).map(carryOut) ?? ask(Heard(text: words, other: ""))
         }
         // What became of its beginning is with the model by now, so the whole goes there too. And "top" or "down" can be
         // the answer to its question.
         if let command = meaning.command, !isMore, command == .stop || !assistant.isAsking {
             carryOut(command)
         } else {
-            assistant.hear(heard)
+            ask(heard)
         }
     }
 
@@ -419,8 +497,11 @@ final class Conversation {
         // scrolling.
         let isInstead = switch command { case .stop, .keepScrolling: true; default: !assistant.isWorking }
         let time = assistant.elapsed
+        if command == .stop {
+            parts.mouth()?.hush()
+            if !assistant.isWorking { endDictation() }
+        }
         if isInstead { assistant.stop() }
-        if command == .stop { parts.mouth()?.hush() }
         latest += 1
         switch command {
         case .model(let name): return switchModel(to: name)
@@ -486,7 +567,9 @@ final class Conversation {
     private var resting: NotchState {
         guard isOpen else { return assistant.state ?? .asleep }
         guard isHearing else { return .listening(hint.0, such: hint.1, isReady: false) }
-        return check?.state() ?? assistant.state ?? .listening(hint.0, such: hint.1)
+        if let state = check?.state() ?? assistant.state { return state }
+        guard let scribe else { return .listening(hint.0, such: hint.1) }
+        return .listening("Dictating", such: scribe.waits ? "Click where the text belongs" : way)
     }
 
     /// Some states make room again after a while, unless something newer is on show.

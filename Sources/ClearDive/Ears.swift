@@ -6,6 +6,8 @@ import Foundation
 struct Heard: Equatable, Sendable {
     var text: String
     var other: String
+    /// Whether "Clear Dive" came before it while the person dictates, so that it is no text.
+    var isCall = false
 
     /// The other version, when it says something else.
     var second: String? { other.isEmpty || SentenceReader.areSame(text, other) ? nil : other }
@@ -22,8 +24,8 @@ protocol Hearing: Sendable {
     func loadGlance(from folder: URL) async throws
     /// The words so far, fast enough to be asked several times a second.
     func glance(_ sound: [Float]) async throws -> String
-    /// The whole sentence.
-    func read(_ sound: [Float]) async throws -> Heard
+    /// The whole sentence. As text it comes without "um" and without words that were said twice, and has no other version.
+    func read(_ sound: [Float], asText: Bool) async throws -> Heard
     /// Gives the memory back until the next `load`, all of it or all that `glance` does not need.
     func rest(keepsGlance: Bool) async
 }
@@ -80,11 +82,11 @@ actor Ears: Hearing {
         return try await ultra.transcribe(Array(sound.suffix(Self.longest)), decoderState: &state, language: .english).text
     }
 
-    func read(_ sound: [Float]) async throws -> Heard {
+    func read(_ sound: [Float], asText: Bool) async throws -> Heard {
         guard let nanoModels else { throw CancellationError() }
         // Both at once take hardly longer than the slower one. The end of a long sentence would be no second version of it.
-        async let other = sound.count > Self.longest ? "" : glance(sound)
-        let text = try await nano.transcribeLong(audio: sound, models: nanoModels, language: .english, transcriptMode: .verbatim).text
+        async let other = asText || sound.count > Self.longest ? "" : glance(sound)
+        let text = try await nano.transcribeLong(audio: sound, models: nanoModels, language: .english, transcriptMode: asText ? .clean : .verbatim).text
         let both = try await Heard(text: text, other: other)
         return both.text.isEmpty ? Heard(text: both.other, other: "") : both
     }

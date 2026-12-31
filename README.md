@@ -34,6 +34,17 @@ It learns your words. Spell a name once, or correct it, and it is understood fro
 
 With a Bluetooth headset on, it listens with the microphone of your Mac. That one is ready at once, and the headset keeps its full sound. The "Voice" menu lets you choose another one.
 
+## Dictate
+
+Say "start dictating", and your words are typed into the field that has the keyboard: a mail, a chat, a document, a prompt. Or in one go: "reply to Sam, and let me dictate".
+
+- They appear half a second after you have said them, without "um" and without what you said twice. "At ten, no, eleven" becomes "at eleven".
+- "New line", "new paragraph", "scratch that", "next field" and "press enter" do what they say, and "stop dictating" ends it. A new line never sends a message.
+- What begins with "Clear Dive" is a request and no text: "Clear Dive, make the last sentence shorter".
+- Names from "My words" are found by their sound and spelled your way.
+
+What you dictate stays on your Mac. The corrections are made by the model that comes with macOS, where Apple Intelligence is on.
+
 ## Work that goes on by itself
 
 "Work on cheerio until there is a wordCount method, with tests." Clear Dive copies the project, finds out what has to be true in the end, and keeps a session of Claude Code at it until every check passes, also while you are away. It runs the checks itself.

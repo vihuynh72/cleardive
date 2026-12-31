@@ -36,7 +36,7 @@ private struct PretendEars: Hearing {
     func areThere(in folder: URL) -> Bool { true }
     func load(from folder: URL, progress: @escaping @Sendable (Double) -> Void) async throws {}
     func glance(_ sound: [Float]) async throws -> String { Voice.read(sound) }
-    func read(_ sound: [Float]) async throws -> Heard { Heard(text: Voice.read(sound), other: "") }
+    func read(_ sound: [Float], asText: Bool) async throws -> Heard { Heard(text: Voice.read(sound), other: "") }
     func loadGlance(from folder: URL) async throws {}
     func rest(keepsGlance: Bool) async {}
 }
@@ -143,6 +143,7 @@ private final class PretendModel: DriverSource, Driver {
     }
 
     let tape = Tape(), notch = NotchModel(), recorder = HandsTests.Recorder(), mouth = PretendMouth()
+    private(set) lazy var field = PretendField(recorder)
     let setup: SetupGuide, jobs: Jobs
     private(set) var conversation: Conversation!
     private var desk: PretendDesk!, escape: (@MainActor () -> Void)?
@@ -168,6 +169,7 @@ private final class PretendModel: DriverSource, Driver {
             isAllowed: { true }, log: WorkLog(folder: folder), vocabulary: Words(file: folder.appending(path: "words.txt")),
             about: AboutMe(file: folder.appending(path: "about me.txt")), wakes: { wakes }, isLoud: { [weak self] in self?.isLoud == true },
             mouth: { [mouth] in mouth },
+            place: field, corrected: { $0 },
             isNew: { _ in isNew }))
     }
 
@@ -351,6 +353,65 @@ private final class PretendModel: DriverSource, Driver {
         #expect(await stage.soon { stage.notch.state == .asleep } && stage.tape.isOpen)
         await stage.say("clear dive zoom in")
         #expect(await stage.soon { stage.notch.state == .command("⌘=") })
+    }
+
+    /// Everything is text until the person ends it, apart from a few orders and what they call the app for.
+    @Test func typesWhatIsDictated() async {
+        let model = PretendModel { "done \($0)" }, stage = Stage(model)
+        await stage.open()
+        await stage.say("start dictating.")
+        #expect(await stage.soon { stage.says == "Dictating" })
+        await stage.say("Dear Sam, new line, open the comments.")
+        #expect(await stage.soon { stage.field.text == "Dear Sam,\nOpen the comments." })
+        await stage.say("It rains.")
+        #expect(await stage.soon { stage.field.text == "Dear Sam,\nOpen the comments. It rains." })
+        await stage.say("scratch that.")
+        #expect(await stage.soon { stage.field.text == "Dear Sam,\nOpen the comments." })
+        #expect(model.asked.withLock { $0 } == [])
+        await stage.say("Clear Dive, how late is it?")
+        #expect(await stage.soon { stage.says == "how late is it?" } && stage.done == 0)
+        #expect(await stage.soon { stage.says == "Dictating" })
+        await stage.say("Clear Dive is an app.")
+        #expect(await stage.soon { stage.field.text == "Dear Sam,\nOpen the comments. Clear Dive is an app." })
+        await stage.say("Bye. Stop dictating.")
+        #expect(await stage.soon { stage.field.text.hasSuffix("an app. Bye.") && stage.says == nil } && stage.tape.isOpen)
+        await stage.say("and now a request")
+        #expect(await stage.soon { model.asked.withLock { $0 }.last == "and now a request" })
+    }
+
+    /// "Reply to Sam, I'll dictate": the AI brings the caret there, and the words after that are text.
+    @Test func dictatesWhereTheAIHasBroughtTheCaret() async {
+        let stage = Stage(PretendModel { _ in "click #1\ndictate\ndone Go ahead" })
+        await stage.open()
+        await stage.say("reply to Sam and let me dictate")
+        #expect(await stage.soon { stage.says == "Dictating" } && stage.done == 1 && stage.field.text == "")
+        await stage.say("On my way.")
+        #expect(await stage.soon { stage.field.text == "On my way." })
+    }
+
+    /// Without a field nothing is typed, because the keys would be shortcuts, and nothing is lost.
+    @Test func waitsForAField() async {
+        let stage = Stage(PretendModel { _ in "done" })
+        stage.field.isThere = false
+        await stage.open()
+        await stage.say("dictate. It rains.")
+        #expect(await stage.soon { stage.notch.copy.rows.last?.text == "Click where the text belongs" })
+        await stage.wait()
+        #expect(stage.recorder.all.isEmpty)
+        stage.field.isThere = true
+        #expect(await stage.soon { stage.field.text == "It rains." && stage.notch.copy.rows.count == 1 })
+        // Escape twice ends it, and so does a click on the notch.
+        stage.pressEscape()
+        await stage.say("open it")
+        #expect(await stage.soon { stage.says != "Dictating" } && stage.field.text == "It rains.")
+        stage.conversation.close()
+        #expect(await stage.soon { !stage.tape.isOpen })
+        stage.conversation.dictate()
+        #expect(await stage.soon { stage.tape.isOpen })
+        await stage.say("", 0.5)
+        #expect(await stage.soon { stage.says == "Dictating" })
+        stage.conversation.toggle()
+        #expect(await stage.soon { !stage.tape.isOpen } && stage.notch.state == .asleep)
     }
 
     /// It says answers and questions, but not that something is done. What it says itself, it does not take for a request.

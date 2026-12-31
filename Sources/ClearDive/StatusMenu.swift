@@ -5,7 +5,7 @@ import DiveCore
 @MainActor
 final class StatusMenu: NSObject, NSMenuDelegate {
     /// What a click on the notch does, and the other things that its lines call.
-    struct Acts { let click, type, checkVoice, doze, setUp: () -> Void }
+    struct Acts { let click, dictate, type, checkVoice, doze, setUp: () -> Void }
 
     /// The notch without its lower right corner, and the corner out at work.
     static let icon = {
@@ -49,6 +49,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let isListening = if case .listening = notch.state { true } else { false }
         let talk = menu.add("Talk", isOn: isListening, act: acts.click)
         if isWorking { talk.action = nil }
+        menu.add("Dictate", act: acts.dictate)
         menu.add("Type…", act: acts.type)
 
         menu.addItem(.separator())

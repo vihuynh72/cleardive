@@ -20,7 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Recordings().removeOld()
 
         let menu = StatusMenu(notch: notch.model, engines: engines, jobs: jobs, acts: .init(
-            click: conversation.toggle, type: conversation.type, checkVoice: conversation.checkVoice, doze: conversation.doze,
+            click: conversation.toggle, dictate: { conversation.dictate() }, type: conversation.type, checkVoice: conversation.checkVoice, doze: conversation.doze,
             setUp: notch.setup.open))
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = StatusMenu.icon
