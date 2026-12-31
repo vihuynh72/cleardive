@@ -14,6 +14,7 @@ import Testing
         let lines = try String(contentsOf: file, encoding: .utf8).split(separator: "\n")
         #expect(lines.count == 2)
         #expect(lines[0].contains("Clicking Send") && lines[1].contains("Sent"))
+        #expect(lines[0].contains(#/T\d\d:\d\d:\d\d\.\d{3}Z/#))
         let access = try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int
         #expect(access == 0o600)
     }
