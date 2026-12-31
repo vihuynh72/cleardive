@@ -4,12 +4,12 @@ import DiveCore
 /// Carries out spoken commands on this Mac.
 @MainActor
 final class CommandRunner {
-    let apps = Apps()
+    let apps = Apps(), numbers: Numbers
     private let runner: Runner
     /// In pixels a second, while it keeps scrolling.
     private var speed = 600.0
 
-    init(runner: Runner? = nil) { self.runner = runner ?? Runner() }
+    init(runner: Runner? = nil, numbers: Numbers? = nil) { (self.runner, self.numbers) = (runner ?? Runner(), numbers ?? Numbers()) }
 
     func stop() { runner.stop() }
 
@@ -33,11 +33,32 @@ final class CommandRunner {
             return try await runner.run(keys.map { .press(try KeyChord($0)) }, ticket: ticket)
         }
         switch command {
-        case .scroll(let direction, let distance): try await scroll(direction, distance, ticket)
+        case .scroll(let direction, let distance):
+            let isNumbered = numbers.isShown
+            numbers.hide()
+            try await scroll(direction, distance, ticket)
+            // The one they are looking for was further down.
+            if isNumbered {
+                try await Task.sleep(for: .milliseconds(150))
+                try await numbers.show()
+            }
         case .keepScrolling(let direction): try await keepScrolling(direction, ticket)
         case .open(let name): try await apps.open(name)
         case .lastApp: try await apps.openLast()
         case .window(let place): try await Windows.put(place)
+        case .showNumbers: try await numbers.show()
+        case .hideNumbers: numbers.hide()
+        case .pick(let number, let button, let count):
+            guard let tag = numbers.tag(number) else { throw ActionError.refused("There is no number \(number).") }
+            // What cannot be taken back is on show for a moment, for as long as it can still be stopped.
+            if tag.isFinal, count == 1, button == .left {
+                numbers.pointOut(number)
+                try await Task.sleep(for: .milliseconds(600))
+            }
+            guard let place = await numbers.place(of: tag) else { throw ActionError.refused("Number \(number) is no longer there.") }
+            // First, or the click could look as if it had done nothing.
+            numbers.hide()
+            try await runner.run([.click(at: place, button: button, count: count)], ticket: ticket, givingPointerBack: true)
         case .volume(let percent): setVolume("output volume \(percent)")
         case .mute: setVolume("output muted true")
         case .unmute: setVolume("output muted false")

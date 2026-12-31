@@ -30,6 +30,32 @@ public enum CommandMatcher {
     private static let questions = ["what", "whats", "what's", "how", "hows", "how's", "when", "where", "who", "whos", "who's", "which", "whose",
                                     "why", "is", "are", "was", "were", "does", "do i", "do we", "did", "has", "have", "tell me"]
 
+    /// What somebody picks while the numbers are shown, as in "seven", "click number 12" or "double click three".
+    public static func pick(in text: String) -> Command? {
+        var said = trimmed(trimmed(words(in: text), start: openers), end: closers)
+        let ways: [(String, MouseButton, Int)] = [("double click", .left, 2), ("right click", .right, 1), ("click", .left, 1), ("press", .left, 1), ("tab", .left, 1),
+                                                  ("open", .left, 1), ("pick", .left, 1), ("take", .left, 1), ("select", .left, 1), ("choose", .left, 1)]
+        let way = ways.first { phrase(said.prefix($0.0.split(separator: " ").count)) == $0.0 }
+        if let way { said = said.dropFirst(way.0.split(separator: " ").count) }
+        said = trimmed(said, start: ["on", "the", "number", "numbers"])
+        guard let number = number(said.map(\.plain)), number > 0 else { return nil }
+        return .pick(number, button: way?.1 ?? .left, count: way?.2 ?? 1)
+    }
+
+    /// Up to 999, as in "42", "forty two", "one hundred and twelve" and "one twelve".
+    private static func number(_ said: [String]) -> Int? {
+        let name = said.joined(separator: " ")
+        if let number = numbers[name] ?? alikes[name] ?? Int(name) { return (0...999).contains(number) ? number : nil }
+        guard let first = said.first.flatMap({ numbers[$0] }), (1...9).contains(first) else { return nil }
+        let rest = said.dropFirst().filter { !["hundred", "and"].contains($0) }.joined(separator: " ")
+        // "Seven eight" is no number.
+        guard let more = rest.isEmpty ? 0 : numbers[rest], said.contains("hundred") ? more < 100 : (10..<100).contains(more) else { return nil }
+        return first * 100 + more
+    }
+
+    /// Where only a number makes sense, these are numbers too.
+    private static let alikes = ["won": 1, "to": 2, "too": 2, "tree": 3, "free": 3, "for": 4, "sex": 6, "ate": 8, "nein": 9, "tan": 10]
+
     private struct Reading {
         let command: Command
         /// Nothing that people usually say next would turn it into something else.
@@ -231,6 +257,8 @@ public enum CommandMatcher {
                 }
             }
         }
+        add(.showNumbers, "show numbers|show the numbers|show me numbers|show me the numbers|numbers|number everything|show number")
+        add(.hideNumbers, "hide numbers|hide the numbers|no numbers|numbers off|hide number")
         for what in ["window", "the window", "this window"] {
             add(.window(.full), "maximize \(what)|maximise \(what)|make \(what) fill the screen|make \(what) as big as possible")
             add(.window(.middle), "center \(what)|centre \(what)")

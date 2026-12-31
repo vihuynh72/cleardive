@@ -42,7 +42,7 @@ enum ByName {
 
     /// Whether a click on it may send, pay or delete something, and so is shown for a moment first. Buttons do such things under any
     /// name and in any language ("OK", "Turn in", "Enviar"), apart from a few. Links mostly lead to another page.
-    private static func mayBeFinal(_ control: Control) -> Bool {
+    static func mayBeFinal(_ control: Control) -> Bool {
         let name = control.name.lowercased()
         return switch control.kind {
         case "button", "menuitem": !harmless.contains(String(letters(name)))
