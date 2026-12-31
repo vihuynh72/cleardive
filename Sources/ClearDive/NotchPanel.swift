@@ -7,11 +7,13 @@ import SwiftUI
 final class NotchModel: ObservableObject {
     @Published var layout = NotchLayout(screenWidth: 0, left: nil, right: nil, inset: 0, menuBar: 0) { didSet { note() } }
     @Published var state = NotchState.asleep { didSet { if state != oldValue { note() } } }
-    /// How far the work has come that goes on by itself, and a line about each piece of it.
-    @Published var progress: Double?
-    var news: [String] = [] { didSet { if news != oldValue { note() } } }
+    /// The work that goes on by itself, and what has ended while nobody looked.
+    @Published var jobs: [NotchCopy.Job] = [] { didSet { note() } }
     /// The AI's cursor is the lower right corner of the notch, gone to work. While it is out, the notch has a hole there.
     @Published var isCornerOut = false { didSet { note() } }
+    @Published private(set) var isPointerOn = false { didSet { note() } }
+    /// How many lines have been typed.
+    var typed = 0 { didSet { note() } }
     /// The middle of the upper edge of its screen, counted from the top left as in events.
     var top = CGPoint.zero
     /// How loud the voice was at a time that has passed, from 0 to 1.
@@ -26,12 +28,12 @@ final class NotchModel: ObservableObject {
     @Published private(set) var isMoving = false
     /// When it was drawn once because something had come to rest or the clock went on.
     @Published private var still = 0.0
-    private var watching: Task<Void, Error>?, waiting: Task<Void, Error>?
+    private var watching: Task<Void, Error>?, arriving: Task<Void, Error>?, waiting: Task<Void, Error>?
 
     func moment(at time: Date, reduceMotion: Bool) -> NotchMoment {
         // A picture can be meant for a time just before the state it shows.
         NotchMoment(now: max(time.timeIntervalSinceReferenceDate, events.last!.at, still), events: events, level: level, layout: layout,
-                    progress: progress, reduceMotion: reduceMotion)
+                    jobs: jobs, reduceMotion: reduceMotion)
     }
 
     /// The place that reacts to the pointer: the black shape once nothing moves any more, and the whole notch while it sleeps.
@@ -50,8 +52,23 @@ final class NotchModel: ObservableObject {
         return state.isUnderway ? "thinking" : state.mayHear ? "listening" : "asleep"
     }
 
+    /// Whoever only passes by on the way to the menu bar is not meant.
+    func pointer(_ isOn: Bool, opens: @escaping () -> NotchState) {
+        arriving?.cancel()
+        guard isOn else {
+            isPointerOn = false
+            if state.isResting { state = .asleep }
+            return
+        }
+        arriving = Task {
+            try await Task.sleep(for: .milliseconds(120))
+            isPointerOn = true
+            if state.isResting { state = opens() }
+        }
+    }
+
     private func note() {
-        copy = NotchCopy(state, news: news, room: NotchFace.room(in: layout.closed), width: NotchFace.width)
+        copy = NotchCopy(state, jobs: jobs, typed: typed, isPointerOn: isPointerOn, room: NotchFace.room(in: layout.closed), width: NotchFace.width)
         guard isCornerOut, state.comesWithTheCorner, events.last!.state != state else { return draw() }
         // In case it does not come.
         waiting = waiting ?? Task {
@@ -117,9 +134,11 @@ final class NotchPanel {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         // Before the view exists, or it would slide in from the corner at launch.
         place()
-        let view = FirstClickHostingView(rootView: NotchView(model: model, setup: setup, click: { [weak self] in self?.onClick() }))
+        let view = FirstClickHostingView(rootView: NotchView(model: model, setup: setup, click: { [weak self] in self?.onClick() },
+                                                             type: { [weak self] in self?.onSecondClick() }, send: field.send))
         view.secondClick = { [weak self] in self?.onSecondClick() }
         panel.contentView = view
+        field.onGrow = { [model] in model.typed = $0 }
         // One turn later, when the notch knows how many lines stand above the field.
         typingWatch = model.$state.map { if case .typing = $0 { true } else { false } }.removeDuplicates()
             .receive(on: DispatchQueue.main).sink { [weak self] isTyping in isTyping ? self?.openField() : self?.field.close() }
@@ -131,9 +150,9 @@ final class NotchPanel {
     }
 
     private func openField() {
-        let notch = panel.frame, black = model.size
-        field.open(in: CGRect(x: notch.midX - black.width / 2 + NotchFace.margin, y: notch.maxY - black.height + TypingField.edge,
-                              width: NotchFace.room(in: model.layout.closed), height: CGFloat(TypingField.rows) * 22))
+        guard let line = model.copy.field else { return }
+        let left = panel.frame.midX - model.size.width / 2 + NotchFace.margin
+        field.open(on: CGPoint(x: left, y: panel.frame.maxY - model.layout.closed.height - line), room: NotchFace.room(in: model.layout.closed))
     }
 
     /// Sits on the screen with a notch, or at the top of the main screen when there is none.
@@ -169,7 +188,7 @@ private final class FirstClickHostingView<Content: View>: NSHostingView<Content>
 private struct NotchView: View {
     @ObservedObject var model: NotchModel
     @ObservedObject var setup: SetupGuide
-    let click: () -> Void
+    let click: () -> Void, type: () -> Void, send: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -190,7 +209,7 @@ private struct NotchView: View {
         .animation(.easeOut(duration: 0.15), value: isSetup)
     }
 
-    /// Where the notch can be clicked: all of it, and in it the answers.
+    /// Where the notch can be clicked: all of it, and in it the second thing to do, the answers, or the key that sends.
     private var places: some View {
         ZStack(alignment: .topLeading) {
             // Below the others, so that a click on one of them is not one on the notch too.
@@ -201,12 +220,21 @@ private struct NotchView: View {
                 .accessibilityLabel("Clear Dive, \(model.spoken)")
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction(.default, click)
-            ForEach(answers, id: \.text) { answer in
-                place(answer.text, answer.frame.offsetBy(dx: NotchFace.margin, dy: model.layout.closed.height)) { model.onAnswer(answer.text) }
+            let closed = model.layout.closed.height, room = NotchFace.room(in: model.layout.closed)
+            if !model.copy.side.isEmpty, let row = model.copy.rows.first {
+                let wide = NotchFace.width(model.copy.side, .quiet)
+                place(model.copy.side, CGRect(x: NotchFace.margin + room - wide, y: closed + row.y - 14, width: wide, height: 20), type)
             }
+            ForEach(answers, id: \.text) { answer in
+                place(answer.text, answer.frame.offsetBy(dx: NotchFace.margin, dy: closed)) { model.onAnswer(answer.text) }
+            }
+            let side = NotchFace.corner, corner = CGRect(x: model.size.width - side, y: model.size.height - side, width: side, height: side)
+            if case .typing = model.state { place("Send", corner, send) }
+            // It hangs out below the notch, and whoever aims at the one lit thing there means it.
+            if model.state.isUnderway, !model.isCornerOut { place("Stop", corner.offsetBy(dx: 0, dy: 16), click) }
         }
         .frame(width: model.size.width, height: model.size.height)
-        .onHover { if model.state.isResting { model.state = !$0 ? .asleep : setup.isUnderway ? .halfway : .peek } }
+        .onHover { model.pointer($0) { setup.isUnderway ? .halfway : .peek } }
     }
 
     private var answers: [NotchCopy.Answer] {

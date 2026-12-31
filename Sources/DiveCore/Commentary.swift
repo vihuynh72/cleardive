@@ -16,6 +16,8 @@ public struct Commentary: Sendable {
     /// The text that was typed last, and what is about to happen that cannot be undone.
     private var typed: String?, careful: String?
     private var question: (words: String, answers: [String], picked: String?)?
+    /// What it was asked for goes on by itself when the request is over.
+    public var handsOver = false
     private var end: NotchState?
     private let model: String
 
@@ -51,7 +53,9 @@ public struct Commentary: Sendable {
         case .heard(let words): wish = words
         case .steppedBack: (pausedAt, careful) = (now, nil)
         case .asking(let words, let answers): question = (words, answers, nil)
-        case .finished(let text): end = .did(text.isEmpty ? "Done" : text, took: elapsed(at: now))
+        case .finished(let text):
+            let text = text.isEmpty ? "Done" : text
+            end = handsOver ? .began(text) : .did(text, took: elapsed(at: now))
         case .failed(let reason): end = .trouble(reason, after: elapsed(at: now))
         case .saying(let text):
             (question, careful) = (nil, nil)

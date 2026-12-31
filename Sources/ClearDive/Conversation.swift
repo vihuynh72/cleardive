@@ -47,6 +47,8 @@ final class Conversation {
     /// Counts the commands, so that the end of an older one is not shown over a newer one.
     private var latest = 0
     private var fading: Task<Void, Error>?
+    /// Jobs that have ended while nobody looked, and how many went on at the last look.
+    private var unseen: [JobRunner] = [], going = 0
     private var unloading: Task<Void, Never>?
     private var pointer: AnyCancellable?
 
@@ -77,13 +79,7 @@ final class Conversation {
         Task { for await event in listener.events { take(event) } }
         setup.onOpen = { [weak self] in self?.close() }
         jobs.onEnd = { [weak self] in self?.announce($0) }
-        jobs.onChange = { [notch] in
-            let going = jobs.going
-            notch.news = going.map(\.news)
-            // The one that has come least far, because that one takes longest.
-            let progress = going.map { Double($0.record.job.passing) / Double(max($0.record.job.checks.count, 1)) }.min()
-            if notch.progress != progress { notch.progress = progress }
-        }
+        jobs.onChange = { [weak self] in self?.showJobs() }
         getReady()
         // Whoever moves the pointer onto the notch is about to click it.
         pointer = notch.$state.filter { $0 == .peek }.sink { [weak self] _ in self?.getReady() }
@@ -362,11 +358,23 @@ final class Conversation {
 
     /// News that nobody has asked for. They wait while something else is going on, and until somebody is there to read them.
     private func announce(_ job: JobRunner) {
+        unseen.append(job)
+        showJobs()
         Task {
             var isAway: Bool { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: CGEventType(rawValue: ~0)!) > 3 }
             while !notch.state.isResting || isAway { try? await Task.sleep(for: .milliseconds(500)) }
-            show(.did(job.news))
+            show(job.result)
+            unseen.removeAll { $0 === job }
+            showJobs()
         }
+    }
+
+    /// Below the closed notch, and under the pointer.
+    private func showJobs() {
+        if jobs.going.count > going { assistant.handOver() }
+        going = jobs.going.count
+        let rows = (unseen + jobs.going).map(\.row)
+        if rows != notch.jobs { notch.jobs = rows }
     }
 
     /// What is going on keeps its model. The next request gets the new one.
@@ -395,7 +403,32 @@ final class Conversation {
         guard let stay = time ?? state.stay else { return }
         fading = Task {
             try await Task.sleep(for: stay)
+            // Nobody takes away what is just being read.
+            while time == nil, notch.isPointerOn, case .did = state { try await Task.sleep(for: .milliseconds(100)) }
             show(resting)
+        }
+    }
+}
+
+extension JobRunner {
+    /// What it is at, and how far it has come.
+    var row: NotchCopy.Job {
+        let job = record.job, isStuck = if case .stuck = job.state { true } else { false }
+        let now = if let end = record.pausedUntil { "pause until \(end.formatted(.dateTime.hour().minute()))" }
+            else if job.state == .planning { "planning" }
+            else if isOver { isStuck ? "stuck" : "over" }
+            else { job.checks.first { !$0.passes && !$0.isGivenUp }?.claim ?? doing }
+        return NotchCopy.Job(name: name, now: now, done: job.passing, all: job.checks.count, isStuck: isStuck)
+    }
+
+    /// How it has ended.
+    var result: NotchState {
+        let job = record.job, time = record.ended?.timeIntervalSince(record.began)
+        let proof = job.checks.isEmpty ? "" : "\(job.passing) of \(job.checks.count) checks pass"
+        return switch job.state {
+        case .stuck(let why): .trouble("\(name) is stuck. \(why)", after: time)
+        case .stopped: .did("\(name) has stopped", proof: proof)
+        default: .did("\(name) is done", proof: proof, took: time)
         }
     }
 }

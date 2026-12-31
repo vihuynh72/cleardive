@@ -14,4 +14,11 @@ import Testing
         #expect(ends.isEmpty && field.text.string == "open the comments")
         #expect(!field.textView(field.text, doCommandBy: #selector(NSResponder.moveLeft)))
     }
+
+    @Test func growsWithTheTextUpToFiveLines() {
+        let field = TypingField(), line = "one two three four five six seven "
+        #expect(field.lines == 0)
+        #expect((1...7).map { field.text.string = String(repeating: line, count: $0); return field.lines } == [1, 2, 3, 4, 5, 5, 5])
+        #expect(field.text.frame.height > 6 * 22)
+    }
 }

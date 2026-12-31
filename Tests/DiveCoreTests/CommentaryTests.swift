@@ -127,6 +127,12 @@ import Testing
         commentary.take(.doing("Clicking that spot", careful: false), at: 106)
         #expect(commentary.state(at: 107) == .working("and the fourth", since: 105))
     }
+
+    @Test mutating func saysThatWorkGoesOnByItself() {
+        commentary.handsOver = true
+        commentary.take(.finished("Working on cheerio"), at: 103)
+        #expect(commentary.state(at: 103) == .began("Working on cheerio"))
+    }
 }
 
 @Suite struct NotchStateTests {

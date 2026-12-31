@@ -4,18 +4,21 @@ import AppKit
 /// the keyboard back only when the window that had it goes away.
 @MainActor
 final class TypingField: NSObject, NSTextViewDelegate, NSWindowDelegate {
-    /// The edge is what stays free below the text, so that its lines stand as far apart as those above it.
-    static let rows = 3, edge: CGFloat = 9
     /// Gets what was typed, or nil when the person has left the field without it.
     var onEnd: (String?) -> Void = { _ in }
-    let text = NSTextView(frame: CGRect(x: 0, y: 0, width: 240, height: 66))
+    /// Gets how many lines there are now. The notch grows with them.
+    var onGrow: (Int) -> Void = { _ in }
+    let text = NSTextView()
     private var isOpen = false
-    private let panel = KeyPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+    /// A line is this high, and its letters stand that far below its upper edge.
+    private static let line: CGFloat = 22, baseline: CGFloat = 17
+    private let panel = KeyPanel(contentRect: CGRect(x: 0, y: 0, width: 252, height: line), styleMask: [.borderless, .nonactivatingPanel],
+                                 backing: .buffered, defer: true)
 
     override init() {
         super.init()
         let lines = NSMutableParagraphStyle()
-        (lines.minimumLineHeight, lines.maximumLineHeight) = (22, 22)
+        (lines.minimumLineHeight, lines.maximumLineHeight) = (Self.line, Self.line)
         (text.isRichText, text.drawsBackground, text.allowsUndo) = (false, false, true)
         (text.font, text.textColor, text.insertionPointColor) = (Ink.main, NSColor(Ink.ink), NSColor(Ink.ink))
         text.defaultParagraphStyle = lines
@@ -24,16 +27,19 @@ final class TypingField: NSObject, NSTextViewDelegate, NSWindowDelegate {
         (text.isVerticallyResizable, text.autoresizingMask, text.delegate) = (true, .width, self)
         text.setAccessibilityLabel("What Clear Dive should do")
         let scroll = NSScrollView()
-        (scroll.documentView, scroll.drawsBackground, scroll.hasVerticalScroller) = (text, false, false)
+        (scroll.drawsBackground, scroll.hasVerticalScroller) = (false, false)
         (panel.contentView, panel.delegate) = (scroll, self)
+        // Only now, because the lines break at the width that it has here.
+        (text.frame, scroll.documentView) = (scroll.bounds, text)
         (panel.backgroundColor, panel.isOpaque, panel.hasShadow, panel.level) = (.clear, false, false, .screenSaver)
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
     }
 
-    /// In screen coordinates. What was typed before and not sent is still there.
-    func open(in frame: CGRect) {
+    /// The first line stands on `start`, in screen coordinates. What was typed before and not sent is still there.
+    func open(on start: CGPoint, room: CGFloat) {
         isOpen = true
-        panel.setFrame(frame, display: true)
+        panel.setFrame(CGRect(x: start.x, y: start.y + Self.baseline - Self.line, width: room, height: Self.line), display: true)
+        grow()
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(text)
     }
@@ -43,17 +49,37 @@ final class TypingField: NSObject, NSTextViewDelegate, NSWindowDelegate {
         panel.orderOut(nil)
     }
 
+    func send() { end(with: text.string) }
+
     /// Only once, because closing the window also takes the keyboard from it.
     private func end(with request: String?) {
         guard isOpen else { return }
         close()
-        if request != nil { text.string = "" }
         onEnd(request)
+        guard request != nil else { return }
+        text.string = ""
+        onGrow(0)
     }
+
+    /// Up to five lines. After that the text moves up.
+    var lines: Int {
+        guard !text.string.isEmpty, let layout = text.layoutManager, let box = text.textContainer else { return 0 }
+        layout.ensureLayout(for: box)
+        return min(Int((layout.usedRect(for: box).height / Self.line).rounded()), 5)
+    }
+
+    /// Downwards, because the first line stays where it is.
+    private func grow() {
+        let lines = lines, frame = panel.frame, height = CGFloat(max(lines, 1)) * Self.line
+        panel.setFrame(CGRect(x: frame.minX, y: frame.maxY - height, width: frame.width, height: height), display: true)
+        onGrow(lines)
+    }
+
+    func textDidChange(_ notification: Notification) { grow() }
 
     func textView(_ textView: NSTextView, doCommandBy action: Selector) -> Bool {
         switch action {
-        case #selector(NSResponder.insertNewline): end(with: text.string)
+        case #selector(NSResponder.insertNewline): send()
         case #selector(NSResponder.cancelOperation): end(with: nil)
         default: return false
         }

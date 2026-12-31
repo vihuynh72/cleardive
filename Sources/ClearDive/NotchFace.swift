@@ -19,8 +19,8 @@ struct NotchMoment {
     /// How loud the voice was at a time that has passed, from 0 to 1.
     var level: (Double) -> Double
     var layout: NotchLayout
-    /// How far the work has come that goes on by itself, from 0 to 1. Nil without any.
-    var progress: Double?
+    /// The work that goes on by itself.
+    var jobs: [NotchCopy.Job] = []
     var reduceMotion = false
 }
 
@@ -45,6 +45,7 @@ struct NotchFace: View {
         case .main: Ink.main
         case .quiet: Ink.quiet
         case .block: Ink.block
+        case .figure: Ink.number
         }
     }
 
@@ -103,7 +104,7 @@ struct NotchDrawing {
         // On whole pixels, or the page would shine through between the black and the corner.
         let width = (2 * shape { size($0).width }).rounded() / 2, height = (2 * shape { size($0).height }).rounded() / 2
         let open = shape(isOpen), black = outline(CGSize(width: width, height: height), open: open, hasHole: hasHole(current))
-        if let progress = m.progress { line(progress, c) }
+        if !m.jobs.isEmpty { line(c, out: 1 - open) }
         if m.reduceMotion { fade(to: black, c) } else { c.fill(black, with: .color(Ink.ground)) }
         var inside = c
         inside.clip(to: black)
@@ -135,12 +136,19 @@ struct NotchDrawing {
         }
     }
 
-    /// Below the closed notch, where it shows all the time. So it is dim, or it would disturb a film.
-    private func line(_ part: Double, _ c: GraphicsContext) {
-        let bottom = m.layout.asleep.height + 5, whole = CGRect(x: middle - closed.width / 2 + 12, y: bottom - 4, width: closed.width - 24, height: 2)
+    /// Below the closed notch, where it shows all the time, and gone as soon as the notch opens. One stretch for each job, and
+    /// one mark for each thing that has to be true in the end.
+    private func line(_ c: GraphicsContext, out: CGFloat) {
+        let bottom = m.layout.asleep.height + 5 * out, whole = closed.width - 24, count = CGFloat(m.jobs.count), one = (whole - 6 * (count - 1)) / count
         c.fill(outline(CGSize(width: closed.width, height: bottom)), with: .color(Ink.ground))
-        c.fill(Path(whole), with: .color(Ink.hairline))
-        c.fill(Path(whole.divided(atDistance: whole.width * part, from: .minXEdge).slice), with: .color(Ink.muted))
+        for (i, job) in m.jobs.enumerated() {
+            let marks = max(job.all, 1), gap: CGFloat = one / CGFloat(marks) >= 6 ? 1.5 : 0, wide = (one + gap) / CGFloat(marks) - gap
+            for mark in 0..<marks {
+                let x = middle - whole / 2 + CGFloat(i) * (one + 6) + CGFloat(mark) * (wide + gap)
+                let color = job.isStuck ? Ink.ink : job.all > 0 && job.done == job.all ? Ink.lime : mark < job.done ? Ink.muted : Ink.hairline
+                c.fill(Path(CGRect(x: x, y: bottom - 4, width: wide, height: 2)), with: .color(color))
+            }
+        }
     }
 
     /// With reduced motion no edge moves. What is new fades in instead.
@@ -181,7 +189,8 @@ struct NotchDrawing {
 
     /// New lines are written over the old ones from left to right.
     private func words(_ c: GraphicsContext) {
-        let copy = current.copy, gone = old?.copy.rows ?? []
+        let copy = current.copy, before = old?.copy, gone = before?.rows ?? []
+        let isTyped = if case .typing = current.state, case .typing = old?.state { true } else { false }
         var new = c, fading = c
         new.opacity = faded
         fading.opacity = m.reduceMotion ? 0 : 0.9 * (1 - written)
@@ -189,8 +198,11 @@ struct NotchDrawing {
         let edge = left - 6 + 1.1 * ((copy.rows.map(\.width).max() ?? 0) + 24) * written
         for i in 0..<max(copy.rows.count, gone.count) {
             let a = gone.indices.contains(i) ? gone[i] : nil, b = copy.rows.indices.contains(i) ? copy.rows[i] : nil
-            // The same words stay, and only their colour can change.
-            if let b, a?.text == b.text, a?.y == b.y { draw(b, c); continue }
+            // The same words stay, and only their colour can change. And the hint does not wait when somebody types.
+            if isTyped || a?.text == b?.text && a?.y == b?.y {
+                if let b { draw(b, c) }
+                continue
+            }
             var (new, fading) = (new, fading)
             if b != nil {
                 new.clip(to: Path(CGRect(x: 0, y: 0, width: edge, height: 400)))
@@ -199,6 +211,9 @@ struct NotchDrawing {
             if let a { draw(a, fading) }
             if let b { draw(b, new) }
         }
+        guard !copy.side.isEmpty, let row = copy.rows.first else { return }
+        new.opacity = before?.side == copy.side ? 1 : part(of: 0.12)
+        draw(text(copy.side, .quiet), Ink.muted, at: left + NotchFace.room(in: closed), closed.height + row.y, isRight: true, new)
     }
 
     private func draw(_ row: NotchCopy.Row, _ c: GraphicsContext) {
@@ -213,6 +228,11 @@ struct NotchDrawing {
                 c.fill(Block().path(in: frame), with: .color(answer.isPicked ? Ink.ink : Ink.hairline))
                 draw(text(answer.label, .block), answer.isPicked ? Ink.onLime : Ink.ink, at: frame.minX + 12, frame.minY + 18.5, c)
             }
+        case .job(let job):
+            draw(text(job.name, .quiet), Ink.ink, at: left, y, c)
+            draw(text(job.now, .quiet), Ink.muted, at: left + NotchFace.width(job.name, .quiet) + 8, y, c)
+            guard job.all > 0 else { return }
+            draw(Ink.figure("\(job.done) of \(job.all)"), Ink.muted, at: left + row.width, y, isRight: true, c)
         }
     }
 
@@ -225,7 +245,7 @@ struct NotchDrawing {
         switch event.state {
         case .asleep, .setup: nil
         case .peek, .halfway, .loading, .listening(_, _, isReady: false): (Ink.hairline, nil)
-        case .listening, .command, .thinking, .working, .paused, .asking(_, _, picked: .some), .reading: (Ink.lime, nil)
+        case .listening, .command, .thinking, .working, .paused, .asking(_, _, picked: .some), .began, .reading: (Ink.lime, nil)
         case .typing: (Ink.lime, .send)
         case .asking: (Ink.lime, .question)
         case .did: (Ink.lime, .check)

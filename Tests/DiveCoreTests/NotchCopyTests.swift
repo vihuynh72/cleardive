@@ -4,8 +4,8 @@ import Testing
 
 @Suite struct NotchCopyTests {
     /// Every letter is one point wide, and a line has room for 20 unless it says otherwise.
-    func copy(_ state: NotchState, news: [String] = [], room: CGFloat = 20) -> NotchCopy {
-        NotchCopy(state, news: news, room: room) { text, _ in CGFloat(text.count) }
+    func copy(_ state: NotchState, jobs: [NotchCopy.Job] = [], typed: Int = 0, isPointerOn: Bool = false, room: CGFloat = 20) -> NotchCopy {
+        NotchCopy(state, jobs: jobs, typed: typed, isPointerOn: isPointerOn, room: room) { text, _ in CGFloat(text.count) }
     }
 
     func text(_ copy: NotchCopy) -> [String] { copy.rows.map(\.text) }
@@ -18,11 +18,18 @@ import Testing
     }
 
     @Test(arguments: [
-        (.peek, 53), (.loading(0.4), 53), (.working("One", since: 0), 35), (.working("One", part: "Two", since: 0), 53),
-        (.did("One two three four five"), 57), (.asking("Which?", answers: ["A", "B"]), 73), (.typing(), 99), (.setup, 90),
+        (.peek, 35), (.loading(0.4), 53), (.working("One", since: 0), 35), (.working("One", part: "Two", since: 0), 53),
+        (.did("One two three four five"), 57), (.asking("Which?", answers: ["A", "B"]), 73), (.typing(), 35), (.setup, 90),
         (.trouble("It is locked. It wants a password. Type it."), 72),
     ] as [(NotchState, CGFloat)]) func growsByWholeLines(state: NotchState, height: CGFloat) {
         #expect(copy(state, room: 60).height == height || copy(state).height == height)
+    }
+
+    @Test func theFieldGrowsWithTheText() {
+        #expect(copy(.typing()).rows.map(\.kind) == [.grey] && copy(.typing(), typed: 1).rows.isEmpty)
+        #expect([0, 1, 2, 5].map { copy(.typing(), typed: $0).height } == [35, 35, 57, 123])
+        let asked = copy(.typing("Which Sam?", answers: ["Lee", "Ortiz"]), typed: 1, room: 100)
+        #expect(copy(.typing()).field == 21 && asked.field == 83 && asked.height == 97)
     }
 
     @Test func leavesNoWordAloneOnTheLastLine() {
@@ -47,6 +54,14 @@ import Testing
         #expect(text(copy(.did("It is open."))) == ["It is open"])
         #expect(text(copy(.did("Yes. It is."))) == ["Yes. It is."])
         #expect(text(copy(.did("It closes at 9 p.m."))) == ["It closes at 9 p.m."])
+    }
+
+    @Test func thePointerSaysWhatAClickDoes() {
+        let work = NotchState.working("Opening it", part: "The first page", since: 0)
+        #expect(text(copy(work)) == ["Opening it", "The first page"])
+        #expect(text(copy(work, isPointerOn: true)) == ["Opening it", "Click to stop"])
+        let jobs = [NotchCopy.Job(name: "site", now: "the contact form", done: 6, all: 14)]
+        #expect(text(copy(.peek, jobs: jobs)) == ["Click to talk", "site"] && copy(.peek).side == "Type instead")
     }
 
     @Test func putsTheAnswersInTwoRowsAtMost() {
