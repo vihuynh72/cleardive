@@ -37,19 +37,22 @@ struct NotchFace: View {
     /// The measures in points. Every open state has the same width and the same left edge; only the height changes, by whole lines.
     static let wing: CGFloat = 56.5, margin: CGFloat = 16, corner: CGFloat = 20
 
-    static let font = Ink.sans(16)
-
     /// How wide a line may be, so that it keeps clear of the corner.
     static func room(in closed: CGSize) -> CGFloat { closed.width + 2 * wing - margin - corner - 10 }
-    static func width(_ text: String) -> CGFloat { NSAttributedString(string: text, attributes: [.font: font]).size().width }
 
-    static func size(of state: NotchState, lines: Int, in layout: NotchLayout) -> CGSize {
-        let below: CGFloat = switch state {
-        case .setup: 90
-        case .typing: CGFloat(lines + TypingField.rows) * 22 + 16
-        default: lines == 0 ? 0 : CGFloat(lines) * 22 + 16
+    static func font(_ face: NotchCopy.Face) -> NSFont {
+        switch face {
+        case .main: Ink.main
+        case .quiet: Ink.quiet
         }
-        return state == .asleep ? layout.asleep : CGSize(width: layout.closed.width + 2 * wing, height: layout.closed.height + below)
+    }
+
+    static func width(_ text: String, _ face: NotchCopy.Face) -> CGFloat {
+        NSAttributedString(string: text, attributes: [.font: font(face)]).size().width
+    }
+
+    static func size(of state: NotchState, _ copy: NotchCopy, in layout: NotchLayout) -> CGSize {
+        state == .asleep ? layout.asleep : CGSize(width: layout.closed.width + 2 * wing, height: layout.closed.height + copy.height)
     }
 }
 
@@ -92,7 +95,7 @@ struct NotchDrawing {
 
     // MARK: The black
 
-    private func size(_ event: NotchMoment.Event) -> CGSize { NotchFace.size(of: event.state, lines: event.copy.lines.count, in: m.layout) }
+    private func size(_ event: NotchMoment.Event) -> CGSize { NotchFace.size(of: event.state, event.copy, in: m.layout) }
     private func isOpen(_ event: NotchMoment.Event) -> CGFloat { event.state == .asleep ? 0 : 1 }
 
     func draw(_ c: GraphicsContext) {
@@ -103,8 +106,8 @@ struct NotchDrawing {
         if m.reduceMotion { fade(to: black, c) } else { c.fill(black, with: .color(Ink.ground)) }
         var inside = c
         inside.clip(to: black)
-        progress(inside)
-        text(inside)
+        figure(inside)
+        words(inside)
         corner(c, at: CGPoint(x: middle + width / 2 - NotchFace.corner, y: height - NotchFace.corner))
     }
 
@@ -151,46 +154,47 @@ struct NotchDrawing {
 
     // MARK: The words
 
-    private func draw(_ text: Text, _ color: Color, at x: CGFloat, _ baseline: CGFloat, _ c: GraphicsContext) {
+    private func draw(_ text: Text, _ color: Color, at x: CGFloat, _ baseline: CGFloat, isRight: Bool = false, _ c: GraphicsContext) {
         let text = c.resolve(text.foregroundStyle(color)), top = baseline - text.firstBaseline(in: CGSize(width: 1000, height: 100))
-        c.draw(text, at: CGPoint(x: x, y: top), anchor: .topLeading)
+        c.draw(text, at: CGPoint(x: x, y: top), anchor: isRight ? .topTrailing : .topLeading)
+    }
+
+    private func text(_ text: String, _ face: NotchCopy.Face) -> Text { Text(text).font(Font(NotchFace.font(face))) }
+
+    /// Beside the camera, in the middle of its height.
+    private func figure(_ c: GraphicsContext) {
+        draw(Ink.figure(current.copy.figure), Ink.muted, at: left, closed.height / 2 + 4.5, c)
     }
 
     /// New lines are written over the old ones from left to right.
-    private func text(_ c: GraphicsContext) {
-        let lines = current.copy.lines, gone = old?.copy.lines ?? []
+    private func words(_ c: GraphicsContext) {
+        let copy = current.copy, gone = old?.copy.rows ?? []
         var new = c, fading = c
         new.opacity = faded
         fading.opacity = m.reduceMotion ? 0 : 0.9 * (1 - written)
         // It aims past the end, or the last letter would take as long as all the others.
-        let edge = left - 6 + 1.1 * ((lines.map(\.width).max() ?? 0) + 24) * written
-        for i in 0..<max(lines.count, gone.count) {
-            let a = gone.indices.contains(i) ? gone[i] : nil, b = lines.indices.contains(i) ? lines[i] : nil
+        let edge = left - 6 + 1.1 * ((copy.rows.map(\.width).max() ?? 0) + 24) * written
+        for i in 0..<max(copy.rows.count, gone.count) {
+            let a = gone.indices.contains(i) ? gone[i] : nil, b = copy.rows.indices.contains(i) ? copy.rows[i] : nil
             // The same words stay, and only their colour can change.
-            if let b, a?.text == b.text { draw(b, i, c); continue }
+            if let b, a?.text == b.text, a?.y == b.y { draw(b, c); continue }
             var (new, fading) = (new, fading)
             if b != nil {
                 new.clip(to: Path(CGRect(x: 0, y: 0, width: edge, height: 400)))
                 fading.clip(to: Path(CGRect(x: edge, y: 0, width: 2 * middle, height: 400)))
             }
-            if let a { draw(a, i, fading) }
-            if let b { draw(b, i, new) }
+            if let a { draw(a, fading) }
+            if let b { draw(b, new) }
         }
     }
 
-    private func draw(_ line: NotchCopy.Line, _ row: Int, _ c: GraphicsContext) {
-        draw(Text(line.text).font(Font(NotchFace.font)), line.look == .plain ? Ink.ink : Ink.muted, at: left, closed.height + 22 + CGFloat(row) * 22, c)
-    }
-
-    /// How far along it is, beside the camera.
-    private func progress(_ c: GraphicsContext) {
-        let words: String
-        switch current.state {
-        case .loading(let part) where part < 1: words = "\(Int(part * 100))%"
-        case .reading(_, _, let progress): words = progress
-        default: return
+    private func draw(_ row: NotchCopy.Row, _ c: GraphicsContext) {
+        let y = closed.height + row.y
+        switch row.kind {
+        case .main: draw(text(row.text, .main), Ink.ink, at: left, y, c)
+        case .grey: draw(text(row.text, .main), Ink.muted, at: left, y, c)
+        case .quiet: draw(text(row.text, .quiet), Ink.muted, at: left, y, c)
         }
-        draw(Text(words).font(Font(Ink.mono(12))), Ink.muted, at: left, closed.height / 2 + 4.5, c)
     }
 
     // MARK: The corner

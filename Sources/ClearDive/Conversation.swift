@@ -64,7 +64,7 @@ final class Conversation {
                               names: { [apps = commands.apps] in apps.all }, work: { jobs.runners.suffix(5).map { "\($0.news), in \($0.record.project.path)" } }, source: {
             mac.showsScreen = engines.maySeeScreen
             return engines.source
-        }, adviser: { engines.makeAdviser() }, finder: { engines.makeFinder() }, about: parts.about) { [weak self] in self?.show($0, for: $1) }
+        }, adviser: { engines.makeAdviser() }, finder: { engines.makeFinder() }, about: parts.about) { [weak self] in self?.show($0) }
         escape.act = { [weak self] in
             guard let self else { return }
             take(typed: nil)
@@ -137,7 +137,7 @@ final class Conversation {
             check = try VoiceCheck(apps: commands.apps)
             open()
         } catch {
-            show(.trouble(error.localizedDescription), for: .seconds(6))
+            show(.trouble(error.localizedDescription))
         }
     }
 
@@ -168,7 +168,7 @@ final class Conversation {
         stopListening()
         assistant.stop()
         commands.stop()
-        show(last, for: last == .asleep ? nil : .seconds(6))
+        show(last)
     }
 
     private func stopListening() {
@@ -303,7 +303,8 @@ final class Conversation {
         do {
             let isRight = try check.hear(meaning.heard.text, again: meaning.heard.other, command: meaning.command, sound: sound)
             guard !check.isOver else { return close(showing: check.state()) }
-            show(isRight ? .did(meaning.heard.text) : .missed(meaning.heard.text), for: .seconds(0.7))
+            // The next one follows at once.
+            show(isRight ? .did(meaning.heard.text) : .missed(meaning.heard.text), for: .milliseconds(700))
         } catch {
             close(showing: .trouble(error.localizedDescription))
         }
@@ -331,51 +332,42 @@ final class Conversation {
         default: break
         }
         let mine = latest, wasOpen = isOpen
-        let done = command == .stop ? NotchState.stopped : .did(commands.summary(of: command))
-        show(done)
+        command == .stop ? show(.stopped) : show(.did(commands.summary(of: command)), for: .seconds(1.5))
         Task {
-            var end = done
             running += 1
             defer { running -= 1 }
             do {
                 try await commands.run(command)
-            } catch ActionError.stopped {
-                end = .stopped
             } catch {
-                end = .trouble(error.localizedDescription)
+                // Unless it was closed meanwhile, or opened.
+                guard mine == latest, isOpen == wasOpen else { return }
+                show(error as? ActionError == .stopped ? .stopped : .trouble(error.localizedDescription))
             }
-            // Unless it was closed meanwhile, or opened.
-            if mine == latest, isOpen == wasOpen { show(end, for: .seconds(1.5)) }
         }
     }
 
-    /// For as long as it takes to read.
-    private func tell(_ text: String) { show(.did(text), for: .seconds(1.5 + 0.06 * Double(text.count))) }
+    private func tell(_ text: String) { show(.did(text)) }
 
-    /// News that nobody has asked for. They wait while something else is going on, and stay until somebody is there to read
-    /// them.
+    /// News that nobody has asked for. They wait while something else is going on, and until somebody is there to read them.
     private func announce(_ job: JobRunner) {
         Task {
-            while isOpen || isTyping || assistant.isWorking || running > 0 { try? await Task.sleep(for: .seconds(1)) }
+            var isAway: Bool { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: CGEventType(rawValue: ~0)!) > 3 }
+            while !notch.state.isResting || isAway { try? await Task.sleep(for: .milliseconds(500)) }
             show(.did(job.news))
-            while CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: CGEventType(rawValue: ~0)!) > 3 {
-                try? await Task.sleep(for: .milliseconds(500))
-            }
-            if notch.state == .did(job.news) { show(.did(job.news), for: .seconds(8)) }
         }
     }
 
     /// What is going on keeps its model. The next request gets the new one.
     private func switchModel(to name: String) {
         guard let engine = engines.named(name) else { return }
-        do { try engines.choose(engine) } catch { return show(.trouble(error.localizedDescription), for: .seconds(6)) }
-        show(.did(Command.model(engine.name).summary), for: .seconds(1.5))
+        do { try engines.choose(engine) } catch { return show(.trouble(error.localizedDescription)) }
+        tell(Command.model(engine.name).summary)
     }
 
     /// What the notch shows while nothing is going on.
     private var resting: NotchState { check?.state() ?? assistant.state ?? (isOpen ? .listening : .asleep) }
 
-    /// With a time, the state then makes room again, unless something newer is on show.
+    /// Some states make room again after a while, unless something newer is on show.
     private func show(_ state: NotchState, for time: Duration? = nil) {
         fading?.cancel()
         // The setup card stays until the person is done with it.
@@ -384,9 +376,9 @@ final class Conversation {
         if case .asking(let question) = state, !isOpen { return askForWords(below: question) }
         if state == .listening, !isOpen { return show(resting) }
         notch.state = state
-        guard let time else { return }
+        guard let stay = time ?? state.stay else { return }
         fading = Task {
-            try await Task.sleep(for: time)
+            try await Task.sleep(for: stay)
             show(resting)
         }
     }
