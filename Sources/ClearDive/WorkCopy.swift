@@ -1,3 +1,4 @@
+import DiveCore
 import Foundation
 
 /// A copy of a project in which a session of Claude Code works. The project itself stays as it is, until its person takes
@@ -44,6 +45,7 @@ struct WorkCopy: Sendable {
             clone --quiet --local --no-tags . \(folder.quoted) && cd \(folder.quoted) && git remote remove origin && \
             { git switch --quiet -c \(branch) \(start) || git switch --quiet -c \(branch); }
             for key in user.name user.email; do value=$(git -C \(project.quoted) config $key) && git config $key "$value"; done; \(Self.signing)
+            git update-ref \(Job.start) HEAD && git update-ref \(Job.good) HEAD
             """, in: project)
         // What the person keeps out of git without saying so in the project must not come back in a commit.
         let own = try await git("rev-parse --path-format=absolute --git-path info/exclude", in: project).trimmingCharacters(in: .newlines)
@@ -59,16 +61,28 @@ struct WorkCopy: Sendable {
         try FileManager.default.moveItem(at: around, to: whole.deletingLastPathComponent())
     }
 
-    /// Saves what the work has come to. False when nothing has changed. It runs in a fence, because the session could have
-    /// put programs of its own into the settings of its git.
-    func commit(_ message: String) async throws -> Bool {
-        guard try await !git("status --porcelain", in: folder, isFenced: true).isEmpty else { return false }
-        _ = try await git("add --all && git commit --quiet --no-verify --message \(message.quoted)", in: folder, isFenced: true)
-        return true
+    /// All is well as it is now. What the session has not committed itself becomes a commit. It runs in a fence, because the
+    /// session could have put programs of its own into the settings of its git.
+    func keep(_ message: String) async throws {
+        try await git("""
+            add --all && { git diff --cached --quiet || git commit --quiet --no-verify --message \(message.quoted); } && \
+            git update-ref \(Job.good) HEAD
+            """, in: folder, isFenced: true)
     }
 
-    /// Goes back to the last commit.
-    func undo() async throws { _ = try await git("reset --quiet --hard && git clean --quiet --force -d", in: folder, isFenced: true) }
+    /// Goes back to where all was well.
+    func undo() async throws { try await git("reset --quiet --hard \(Job.good) && git clean --quiet --force -d", in: folder, isFenced: true) }
+
+    /// A copy of the copy, for somebody who only looks. So the work stays as it is, whatever they try.
+    func look(in place: URL) async throws {
+        try await Task.detached { [folder] in
+            let around = place.deletingLastPathComponent(), new = around.appendingPathExtension("new")
+            for old in [new, around] { try? FileManager.default.removeItem(at: old) }
+            try FileManager.default.createDirectory(at: new, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: folder, to: new.appending(path: place.lastPathComponent))
+            try FileManager.default.moveItem(at: new, to: around)
+        }.value
+    }
 
     enum Arrival: Equatable {
         /// So many commits ahead of the project.
@@ -79,10 +93,10 @@ struct WorkCopy: Sendable {
         case parted
     }
 
-    /// Puts the branch into the project, where nothing else changes. Only a new project shows the result at once, because there is
-    /// nothing else in it.
+    /// Puts the last state in which all was well into the project as a branch. Only a new project shows it at once, because there
+    /// is nothing else in it.
     func bringHome() async -> Arrival {
-        switch await Shell.run("git fetch --quiet --no-tags \(folder.quoted) HEAD:refs/heads/\(branch)", in: project, limit: .seconds(120)).code {
+        switch await Shell.run("git fetch --quiet --no-tags \(folder.quoted) \(Job.good):refs/heads/\(branch)", in: project, limit: .seconds(120)).code {
         case 0:
             // What the person has changed there meanwhile goes first.
             if isNew { _ = try? await git("merge --quiet --ff-only \(branch)", in: project) }

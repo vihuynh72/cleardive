@@ -110,7 +110,7 @@ import Testing
         runner.start()
         #expect(await soon { runner.isOver })
         #expect(runner.record.job.state == .done)
-        #expect(sessions.count == 3 && sessions.last?.contains("claude-opus-5-6") == true)
+        #expect(sessions.map { $0.contains("claude-opus-5-6") } == [true, false, true])
     }
 
     @Test func goesOnAfterARestart() async throws {
@@ -129,7 +129,7 @@ import Testing
         let later = try #require(JobRunner(in: base.appending(path: "job"), parts: parts))
         later.start()
         #expect(await soon { later.isOver })
-        #expect(later.record.job.state == .done && sessions.count == 2 && later.record.job.orders == 2)
+        #expect(later.record.job.state == .done && sessions.count == 2)
     }
 
     @Test func goesOnAfterACrashAndTrouble() async throws {
@@ -203,7 +203,7 @@ import Testing
         let runner = try job("1|2) \(useless) ;;")
         runner.start()
         #expect(await soon { runner.isOver })
-        #expect(runner.record.job.state == .stuck("I found no way to check when this is done.") && text("orders").contains("None of the checks"))
+        #expect(runner.record.job.state == .stuck("I found no way to check when this is done.") && text("orders").contains("passes already"))
     }
 
     /// Something in Claude Code has changed, and it would work without a fence.
@@ -319,5 +319,31 @@ import Testing
         second.start()
         #expect(await soon { later.isOver && second.isOver })
         #expect(second.record.job.state == .done && sessions.count == 2)
+    }
+
+    /// The tests of a project can need something that is not there behind the fence. Nobody may take that for a success.
+    @Test func saysWhatItCouldNotCheck() async throws {
+        let odd = #"plan "$(check 'The tests pass' 'echo no window; exit 1' keep)" "$(check 'There is a gallery' 'grep -q gallery a.txt' new)""#
+        let runner = try job("""
+            1) \(odd) ;;
+            2) say "$line" > "$base/second"; \(odd) ;;
+            3) echo gallery >> a.txt; report "Added a gallery" ;;
+            """)
+        runner.start()
+        #expect(await soon { runner.isOver })
+        #expect(text("second").contains("no window") && runner.news == "project is done, 1 of 1. Not checked: The tests pass")
+    }
+
+    /// Nothing that the session does would make it pass.
+    @Test func correctsACheckThatIsWrong() async throws {
+        let runner = try job("""
+            1) plan "$(check 'There is a gallery' 'grep -q gallery a.txt' new)" "$(check 'It has photos' 'test -s fotos.txt' new)" ;;
+            2) echo gallery >> a.txt; echo sun.jpg > photos.txt; report "Added both" ;;
+            3) answer '{"did":"Nothing","state":"stuck","next":"Check 2 looks for fotos.txt"}' ;;
+            4) answer '{"assumed":[],"drop":[2],"checks":['"$(check 'It has photos' 'test -s photos.txt' new)"']}' ;;
+            """)
+        runner.start()
+        #expect(await soon { runner.isOver })
+        #expect(runner.record.job.state == .done && runner.record.job.passing == 2 && text("orders").contains("Check 2 looks for fotos.txt"))
     }
 }

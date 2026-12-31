@@ -1,7 +1,7 @@
 import Foundation
 
 /// Something that a person wants done in one of their projects, and how far it has come. It is kept in a file, so that the
-/// work goes on after a restart.
+/// work goes on after a restart. A job can be older than the app, so everything that is added later has to be optional.
 public struct Job: Codable, Equatable, Sendable {
     /// One thing that has to be true in the end.
     public struct Check: Codable, Equatable, Sendable {
@@ -29,7 +29,7 @@ public struct Job: Codable, Equatable, Sendable {
     }
 
     public enum State: Codable, Equatable, Sendable {
-        /// Somebody finds out how to tell that it is done.
+        /// Somebody who does not do the work finds out how to tell that it is done.
         case planning
         case working
         case done
@@ -44,6 +44,8 @@ public struct Job: Codable, Equatable, Sendable {
         case order(String, saves: Bool)
         /// Back to what was saved last, and a new session with the strongest model.
         case startAfresh(String)
+        /// A question to somebody who has not done the work. The answer is a `JobPlan`.
+        case ask(String, saves: Bool)
         /// Its state says how it ended.
         case end(saves: Bool)
     }
@@ -56,51 +58,86 @@ public struct Job: Codable, Equatable, Sendable {
     public var state = State.planning
     /// Rounds without a step forward since the last one.
     public private(set) var tries = 0
+    /// Orders since somebody has said what has to be true.
     public private(set) var orders = 0
+    /// What nobody could check, for the person to look at.
+    public private(set) var unchecked: [String]?
+    /// How often somebody has looked at a check that seemed wrong.
+    private var objections: Int?
 
     /// Nobody watches it, so it needs an end that it reaches in any case.
     public static let mostOrders = 40
+    /// Where git finds the project as it was before the work, and the last state in which all was well.
+    public static let start = "refs/clear-dive/start", good = "refs/clear-dive/good"
 
     public init(words: String) { self.words = words }
 
     public var passing: Int { checks.count(where: \.passes) }
     private var open: [Int] { checks.indices.filter { !checks[$0].passes && !checks[$0].isGivenUp } }
+    var said: String { words }
 
-    // MARK: - Before the work
+    // MARK: - What has to be true
 
-    /// Takes the checks after they have run on the untouched project. One that says the wrong thing there is worth nothing:
-    /// what is new cannot be true yet, and what has to stay true must be. False when nothing is left to work for.
-    public mutating func begin(with tried: [Check]) -> Bool {
-        checks = tried.filter { $0.passes == ($0.kind == .keep) }
-        return checks.contains { $0.kind != .keep }
+    /// All that has to be true when an answer counts, the new ones at the end.
+    public func checks(with plan: JobPlan) -> [Check] {
+        let left = Set(plan.drop ?? [])
+        return checks.enumerated().filter { !left.contains($0.offset + 1) }.map(\.element)
+            + plan.checks.map { Check(claim: $0.claim, script: $0.script, kind: $0.kind) }
     }
 
-    public mutating func firstOrder() -> String {
-        (state, tries, orders) = (.working, 0, orders + 1)
-        return start + "\nBegin with this one: \(checks[open[0]].claim)"
+    /// What is new cannot be true yet, and what has to stay true must be.
+    private static func isRight(_ check: Check) -> Bool { check.passes == (check.kind == .keep) }
+
+    /// What to say to somebody whose checks cannot be used as they are, after these have run on the untouched project. Nil when
+    /// they can.
+    public func corrections(to plan: JobPlan, _ tried: [Check]) -> String? {
+        let odd = tried.filter { !Self.isRight($0) }
+        guard checks.isEmpty, !odd.isEmpty || !tried.contains(where: { $0.kind != .keep }) else { return nil }
+        return JobPlan.corrections(odd)
+    }
+
+    /// Takes such an answer, after everything that has to be true has run.
+    public mutating func take(_ plan: JobPlan, _ tried: [Check]) -> Next {
+        let isFirst = checks.isEmpty
+        let new = tried.suffix(plan.checks.count)
+        // Nothing may get lost without a word, above all not the tests of the project.
+        let odd = isFirst ? new.filter { !Self.isRight($0) }.map(\.claim) : []
+        // A better check for something that was built already may well pass.
+        checks = tried.dropLast(plan.checks.count) + (isFirst ? new.filter(Self.isRight) : Array(new))
+        assumed += plan.assumed.filter { !assumed.contains($0) }
+        unchecked = (unchecked ?? []) + ((plan.unchecked ?? []) + odd).filter { unchecked?.contains($0) != true }
+        state = .working
+        if let first = open.first {
+            (tries, orders) = (0, 1)
+            return .order("\(brief(isFirst: isFirst))\nBegin with this one: \(told(first, checks))", saves: false)
+        }
+        if isFirst { return end(.stuck("I found no way to check when this is done."), saves: false) }
+        return end(.done, saves: true)
     }
 
     /// An order for a session that was not there before. Some orders say everything anyway.
     public func told(again order: String) -> String {
-        order.hasPrefix(words) ? order : "\(state == .planning ? JobPlan.order(for: words) : start)\n\(order)"
+        order.hasPrefix(words) ? order : "\(checks.isEmpty ? JobPlan.order(for: said) : brief(isFirst: false))\n\(order)"
     }
 
     /// Everything that a session has to know, because it may be a new one.
-    private var start: String {
+    private func brief(isFirst: Bool) -> String {
         let seen = checks.filter { $0.kind != .secret }, hidden = checks.count - seen.count
-        let list = seen.enumerated().map { "\($0 + 1). \($1.claim)\n\(Self.indented($1.script))" }.joined(separator: "\n")
+        let list = seen.enumerated().map { "\($0 + 1). \($1.claim)\($1.passes ? " (true already, and it has to stay so)" : "")\n\($1.script.indented)" }
         return """
-            \(words)
+            \(said)
 
-            That is what a person wants done in this project. You work on a copy of it, alone and for as long as it takes. They are not there to answer, so where something is open, decide what they most likely want and go on.
+            That is what a person wants done in this project. They said it aloud, so words can be misheard, above all names. You work on a copy of it, alone and for as long as it takes. They are not there to answer, so where something is open, decide what they most likely want and go on.\(isFirst ? "" : " Others have worked on it before you: look at the log of git, and at what is not committed yet.")
 
             It is done when these checks pass. The app runs them after each of your turns:
-            \(list)\(hidden == 0 ? "" : "\nThere are \(hidden) more that you do not see. They test the same things in another way.")
+            \(list.joined(separator: "\n"))\(hidden == 0 ? "" : "\nThere are \(hidden) more that you do not see. They test the same things in another way.")
 
+            - Go on until all of them pass. A summary of what comes next, an offer to go on, or a good place to report is no reason to stop.
             - Look whether something exists before you write it, and keep to the way this project does things.
-            - Do not special-case the checks to make them pass. When one is wrong, say why in "next".
-            - There is no internet here, and nothing outside this folder can be read or changed. That is meant to be so. When you need something from there, say in "next" what it is.
-            - Do not commit. The app saves your work whenever it has come a step further.
+            - Do not special-case the checks to make them pass. A test of the project changes only where their words make it wrong, and then "did" says so.
+            - When a check is wrong or cannot pass here, answer with "stuck" and say why in "next". Somebody else then looks at it.
+            - There is no internet here, no screen and no keychain, and nothing outside this folder can be read or changed. That is meant to be so. A headless browser starts only where the app runs the checks.
+            - Commit every piece that stands by itself, the way this project writes its commits, and leave the commits that are there as they are.
 
             """
     }
@@ -114,10 +151,18 @@ public struct Job: Codable, Equatable, Sendable {
         let lost = tried.indices.filter { !tried[$0].passes && checks[$0].passes }
         let isForward = !gained.isEmpty && lost.isEmpty
         if isForward { checks = tried } else { for i in open { checks[i].output = tried[i].output } }
-        tries = isForward ? 0 : tries + 1
 
         // What was given up can come right with something else.
-        if tried.allSatisfy(\.passes) { return end(.done, saves: true) }
+        if tried.allSatisfy(\.passes) {
+            checks = tried
+            return end(.done, saves: true)
+        }
+        // A check that can never pass would cost all attempts, so somebody else looks at it first. Often it is right.
+        if !isForward, report.state == .stuck, !report.next.isEmpty, (objections ?? 0) < 2 {
+            (state, objections) = (.planning, (objections ?? 0) + 1)
+            return .ask(JobPlan.order(for: self, because: report.next), saves: false)
+        }
+        tries = isForward ? 0 : tries + 1
         if tries > 3 {
             // Nobody gets this one right for now. The others may still work without it.
             checks[open[0]].isGivenUp = true
@@ -130,14 +175,14 @@ public struct Job: Codable, Equatable, Sendable {
         if isForward {
             return .order("\(passing) of \(checks.count) checks pass now, and your work is saved. Next: \(told(first, tried))", saves: true)
         }
-        if tries == 0 { return .startAfresh(start + "\nBegin with this one: \(told(first, tried))") }
+        if tries == 0 { return .startAfresh("\(brief(isFirst: false))\nBegin with this one: \(told(first, tried))") }
         // It can have got this one right and broken another.
         let broken = lost.map { "This was true before and is not any more: \(told($0, tried))" }
         let wrong = (broken + open.filter { !tried[$0].passes }.prefix(1).map { told($0, tried) }).joined(separator: "\n\n")
         if tries == 3 {
             let last = [report.did, report.next].filter { !$0.isEmpty }.joined(separator: " ")
             return .startAfresh("""
-                \(start)
+                \(brief(isFirst: false))
                 Begin with this one: \(checks[first].claim)
                 Somebody else has tried it three times, and what they changed is gone. Take another way than they did.\(last.isEmpty ? "" : " Their last words: \(last)")
                 This was wrong in the end:
@@ -167,10 +212,6 @@ public struct Job: Codable, Equatable, Sendable {
     private func told(_ number: Int, _ tried: [Check]) -> String {
         let check = tried[number]
         guard check.kind != .secret else { return check.claim }
-        return check.claim + (check.output.isEmpty ? "" : "\nIt printed:\n\(Self.indented(String(check.output.suffix(3000))))")
-    }
-
-    private static func indented(_ text: String) -> String {
-        text.split(separator: "\n", omittingEmptySubsequences: false).map { "    \($0)" }.joined(separator: "\n")
+        return check.claim + (check.output.isEmpty ? "" : "\nIt printed:\n\(String(check.output.suffix(3000)).indented)")
     }
 }

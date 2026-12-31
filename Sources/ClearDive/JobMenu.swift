@@ -41,6 +41,8 @@ struct JobMenu {
         for check in job.checks { text(check.claim, in: menu).state = check.passes ? .on : check.isGivenUp ? .mixed : .off }
         if !job.assumed.isEmpty { menu.addItem(.sectionHeader(title: "What was assumed")) }
         for sentence in job.assumed { text(sentence, in: menu) }
+        if let left = job.unchecked, !left.isEmpty { menu.addItem(.sectionHeader(title: "What nobody could check")) }
+        for sentence in job.unchecked ?? [] { text(sentence, in: menu) }
         menu.addItem(.separator())
         if runner.record.commits > 0 {
             menu.add("Copy the name of the branch") {

@@ -598,7 +598,7 @@ extension JobRunner {
         let job = record.job, isStuck = if case .stuck = job.state { true } else { false }
         let now = if let what = record.waitsFor { "waits for \(what)" }
             else if let end = record.pausedUntil { "pause until \(end.formatted(.dateTime.hour().minute()))" }
-            else if job.state == .planning { "planning" }
+            else if job.state == .planning { job.checks.isEmpty ? "planning" : "a second look" }
             else if isOver { isStuck ? "stuck" : "over" }
             else { job.checks.first { !$0.passes && !$0.isGivenUp }?.claim ?? doing }
         return NotchCopy.Job(name: name, now: now, done: job.passing, all: job.checks.count, isStuck: isStuck)
@@ -611,7 +611,7 @@ extension JobRunner {
         return switch job.state {
         case .stuck(let why): .trouble("\(name) is stuck. \(why)", after: time)
         case .stopped: .did("\(name) has stopped", proof: proof)
-        default: .did("\(name) is done", proof: proof, took: time)
+        default: .did("\(name) is done", proof: proof + (job.unchecked?.first.map { ". Not checked: \($0)" } ?? ""), took: time)
         }
     }
 }
