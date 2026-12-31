@@ -9,6 +9,9 @@ final class NotchModel: ObservableObject {
         didSet { if layout != oldValue { note() } }
     }
     @Published var state = NotchState.asleep { didSet { note() } }
+    /// How far the work has come that goes on by itself, and a line about each piece of it.
+    @Published var progress: Double?
+    var news: [String] = [] { didSet { if news != oldValue, state == .peek { note() } } }
     /// Whether something still moves because of the latest state.
     @Published private(set) var isMoving = false
     /// How loud the voice was at a time that has passed, from 0 to 1.
@@ -19,7 +22,7 @@ final class NotchModel: ObservableObject {
     func moment(at time: Date, reduceMotion: Bool) -> NotchMoment {
         // A picture can be meant for a time just before the state it shows.
         NotchMoment(now: max(time.timeIntervalSinceReferenceDate, events.last!.at), events: events, level: level,
-                    closed: layout.closed, reduceMotion: reduceMotion)
+                    closed: layout.closed, progress: progress, reduceMotion: reduceMotion)
     }
 
     /// The black shape once nothing moves any more.
@@ -32,7 +35,7 @@ final class NotchModel: ObservableObject {
     }
 
     private func note() {
-        let copy = NotchCopy(state, after: events.map(\.state), room: NotchFace.room(in: layout.closed), width: NotchFace.width)
+        let copy = NotchCopy(state, after: events.map(\.state), news: news, room: NotchFace.room(in: layout.closed), width: NotchFace.width)
         // A movement can start out of the one before it, so the last few are kept.
         events = events.suffix(11) + [NotchMoment.Event(at: Date.now.timeIntervalSinceReferenceDate, state: state, copy: copy)]
         isMoving = true

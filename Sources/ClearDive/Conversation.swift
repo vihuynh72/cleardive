@@ -25,6 +25,7 @@ final class Conversation {
     }
     private let commands: CommandRunner
     private let engines: Engines
+    private let jobs: Jobs
     private var assistant: Assistant!
     private let recordings = Recordings()
     private var sentence = SentenceReader()
@@ -49,17 +50,18 @@ final class Conversation {
     private var unloading: Task<Void, Never>?
     private var pointer: AnyCancellable?
 
-    init(notch: NotchModel, setup: SetupGuide, engines: Engines, parts: Parts = Parts()) {
+    init(notch: NotchModel, setup: SetupGuide, engines: Engines, jobs: Jobs, parts: Parts = Parts()) {
         self.parts = parts
         self.notch = notch
         self.setup = setup
-        self.engines = engines
+        (self.engines, self.jobs) = (engines, jobs)
         let escape = Relay()
         let runner = parts.runner { escape.act() }
         commands = CommandRunner(runner: runner)
         let mac = MacDesk(runner: runner, apps: commands.apps)
+        mac.work = { try jobs.work(on: $0, $1) }
         assistant = Assistant(desk: parts.desk?(runner) ?? mac, log: parts.log, vocabulary: parts.vocabulary,
-                              names: { [apps = commands.apps] in apps.all }, source: {
+                              names: { [apps = commands.apps] in apps.all }, work: { jobs.runners.suffix(5).map(\.news) }, source: {
             mac.showsScreen = engines.maySeeScreen
             return engines.source
         }) { [weak self] in self?.show($0, for: $1) }
@@ -71,6 +73,14 @@ final class Conversation {
         notch.level = { [meter = listener.meter] in meter.level(at: $0) }
         Task { for await event in listener.events { take(event) } }
         setup.onOpen = { [weak self] in self?.close() }
+        jobs.onEnd = { [weak self] in self?.announce($0) }
+        jobs.onChange = { [notch] in
+            let going = jobs.going
+            notch.news = going.map(\.news)
+            // The one that has come least far, because that one takes longest.
+            let progress = going.map { Double($0.record.job.passing) / Double(max($0.record.job.checks.count, 1)) }.min()
+            if notch.progress != progress { notch.progress = progress }
+        }
         getReady()
         // Whoever moves the pointer onto the notch is about to click it.
         pointer = notch.$state.filter { $0 == .peek }.sink { [weak self] _ in self?.getReady() }
@@ -312,7 +322,14 @@ final class Conversation {
         let isInstead = switch command { case .stop, .keepScrolling: true; default: !assistant.isWorking }
         if isInstead { assistant.stop() }
         latest += 1
-        if case .model(let name) = command { return switchModel(to: name) }
+        switch command {
+        case .model(let name): return switchModel(to: name)
+        case .news: return tell(jobs.news)
+        case .stopWork:
+            tell(jobs.going.isEmpty ? jobs.news : command.summary)
+            return jobs.stopAll()
+        default: break
+        }
         let mine = latest, wasOpen = isOpen
         let done = command == .stop ? NotchState.stopped : .did(commands.summary(of: command))
         show(done)
@@ -329,6 +346,22 @@ final class Conversation {
             }
             // Unless it was closed meanwhile, or opened.
             if mine == latest, isOpen == wasOpen { show(end, for: .seconds(1.5)) }
+        }
+    }
+
+    /// For as long as it takes to read.
+    private func tell(_ text: String) { show(.did(text), for: .seconds(1.5 + 0.06 * Double(text.count))) }
+
+    /// News that nobody has asked for. They wait while something else is going on, and stay until somebody is there to read
+    /// them.
+    private func announce(_ job: JobRunner) {
+        Task {
+            while isOpen || isTyping || assistant.isWorking || running > 0 { try? await Task.sleep(for: .seconds(1)) }
+            show(.did(job.news))
+            while CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: CGEventType(rawValue: ~0)!) > 3 {
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+            if notch.state == .did(job.news) { show(.did(job.news), for: .seconds(8)) }
         }
     }
 

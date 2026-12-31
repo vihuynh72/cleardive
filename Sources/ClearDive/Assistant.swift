@@ -23,7 +23,7 @@ final class Assistant {
     }
 
     private let desk: any WorkingDesk
-    private let names: () -> [String]
+    private let names: () -> [String], work: () -> [String]
     private let source: () -> any DriverSource
     private let tell: (NotchState, Duration?) -> Void
     private let log: WorkLog
@@ -36,11 +36,11 @@ final class Assistant {
     private var words = "", request = "", step = ""
 
     /// `source` is asked for every request, so that a switch to another model counts from the next one on. `names` are
-    /// those of the apps.
+    /// those of the apps, and `work` is how the work stands that goes on by itself.
     init(desk: any WorkingDesk, log: WorkLog = WorkLog(), vocabulary: Words = Words(), names: @escaping () -> [String],
-         source: @escaping () -> any DriverSource, show: @escaping (NotchState, Duration?) -> Void) {
+         work: @escaping () -> [String] = { [] }, source: @escaping () -> any DriverSource, show: @escaping (NotchState, Duration?) -> Void) {
         (self.desk, self.log, self.vocabulary) = (desk, log, vocabulary)
-        self.names = names
+        (self.names, self.work) = (names, work)
         self.source = source
         tell = show
     }
@@ -125,7 +125,9 @@ final class Assistant {
 
     private func start(on heard: Heard) -> Job {
         let (events, tell) = AsyncStream<Pilot.Event>.makeStream()
-        let job = Job(words: heard.text, pilot: Pilot(desk: desk, source: source(), names: names() + vocabulary.all) { tell.yield($0) })
+        let job = Job(words: heard.text, pilot: Pilot(desk: desk, source: source(), names: names() + vocabulary.all, work: work()) {
+            tell.yield($0)
+        })
         job.work = Task {
             let showing = Task { for await event in events { take(event, of: job) } }
             await job.pilot.run(heard.text, or: heard.second, isMeant: false)

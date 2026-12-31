@@ -80,6 +80,10 @@ public struct StepReader: Sendable {
         case "ignore" where text.isEmpty: return .ignore
         case "heard" where !text.isEmpty: return .heard(text)
         case "learn" where !text.isEmpty: return .learn(withoutStop(text))
+        case "work":
+            let parts = text.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else { return nil }
+            return .work(project: parts[0], wish: parts[1])
         default: return nil
         }
     }

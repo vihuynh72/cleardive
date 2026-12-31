@@ -26,6 +26,16 @@ It learns your words. Spell a name once, or correct it, and it is understood fro
 
 With a Bluetooth headset on, it listens with the microphone of your Mac. That one is ready at once, and the headset keeps its full sound. The "Microphone" menu lets you choose another one.
 
+## Work that goes on by itself
+
+"Work on cheerio until there is a wordCount method, with tests." Clear Dive copies the project, finds out what has to be true in the end, and keeps a session of Claude Code at it until every check passes, also while you are away. It runs the checks itself.
+
+- It finds the project by its name, among those in which you have used Claude Code.
+- The result is a branch in your project. Nothing is pushed or merged, and your files stay as they are.
+- The session works in a fence. It can read and change only its copy, and it has no internet.
+- It runs on your Claude plan, and rests when nine tenths of that are used.
+- "How is it going" tells you how far it is, and "stop the job" ends it. The "Jobs" menu shows the checks and what it assumed.
+
 ## Which model does it
 
 The menu bar icon has a "Model" menu, and you can also just say it: "switch to Haiku", "use Opus". The next request goes to the new one.
@@ -38,6 +48,7 @@ The menu bar icon has a "Model" menu, and you can also just say it: "switch to H
 
 - Your Mac turns speech into text itself. No sound leaves it, and none is kept, unless you turn on "Keep recordings for 3 days" in the menu. Then your sentences stay in a folder on this Mac for that long, so that you can check what was misheard.
 - For a request that goes to a model, whoever runs that model gets your words, a picture of the screen, the names of the buttons, links and fields in the window in front with what the fields hold, and the names of your apps with the words from "My words". That is Anthropic to start with, and nobody when the model runs on your Mac. A server that you add gets no picture until you allow it in the menu. For a known command nobody gets anything.
+- For work that goes on by itself, Anthropic gets what the session reads in the copy of the project, as when you use Claude Code yourself.
 - Password managers are cut out of the picture, and what is in a password field is never read.
 - On your Claude plan it runs through the Claude Code that you have installed and signed in to. It never pays with an API key there, and it stops when the plan is used up, so it adds no cost.
 

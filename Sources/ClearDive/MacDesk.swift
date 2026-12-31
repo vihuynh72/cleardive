@@ -13,6 +13,8 @@ final class MacDesk: WorkingDesk {
     private let cursor = AgentCursor()
     /// Whether the model in use may see the screen.
     var showsScreen = true
+    /// Begins or ends work on a project that goes on by itself.
+    var work: (_ project: String, _ wish: String) throws -> Void = { _, _ in }
 
     // From the last look.
     private var ticket: Gate.Ticket
@@ -164,6 +166,7 @@ final class MacDesk: WorkingDesk {
             let opened = try await open(name)
             for _ in 0..<100 where NSWorkspace.shared.frontmostApplication != opened { try await Task.sleep(for: .milliseconds(10)) }
             app = opened
+        case .work(let project, let wish): try work(project, wish)
         // Those are words for the person, which the loop passes on itself.
         case .careful, .look, .say, .ask, .done, .ignore, .heard, .learn: break
         }

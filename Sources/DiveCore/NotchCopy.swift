@@ -33,14 +33,15 @@ public struct NotchCopy: Equatable, Sendable {
     /// The cursor stands behind the last line while there is more to come.
     public private(set) var hasCursor = false
 
-    /// `earlier` are the states before this one, oldest first. `room` is how wide a line may be, by the measure of `width`.
-    public init(_ state: NotchState, after earlier: [NotchState] = [], room: CGFloat, width: (String) -> CGFloat) {
+    /// `earlier` are the states before this one, oldest first. `news` is how the work stands that goes on by itself. `room` is
+    /// how wide a line may be, by the measure of `width`.
+    public init(_ state: NotchState, after earlier: [NotchState] = [], news: [String] = [], room: CGFloat, width: (String) -> CGFloat) {
         func lines(_ text: String, _ look: Look = .plain, most: Int = 1) -> [Line] {
             Self.wrap(text, room: room, most: most, width: width).map { Line(text: $0, look: look, width: width($0)) }
         }
         switch state {
         case .asleep, .setup, .listening, .loading(1): break
-        case .peek: self.lines = lines("Click to talk") + lines("Right-click to type", .quiet)
+        case .peek: self.lines = lines("Click to talk") + lines("Right-click to type", .quiet) + news.flatMap { lines($0) }
         case .typing(""): self.lines = lines("Type, then press Return", .quiet)
         case .typing(let question): self.lines = lines(question, .quiet, most: 3)
         case .loading: self.lines = lines("Getting ready to listen", .quiet)

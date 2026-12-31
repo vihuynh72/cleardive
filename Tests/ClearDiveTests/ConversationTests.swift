@@ -124,7 +124,7 @@ private final class PretendModel: DriverSource, Driver {
     }
 
     let tape = Tape(), notch = NotchModel(), recorder = HandsTests.Recorder()
-    let setup: SetupGuide
+    let setup: SetupGuide, jobs: Jobs
     private(set) var conversation: Conversation!
     private var desk: PretendDesk!, escape: (@MainActor () -> Void)?
 
@@ -138,7 +138,8 @@ private final class PretendModel: DriverSource, Driver {
             tape.ear.withLock { $0.ear = Tape.Ear(hear: hear) }
             return tape
         }
-        conversation = Conversation(notch: notch, setup: setup, engines: engines, parts: .init(
+        jobs = Jobs(folder: folder.appending(path: "jobs"), projects: { [] })
+        conversation = Conversation(notch: notch, setup: setup, engines: engines, jobs: jobs, parts: .init(
             hearing: hearing, second: nil,
             runner: { [weak self] in self?.escape = $0; return Runner(gate: gate, hands: hands, watch: nil) },
             desk: { [weak self] in let desk = PretendDesk($0); self?.desk = desk; return desk },
@@ -268,6 +269,16 @@ private final class PretendModel: DriverSource, Driver {
         stage.setup.open()
         stage.setup.close()
         #expect(await stage.soon { !stage.tape.isOpen })
+    }
+
+    @Test func saysHowTheJobsAreGoingWithoutAModel() async {
+        let stage = Stage(click)
+        await stage.open()
+        await stage.say("how is it going")
+        #expect(await stage.soon { stage.notch.state == .did("No work is going on") })
+        await stage.say("stop the job")
+        #expect(await stage.soon { stage.notch.state == .did("No work is going on") })
+        #expect(click.asked.withLock { $0 } == [])
     }
 
     @Test func aTypedRequestNeedsNoMicrophone() async {

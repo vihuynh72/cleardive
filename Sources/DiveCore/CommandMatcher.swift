@@ -206,6 +206,10 @@ public enum CommandMatcher {
         add(.mute, "mute|meet|mute it|mute the sound|mute the volume|mute the audio")
         add(.unmute, "unmute|un mute|unmute it|unmute the sound|unmute the volume|unmute the audio")
 
+        add(.news, "how is it going|hows it going|how is the job going|hows the job going|how are the jobs going|status")
+        add(.news, "how is the work going|hows the work going|how far is the job|how far is the work|how far are you with it")
+        add(.stopWork, "stop the job|stop the jobs|stop all jobs|end the job|cancel the job|stop the work|stop working|stop working on it")
+
         for (spoken, n) in numbers {
             // "thirty" may become "thirty five", and "one" may become "one hundred".
             let isClosed = n == 100 || (n > 10 && n % 10 != 0)

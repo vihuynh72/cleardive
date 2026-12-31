@@ -23,6 +23,7 @@ public enum Prompt {
         ignore\twhat you heard was not meant for the computer
         heard TEXT\tonly as the very first line, and only when the words were misheard: what the person must have said
         learn NAME\ta name that was misheard and is not in the list of names, as soon as you know how it is spelled
+        work PROJECT: TEXT\tfor work on one of their coding projects that goes on by itself for long, also when they leave, as in "work on" or "keep going until": PROJECT as they call it, TEXT their whole wish in their own words, or only: stop
 
         The words come from speech recognition and can be wrong, above all names. Sometimes two recognizers heard them. Take them for what makes sense on this screen. The first message lists names this person uses, apps among them: what sounds like one of those is meant to be it, also when it was written as an everyday word.
         Be quick: write all the steps you are sure of at once. The last line is always done, look, ask or ignore: done when the steps meet the request, as a click does that opens what was asked for, and look only when you have to see what happened to go on. After a careful step always look, and say done only when the screen shows that it went through.
@@ -35,9 +36,11 @@ public enum Prompt {
         """
 
     /// Comes before the first look of a request. A model may not know the date, and "tomorrow" needs it.
-    public static func start(on date: Date = .now, names: [String]) -> String {
+    /// `work` is how each job stands that goes on by itself, or is just over.
+    public static func start(on date: Date = .now, names: [String], work: [String] = []) -> String {
         let list = names.isEmpty ? "" : "\nNames: " + names.map(oneLine).joined(separator: ", ")
-        return "Now: \(date.formatted(date: .complete, time: .shortened))\(list)\n"
+        let jobs = work.map { "\nWork that goes on by itself: \(oneLine($0))" }.joined()
+        return "Now: \(date.formatted(date: .complete, time: .shortened))\(list)\(jobs)\n"
     }
 
     /// Something that happened since the last look.

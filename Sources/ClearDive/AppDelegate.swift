@@ -6,22 +6,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var conversation: Conversation?
     private var statusItem: NSStatusItem?
     private let engines = Engines()
+    private let jobs = Jobs()
     private lazy var models = ModelMenu(engines: engines)
     private let microphones = MicrophoneMenu()
+    private lazy var work = JobMenu(jobs: jobs)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let notch = NotchPanel()
-        let conversation = Conversation(notch: notch.model, setup: notch.setup, engines: engines)
+        let conversation = Conversation(notch: notch.model, setup: notch.setup, engines: engines, jobs: jobs)
         notch.onClick = conversation.toggle
         notch.onSecondClick = conversation.type
         notch.field.onEnd = conversation.take(typed:)
         notch.setup.openIfNeeded()
+        jobs.resume()
         (self.notch, self.conversation) = (notch, conversation)
 
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = NSImage(systemSymbolName: "water.waves.and.arrow.down",
                                      accessibilityDescription: "Clear Dive")
         let menu = NSMenu()
+        menu.addItem(work.item)
         menu.addItem(models.item)
         menu.addItem(microphones.item)
         menu.addItem(withTitle: "Type a request…", action: #selector(typeRequest), keyEquivalent: "").target = self
@@ -39,6 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         conversation?.close()
+        jobs.leave()
         ClaudeProcess.endAll()
     }
 

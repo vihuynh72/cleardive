@@ -29,6 +29,8 @@ extension Command {
         case .mute: "Muted"
         case .unmute: "Sound on"
         case .model(let name): "Switched to \(name)"
+        case .news: "How it stands"
+        case .stopWork: "Stopping the work"
         }
     }
 }

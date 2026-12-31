@@ -61,6 +61,8 @@ private let spoken: [(Command?, [String])] = [
     (.undo(times: 1), ["undo", "and do", "undo that", "undo undo"]), (.undo(times: 2), ["undo twice"]),
     (.undo(times: 3), ["undo three times", "undo 3 times", "undo three time", "And do three times"]),
     (.redo, ["redo", "re-do"]),
+    (.news, ["How is it going?", "okay, how's the job going", "status"]),
+    (.stopWork, ["stop the job", "Can you stop working on it, please?", "Stop all jobs."]),
     (.playPause, ["play", "pause", "play or pause", "play music", "pause music", "stop music", "stop the music",
                   "Stop the video.", "stop playing"]),
     (.volumeUp, ["volume up", "turn it up", "turn volume up"]), (.volumeDown, ["volume down", "turn down the volume"]),
@@ -75,7 +77,7 @@ private let spoken: [(Command?, [String])] = [
     // Ordinary speech that starts or ends like a command.
     (nil, ["tell Sam to scroll down", "I said stop", "don't stop", "stop listening", "stop recording",
            "Text Sam, I can't wait.", "send the message no stop by the store", "find the next bus stop", "Milk, eggs, enough.",
-           "stop the server", "stop by the store", "stop and open Safari", "wait for me", "wait for the page to load",
+           "stop the server", "stop working on the website", "how is it going with Sam", "stop by the store", "stop and open Safari", "wait for me", "wait for the page to load",
            "scroll sideways", "scroll down the list", "scroll down and click it", "the top story",
            "can you scroll down to the pricing section", "back to the drawing board", "close the tab on the right",
            "forward this to Sam", "play some jazz", "meet me at five", "and do the dishes", "and do that",
