@@ -48,7 +48,7 @@ final class CommandRunner {
 
     private func scroll(_ direction: Command.Direction, _ distance: Command.Distance,
                         _ ticket: Gate.Ticket) async throws {
-        let window = frontWindow()
+        let window = frontWindow(of: NSWorkspace.shared.frontmostApplication?.processIdentifier)
         let pixels = switch distance {
         case .bit: 160.0
         case .normal: 480.0
@@ -66,7 +66,7 @@ final class CommandRunner {
 
     private func keepScrolling(_ direction: Command.Direction, _ ticket: Gate.Ticket) async throws {
         speed = 600
-        try await runner.run(aim(at: frontWindow()), ticket: ticket)
+        try await runner.run(aim(at: frontWindow(of: NSWorkspace.shared.frontmostApplication?.processIdentifier)), ticket: ticket)
         var last = ContinuousClock.now, owed = 0.0
         try await runner.keepRunning(every: .milliseconds(8), ticket: ticket) { [weak self] in
             // By the clock, because a pause always takes a little longer than asked for.
@@ -95,18 +95,6 @@ final class CommandRunner {
         // The top holds tabs and toolbars, and in full screen the notch, where the person has just clicked.
         let page = window.divided(atDistance: min(120, window.height / 3), from: .minYEdge).remainder
         return page.contains(pointer) ? [] : [.move(to: CGPoint(x: page.midX, y: page.midY))]
-    }
-
-    /// In global points from the top left, as events are.
-    private func frontWindow() -> CGRect? {
-        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
-        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-            as? [[String: Any]] ?? []
-        let window = windows.first {
-            $0[kCGWindowOwnerPID as String] as? pid_t == front && $0[kCGWindowLayer as String] as? Int == 0
-        }
-        guard let bounds = window?[kCGWindowBounds as String] as? NSDictionary else { return nil }
-        return CGRect(dictionaryRepresentation: bounds)
     }
 
     private func setVolume(_ setting: String) {
