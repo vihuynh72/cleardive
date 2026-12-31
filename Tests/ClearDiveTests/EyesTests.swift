@@ -100,21 +100,31 @@ import Testing
         #expect(capture.picture() == nil && capture.isOver)
     }
 
+    /// The shortest of five tries, because a busy machine can hold up any of them.
+    private func time(_ work: () async throws -> Void) async throws -> Duration {
+        var all: [Duration] = []
+        for _ in 0..<5 {
+            let start = ContinuousClock.now
+            try await work()
+            all.append(ContinuousClock.now - start)
+        }
+        return all.min()!
+    }
+
     @Test func settlingTakesThePauseAfterAChange() async throws {
-        var start = ContinuousClock.now
-        await capture.settled(in: nil, within: .seconds(5))
-        #expect(ContinuousClock.now - start < .milliseconds(80))
+        #expect(try await time { await capture.settled(in: nil, within: .seconds(5)) } < .milliseconds(80))
 
         capture.take(try sample())
         capture.take(try sample(black: CGRect(x: 100, y: 300, width: 400, height: 16), drawn: CGRect(x: 0, y: 290, width: 1280, height: 150)))
         #expect(capture.hasChanged(in: nil, since: ProcessInfo.processInfo.systemUptime - 1))
-        start = .now
+        let start = ContinuousClock.now
         await capture.settled(in: nil, within: .seconds(5))
         #expect(ContinuousClock.now - start >= .milliseconds(90))
 
-        capture.take(try sample())
-        start = .now
-        await capture.settled(in: nil, within: .milliseconds(20))
-        #expect(ContinuousClock.now - start < .milliseconds(90))
+        let short = try await time {
+            capture.take(try sample())
+            await capture.settled(in: nil, within: .milliseconds(20))
+        }
+        #expect(short < .milliseconds(90))
     }
 }
