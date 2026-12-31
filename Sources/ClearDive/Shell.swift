@@ -89,13 +89,14 @@ enum Shell {
 
     static let longestOutput = 16_000
 
-    static func run(_ line: String, in folder: URL, fence: Fence? = nil, path: String = path, limit: Duration) async -> Outcome {
+    static func run(_ line: String, in folder: URL, fence: Fence? = nil, path: String = path, adding more: [String: String] = [:],
+                    limit: Duration) async -> Outcome {
         let process = Process(), output = Pipe(), printed = Mutex(Data()), isLate = Mutex(false)
         let bash = ["/bin/bash", "-c", line], whole = fence.map { ["/usr/bin/sandbox-exec", "-p", $0.rules(path: path)] + bash } ?? bash
         process.executableURL = URL(filePath: whole[0])
         process.arguments = Array(whole.dropFirst())
         process.currentDirectoryURL = folder
-        process.environment = environment(path: path)
+        process.environment = environment(path: path).merging(more) { $1 }
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = output
         process.standardError = output

@@ -81,6 +81,7 @@ final class Jobs {
             guard runner.isOver else { return }
             runner.onChange = {}
             onEnd(runner)
+            Task { await Away().tell(runner.report) }
         }
         onChange()
     }
@@ -93,6 +94,12 @@ final class Jobs {
 }
 
 extension JobRunner {
+    /// For somebody who reads it elsewhere.
+    var report: String {
+        if case .stuck(let why) = record.job.state { return "\(news). \(why)" }
+        return record.commits > 0 ? "\(news). The work is on the branch \(record.branch)." : news
+    }
+
     var name: String { record.project.lastPathComponent }
 
     /// How it stands, in a few words.
