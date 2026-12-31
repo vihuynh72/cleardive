@@ -31,7 +31,8 @@ public struct Commentary: Sendable {
 
     /// The person has said something while the work goes on. The clock begins again, because it is about their last wish.
     public mutating func hear(_ words: String, at now: Double) {
-        (start, pausedAt, firstStep, careful) = (now, nil, nil, nil)
+        // While macOS waits for an answer, nothing goes on for these words either.
+        (start, pausedAt, firstStep, careful) = (now, isAsked && pausedAt != nil ? now : nil, nil, nil)
         if let asked = question {
             question = Self.pick(words, from: asked.answers).map { (asked.words, asked.answers, $0) }
         } else {

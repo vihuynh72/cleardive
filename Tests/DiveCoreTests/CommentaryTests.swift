@@ -91,6 +91,11 @@ import Testing
         var asked = commentary
         asked.take(.steppedBack(isAsked: true), at: 104)
         #expect(asked.state(at: 109) == .paused("Signing up", after: 4, isAsked: true))
+        // Whatever they say meanwhile waits too, until macOS has its answer.
+        asked.hear("now the other one", at: 120)
+        #expect(asked.state(at: 130) == .paused("Signing up", after: 0, isAsked: true))
+        asked.take(.looking(4), at: 131)
+        #expect(asked.state(at: 131) == .working("Signing up", since: 131))
         commentary.take(.looking(3), at: 110)
         #expect(commentary.state(at: 110) == .working("Signing up", since: 106) && commentary.elapsed(at: 112) == 6)
     }
