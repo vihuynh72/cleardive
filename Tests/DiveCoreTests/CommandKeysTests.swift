@@ -38,6 +38,14 @@ import Testing
     ])
     func finds(said: String, app: String) { #expect(apps[said] == app) }
 
+    /// The menu bar shows another name than the file has.
+    @Test func anAppCanHaveSeveralNames() {
+        let apps = AppNames([("Paradise", "Superset"), ("OBS Studio", "OBS"), ("Notes", "Other"),
+                             ("Superset", "Superset"), ("OBS", "OBS"), ("Notes", "Notes")])
+        #expect(apps["paradise"] == "Superset" && apps["superset"] == "Superset")
+        #expect(apps["OBS Studio"] == "OBS" && apps["studio"] == "OBS" && apps["notes"] == "Notes")
+    }
+
     @Test(arguments: ["source software is great", "sleep", "Microsoft", "system", "creator studio", "Disney", "apple", "", "?"])
     func refuses(said: String) { #expect(apps[said] == nil) }
 }

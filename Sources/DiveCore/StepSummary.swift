@@ -9,7 +9,7 @@ extension Step {
         case .key(let chord): "Pressing \(chord.signs)"
         case .scroll(let direction, _, _): "Scrolling \(direction)"
         case .open(let name): "Opening \(name)"
-        case .careful, .look, .say, .ask, .done, .ignore, .heard: ""
+        case .careful, .look, .say, .ask, .done, .ignore, .heard, .learn: ""
         }
     }
 

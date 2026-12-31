@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import DiveCore
 
 /// Joins hearing, doing and the notch: what the person says is carried out, and the notch shows it.
@@ -15,7 +16,11 @@ final class Conversation {
     private var sentence = SentenceReader()
     private var check: VoiceCheck?
     private var isOpen = false
+    /// Whether sound has arrived since the last click.
+    private var isHearing = false
     private var isMidSentence = false
+    /// Whether the last sentence has been passed on, and not only heard.
+    private var isPassedOn = true
     /// What the words so far mean, worked out at the last pause.
     private var meaning: Meaning?
     /// Counts the finished sentences, so that an answer that comes late does not act after a newer one.
@@ -24,6 +29,7 @@ final class Conversation {
     private var latest = 0
     private var fading: Task<Void, Error>?
     private var unloading: Task<Void, Never>?
+    private var pointer: AnyCancellable?
 
     init(notch: NotchModel, setup: SetupGuide, engines: Engines) {
         self.notch = notch
@@ -33,17 +39,23 @@ final class Conversation {
         let runner = Runner(onEscape: { escape.act() })
         commands = CommandRunner(runner: runner)
         let desk = MacDesk(runner: runner, apps: commands.apps)
-        assistant = Assistant(desk: desk, source: {
+        assistant = Assistant(desk: desk, names: { [apps = commands.apps] in apps.all }, source: {
             desk.showsScreen = engines.maySeeScreen
             return engines.source
         }) { [weak self] in self?.show($0, for: $1) }
         escape.act = { [weak self] in self?.assistant.stop() }
         notch.level = { [meter = listener.meter] in meter.level(at: $0) }
         Task { for await event in listener.events { take(event) } }
-        // This takes a while, so it does not wait for the first click.
+        getReady()
+        // Whoever moves the pointer onto the notch is about to click it.
+        pointer = notch.$state.filter { $0 == .peek }.sink { [weak self] _ in self?.getReady() }
+    }
+
+    /// Loads what takes a moment, so that a click finds it ready.
+    private func getReady() {
+        Task { await second.prepare(hints: hints) }
         Task {
             await listener.load()
-            await second.prepare(hints: hints)
             if !isOpen { restLater() }
         }
     }
@@ -72,23 +84,23 @@ final class Conversation {
         commands.apps.refresh()
         Task { await engines.refresh() }
         show(.loading(1))
-        Task { [check] in
-            await second.prepare(hints: hints)
-            await listener.start(tape: check?.tape.add)
-        }
-        // The first time ever, macOS prepares the models for this Mac, which can take most of a minute.
+        getReady()
+        Task { [check] in await listener.start(tape: check?.tape.add) }
+        // A headset can need a while.
         Task {
             try? await Task.sleep(for: .seconds(1))
             if isOpen, notch.state == .loading(1) { show(.loading(0.99)) }
         }
     }
 
-    private var hints: [String] { ReadAloud.commands.map(\.say) + commands.apps.all + engines.all.map { "Switch to \($0.name)" } }
+    private var hints: [String] {
+        ReadAloud.commands.map(\.say) + commands.apps.all + Words().all + engines.all.map { "Switch to \($0.name)" }
+    }
 
     func close() { close(showing: .asleep) }
 
     private func close(showing last: NotchState) {
-        isOpen = false
+        (isOpen, isHearing) = (false, false)
         check = nil
         assistant.stop()
         commands.stop()
@@ -109,8 +121,11 @@ final class Conversation {
     private func take(_ event: ListenerEvent) {
         guard isOpen else { return }
         switch event {
+        case .loading(1) where isHearing: show(resting)
         case .loading(let part): show(.loading(part))
-        case .open: show(resting)
+        case .open:
+            isHearing = true
+            show(resting)
         case .hearing(let words):
             if let check { return show(check.state(heard: words)) }
             if !isMidSentence { assistant.getReady() }
@@ -121,14 +136,20 @@ final class Conversation {
             sentences += 1
             sentence.goOn()
             assistant.hold()
+        case .onlyNoise(let heard, let sound):
+            sentence = SentenceReader()
+            // The noise can have come before the sentence was passed on.
+            isPassedOn ? assistant.goOn() : take(.said(heard, sound, isMore: false))
         case .said(let heard, let sound, let isMore):
-            isMidSentence = false
+            (isMidSentence, isPassedOn) = (false, false)
             sentences += 1
             let mine = sentences, known = meaning
             meaning = nil
             Task {
                 let meaning = if let known, known.heard == heard { known } else { await understand(heard, sound) }
-                if mine == sentences, isOpen { hear(meaning, sound, isMore: isMore) }
+                guard mine == sentences, isOpen else { return }
+                isPassedOn = true
+                hear(meaning, sound, isMore: isMore)
             }
         case .quiet: if !assistant.isWorking { close() }
         case .failed(let reason): close(showing: .trouble(reason))

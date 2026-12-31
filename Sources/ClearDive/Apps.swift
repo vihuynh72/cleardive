@@ -4,12 +4,18 @@ import DiveCore
 /// Opens apps by name, and remembers which one was in front before.
 @MainActor
 final class Apps {
-    private var names = AppNames<URL>([])
+    /// An app under one of the names that people know it by.
+    private struct Named: Equatable, Sendable {
+        let name: String, url: URL
+        static func == (a: Self, b: Self) -> Bool { a.url == b.url }
+    }
+
+    private var names = AppNames<Named>([])
     private var front: URL?
     private var before: URL?
 
     init() {
-        refresh()
+        take(Self.read())
         front = NSWorkspace.shared.frontmostApplication?.bundleURL
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
@@ -20,16 +26,16 @@ final class Apps {
         }
     }
 
-    /// The full names, as they are written on the apps.
+    /// All names of all apps.
     private(set) var all: [String] = []
 
     func has(_ name: String) -> Bool { names[name] != nil }
 
-    func fullName(of name: String) -> String? { names[name]?.deletingPathExtension().lastPathComponent }
+    func fullName(of name: String) -> String? { names[name]?.name }
 
     func open(_ name: String) async throws {
         guard let app = names[name] else { throw ActionError.refused("There is no app called \"\(name)\".") }
-        try await show(app)
+        try await show(app.url)
     }
 
     func openLast() async throws {
@@ -39,6 +45,20 @@ final class Apps {
 
     /// Reads the folders again, for apps that were added or removed.
     func refresh() {
+        Task { take(await Task.detached { Self.read() }.value) }
+    }
+
+    private func take(_ found: [Named]) {
+        // Some run from another folder.
+        let running = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.compactMap { app in
+            app.bundleURL.flatMap { url in app.localizedName.map { Named(name: $0, url: url) } }
+        }
+        let apps = running + found
+        names = AppNames(apps.map { ($0.name, $0) })
+        all = Set(apps.map(\.name)).sorted()
+    }
+
+    nonisolated private static func read() -> [Named] {
         let files = FileManager.default
         let folders = ["/Applications", "/Applications/Utilities", "/System/Applications",
                        "/System/Applications/Utilities", NSHomeDirectory() + "/Applications"]
@@ -46,12 +66,16 @@ final class Apps {
             ((try? files.contentsOfDirectory(atPath: folder)) ?? [])
                 .filter { $0.hasSuffix(".app") }.map { "\(folder)/\($0)" }
         }
-        let apps = (found + ["/System/Library/CoreServices/Finder.app"]).map { path in
-            let url = URL(fileURLWithPath: path)
-            return (name: url.deletingPathExtension().lastPathComponent, app: url)
+        let apps = (found + ["/System/Library/CoreServices/Finder.app"]).map { URL(fileURLWithPath: $0) }
+        // The menu bar and the Finder can each show another name than the file has. The file's own name counts most.
+        let others = apps.flatMap { url in
+            let about = NSDictionary(contentsOf: url.appending(path: "Contents/Info.plist"))
+            return ["CFBundleDisplayName", "CFBundleName"].compactMap { about?[$0] as? String }.map { name in
+                // Some begin with a sign that nobody can see.
+                Named(name: String(String.UnicodeScalarView(name.unicodeScalars.filter { !$0.properties.isDefaultIgnorableCodePoint })), url: url)
+            }
         }
-        names = AppNames(apps)
-        all = apps.map(\.name)
+        return others + apps.map { Named(name: $0.deletingPathExtension().lastPathComponent, url: $0) }
     }
 
     private func cameToFront(_ app: URL?) {

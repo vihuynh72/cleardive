@@ -10,22 +10,29 @@ final class Assistant {
         var work: Task<Void, Never>?
         /// False while the person may still go on speaking.
         var isMeant = false
+        /// Whether it was meant already, and only waits because the person seemed to go on.
+        var isHeld = false
 
         init(words: String, pilot: Pilot) { (self.words, self.pilot) = (words, pilot) }
     }
 
     private let desk: MacDesk
+    private let names: () -> [String]
     private let source: () -> any DriverSource
     private let show: (NotchState, Duration?) -> Void
     private let log = WorkLog()
+    private let vocabulary = Words()
     private var job: Job?
     private var relaxing: Task<Void, Never>?
     /// What was heard last, what was understood, and what is being done for it.
     private var words = "", request = "", step = ""
 
-    /// `source` is asked for every request, so that a switch to another model counts from the next one on.
-    init(desk: MacDesk, source: @escaping () -> any DriverSource, show: @escaping (NotchState, Duration?) -> Void) {
+    /// `source` is asked for every request, so that a switch to another model counts from the next one on. `names` are
+    /// those of the apps.
+    init(desk: MacDesk, names: @escaping () -> [String], source: @escaping () -> any DriverSource,
+         show: @escaping (NotchState, Duration?) -> Void) {
         self.desk = desk
+        self.names = names
         self.source = source
         self.show = show
     }
@@ -62,7 +69,7 @@ final class Assistant {
         show(.working(request: "", step: ""), nil)
         if let job, job.isMeant { return _ = Task { await job.pilot.hear(heard.text, or: heard.second) } }
         let job = job ?? start(on: heard)
-        (self.job, job.isMeant) = (job, true)
+        (self.job, job.isMeant, job.isHeld) = (job, true, false)
         desk.begin()
         Task {
             // The correction has to come first, or the plan for the earlier words would be carried out.
@@ -74,9 +81,17 @@ final class Assistant {
     /// The person was not done after all. What was begun waits until `hear` has the rest.
     func hold() {
         guard let job, job.isMeant else { return }
-        job.isMeant = false
+        (job.isMeant, job.isHeld) = (false, true)
         show(.listening, nil)
         Task { await job.pilot.hold() }
+    }
+
+    /// The person was done after all, so what was begun goes on.
+    func goOn() {
+        guard let job, job.isHeld else { return }
+        (job.isMeant, job.isHeld) = (true, false)
+        show(.working(request: request, step: step), nil)
+        Task { await job.pilot.confirm() }
     }
 
     private func correct(_ job: Job, _ heard: Heard) async {
@@ -92,7 +107,7 @@ final class Assistant {
 
     private func start(on heard: Heard) -> Job {
         let (events, tell) = AsyncStream<Pilot.Event>.makeStream()
-        let job = Job(words: heard.text, pilot: Pilot(desk: desk, source: source()) { tell.yield($0) })
+        let job = Job(words: heard.text, pilot: Pilot(desk: desk, source: source(), names: names() + vocabulary.all) { tell.yield($0) })
         job.work = Task {
             let showing = Task { for await event in events { take(event, of: job) } }
             await job.pilot.run(heard.text, or: heard.second, isMeant: false)
@@ -114,7 +129,7 @@ final class Assistant {
         guard self.job === job, job.isMeant else { return }
         log.write(event, for: words)
         switch event {
-        case .looking, .heard, .steppedBack: break
+        case .looking, .heard, .steppedBack, .learned: break
         // It had nothing to correct.
         default: if request.isEmpty { request = words }
         }
@@ -126,6 +141,7 @@ final class Assistant {
         case .heard(let words):
             request = words
             show(.working(request: request, step: step), nil)
+        case .learned(let name): vocabulary.learn(name)
         case .steppedBack: show(.steppedBack, nil)
         case .asking(let question): show(.asking(question), nil)
         // People also talk to each other, and nobody wants to read that on their screen.

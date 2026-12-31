@@ -205,6 +205,8 @@ final class ClaudeProcess: Driver {
                 Self.usedUp(until: end)
             case ("billing_error", _), ("oauth_org_not_allowed", _):
                 .missing(said)
+            case _ where said.contains("safeguards"):
+                .failed("Claude declined this.")
             case ("server_error", _), ("rate_limit", _):
                 .failed("Claude could not answer. Try again in a moment.")
             default:

@@ -28,6 +28,7 @@ import Testing
         *again*) text one; event message_start; text one; interrupted; continue ;;
         *half*) text one; result false; continue ;;
         *login*) trouble authentication_failed; continue ;;
+        *declined*) say '{"type":"result","is_error":true,"result":"API Error: The safeguards flagged this message. See more."}'; continue ;;
         *busy*) limit; continue ;;
         *full*) limit ',"resetsAt":1800000000'; continue ;;
         *paid*) say '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1800000000,"isUsingOverage":true}}'
@@ -63,6 +64,7 @@ import Testing
         // It hears nothing any more. Writing to it must not end the app.
         ("closed count", ["one", hasStopped]),
         ("login", ["\(DriverError.missing("Claude Code is not signed in. Open Terminal and type: claude auth login"))"]),
+        ("declined", ["\(DriverError.failed("Claude declined this."))"]),
         // The servers are busy, which has nothing to do with the plan.
         ("busy", ["\(DriverError.failed("Claude could not answer. Try again in a moment."))"]),
         ("full", ["\(DriverError.limit("Your Claude plan is used up until \(end)."))"]),

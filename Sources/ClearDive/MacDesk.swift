@@ -157,7 +157,7 @@ final class MacDesk: Desk {
         case .key(let chord): try await act(.press(chord))
         case .open(let name): try await open(name)
         // Those are words for the person, which the loop passes on itself.
-        case .careful, .look, .say, .ask, .done, .ignore, .heard: break
+        case .careful, .look, .say, .ask, .done, .ignore, .heard, .learn: break
         }
     }
 

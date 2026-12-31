@@ -1,8 +1,9 @@
 /// Finds an app by the name a person says, which is often not its full name.
-public struct AppNames<App> {
+public struct AppNames<App: Equatable> {
     private var full: [String: App] = [:]
     private var short: [String: [App]] = [:]
 
+    /// An app can have several names. Where two apps share one, the last of them has it.
     public init(_ apps: [(name: String, app: App)]) {
         for (name, app) in apps {
             let words = Self.words(name)
@@ -25,7 +26,7 @@ public struct AppNames<App> {
     private func find(_ words: some Collection<String>) -> App? {
         let said = words.joined()
         let matches = short[said] ?? []
-        return full[said] ?? (matches.count == 1 ? matches[0] : nil)
+        return full[said] ?? matches.first.flatMap { one in matches.allSatisfy { $0 == one } ? one : nil }
     }
 
     /// Joined without spaces afterwards, because "Face Time" and "what's app" are heard that way.

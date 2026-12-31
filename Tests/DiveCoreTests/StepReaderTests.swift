@@ -17,7 +17,7 @@ private func read(_ answer: String) -> [Step?] {
         ("open Safari", .open("Safari")), ("open youtube.com", .open("youtube.com")),
         ("careful", .careful), ("look", .look), ("say Found three results.", .say("Found three results.")),
         ("ask Sam Lee or Sam Ortiz?", .ask("Sam Lee or Sam Ortiz?")), ("done Sent to Sam.", .done("Sent to Sam.")),
-        ("done", .done("")), ("ignore", .ignore), ("heard Open VS Code", .heard("Open VS Code")),
+        ("done", .done("")), ("ignore", .ignore), ("heard Open VS Code", .heard("Open VS Code")), ("learn Cognee.", .learn("Cognee")),
     ] as [(String, Step)])
     func readsEveryStep(line: String, step: Step) {
         #expect(read(line) == [step])
@@ -64,7 +64,7 @@ private func read(_ answer: String) -> [Step?] {
     /// Whether carrying out the line as it stands would do nothing to the Mac.
     static func isHarmless(_ line: String) -> Bool {
         switch read(line).first ?? nil {
-        case .none, .look, .careful, .say, .ask, .done, .ignore, .heard, .type("TEXT"), .open("NAME"): true
+        case .none, .look, .careful, .say, .ask, .done, .ignore, .heard, .learn("NAME"), .type("TEXT"), .open("NAME"): true
         default: false
         }
     }

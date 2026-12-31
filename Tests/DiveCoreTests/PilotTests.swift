@@ -94,6 +94,15 @@ private final class ScriptedModel: DriverSource, Driver {
         #expect(model.ended.withLock { $0 } == 1)
     }
 
+    @Test func learnsANameThatWasMisheard() async {
+        let desk = PretendDesk(), model = ScriptedModel("look", "heard Open Paradise\nlearn Paradise\nopen Paradise\ndone Opened")
+        await Pilot(desk: desk, source: model, names: ["Notes", "Superset"]) { [events] in events.add($0) }.run("open pair of dice")
+        #expect(events.list.contains(.heard("Open Paradise")) && events.list.contains(.learned("Paradise")))
+        #expect(desk.done.withLock { $0 } == [.open("Paradise")])
+        // The names come along once.
+        #expect(model.asked.withLock { $0.map { $0.contains("Names: Notes, Superset\n") } } == [true, false])
+    }
+
     @Test func dropsTheRestOfThePlanWhenTheScreenChanged() async {
         let desk = PretendDesk(), model = ScriptedModel("click #1\nclick #2\nclick #3\n", "done Ok")
         desk.trouble.withLock { $0 = [2: .changed("Control 2 is gone.")] }
