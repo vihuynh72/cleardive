@@ -14,6 +14,7 @@ final class Hands: @unchecked Sendable {
     private let pointerPlace: () -> CGPoint?
     private let travelled: () -> CGVector
     private let isHeld: () -> Bool
+    private let board: NSPasteboard
     private let layout: KeyboardLayout
     private let queue = DispatchQueue(label: "app.cleardive.hands", qos: .userInteractive)
     private let source = CGEventSource(stateID: .hidSystemState)
@@ -31,12 +32,13 @@ final class Hands: @unchecked Sendable {
     @MainActor init(gate: Gate, output: @escaping (CGEvent) -> Void = { $0.post(tap: .cghidEventTap) },
                     pointerPlace: @escaping () -> CGPoint? = { CGEvent(source: nil)?.location },
                     travelled: @escaping () -> CGVector = { .zero },
-                    isHeld: @escaping () -> Bool = Hands.personHoldsAButton) {
+                    isHeld: @escaping () -> Bool = Hands.personHoldsAButton, board: NSPasteboard = .general) {
         self.gate = gate
         self.output = output
         self.pointerPlace = pointerPlace
         self.travelled = travelled
         self.isHeld = isHeld
+        self.board = board
         ticket = gate.ticket()
         layout = KeyboardLayout()
         // Otherwise macOS ignores the person's own mouse and keyboard for a moment after each event.
@@ -72,6 +74,7 @@ final class Hands: @unchecked Sendable {
         case .scroll(let dx, let dy, let point): try scroll(dx, dy, at: point)
         case .press(let chord): try press(chord)
         case .type(let text): try type(text)
+        case .paste(let text): try paste(text)
         }
     }
 
@@ -182,11 +185,22 @@ final class Hands: @unchecked Sendable {
         }
     }
 
-    private func type(_ text: String) throws {
+    private func paste(_ text: Answer.Text) throws {
+        try keepOutOfPasswords()
+        guard let clipboard = Clipboard(text, on: board) else { return try type(text.words) }
+        defer { clipboard.putBack() }
+        try press(KeyChord("cmd+v"))
+    }
+
+    private func keepOutOfPasswords() throws {
         // Any app can turn secure input on, so it only counts when the front app does not say what is focused.
         if focusIsPasswordField() ?? IsSecureEventInputEnabled() {
             throw ActionError.refused("The focused field is a password field, so nothing was typed.")
         }
+    }
+
+    private func type(_ text: String) throws {
+        try keepOutOfPasswords()
         // Browsers take text on a faster way than keys, so it would overtake a "select all" right before it.
         let sincePress = Int(lastPress.duration(to: .now) / .milliseconds(1))
         if sincePress < 40 { pause(UInt32(40 - sincePress)) }
