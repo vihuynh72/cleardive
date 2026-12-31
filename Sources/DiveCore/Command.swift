@@ -14,7 +14,7 @@ public enum Command: Equatable, Sendable {
     case keepScrolling(Direction)
     case faster, slower
     case top, bottom
-    /// The name as it was heard. It may not be an installed app.
+    /// The name of an app on this Mac, as it was heard, so its capitals may differ.
     case open(String)
     case lastApp
     case nextTab, previousTab, newTab, closeTab, reopenTab

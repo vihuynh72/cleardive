@@ -26,7 +26,7 @@ import Testing
 
     @Test(arguments: [
         ("google chrome", "Google Chrome"), ("Chrome.", "Google Chrome"), ("settings", "System Settings"),
-        ("VS Code", "Visual Studio Code"), ("Word", "Microsoft Word"), ("pages", "Pages Creator Studio"),
+        ("VS Code", "Visual Studio Code"), ("versus code", "Visual Studio Code"), ("Word", "Microsoft Word"), ("pages", "Pages Creator Studio"),
         ("Disney+", "Disney+"), ("what's app", "WhatsApp"), ("Face Time", "FaceTime"), ("voice memos", "VoiceMemos"),
         ("Zoom", "zoom.us"), ("Apple TV", "TV"), ("chat GPT", "ChatGPT"),
     ])
