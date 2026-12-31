@@ -58,6 +58,7 @@ final class MacDesk: Desk {
     // MARK: - Seeing
 
     func see() async throws -> Scene {
+        guard !macOSAsks() else { throw DeskError.refused("macOS has a question for you. Answer it, then tell me again.") }
         if isWorking { cursor.think(true) }
         if showsScreen { try await eyes.start() }
         guard let app = NSWorkspace.shared.frontmostApplication else { throw DeskError.refused("No app is in front.") }

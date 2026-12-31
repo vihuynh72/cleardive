@@ -27,6 +27,13 @@ final class SetupGuide: ObservableObject {
 
     func openIfNeeded() {
         Task {
+            // The first time an app really looks at the screen, and every month or so after that, macOS asks the person
+            // once more. That is better now than in the middle of a request.
+            if Permissions.here().allowed.contains(.screen) {
+                let eyes = Eyes()
+                try? await eyes.start()
+                eyes.stop()
+            }
             await check()
             if !unfinished, report.next == nil, await Permissions.controlWorks() { return }
             open()
