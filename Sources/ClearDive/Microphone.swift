@@ -1,8 +1,12 @@
-import AVFoundation
+import CoreAudio
 import DiveCore
+import Foundation
 
-/// The Mac's current input device. It is open only between `start` and `stop`, and it
-/// opens again by itself when the device changes.
+/// The microphone that `InputDevice` picks. It is open only between `start` and `stop`, and it opens again by itself when
+/// the device changes.
+///
+/// It talks to Core Audio itself. An `AVAudioEngine` first joins the microphone and the loudspeakers in a device of its own,
+/// and with a headset on that took one to two seconds. This takes a twentieth of a second.
 final class Microphone: SoundSource, @unchecked Sendable {
     // Opening a device blocks for a while, so it happens here and not on the main thread.
     // Everything that changes is touched only on this queue.
@@ -10,9 +14,10 @@ final class Microphone: SoundSource, @unchecked Sendable {
     private let onAudio: @Sendable ([Float], Double) -> Void
     private let onFailure: @Sendable (String) -> Void
     private var wanted = false
-    private var engine: AVAudioEngine?
+    private var current: (device: InputDevice, reader: AudioDeviceIOProcID)?
+    /// Counts how often a device was opened, so that a look that was meant for an earlier one does nothing.
+    private var opened = 0
     private var timer: DispatchSourceTimer?
-    private var changeWatch: NSObjectProtocol?
     /// Whether sound has arrived since somebody last looked.
     private var hasHeard = false
 
@@ -38,37 +43,30 @@ final class Microphone: SoundSource, @unchecked Sendable {
 
     /// Tries more than once, because a device that was just connected is not ready at once.
     private func open(triesLeft: Int) {
-        guard wanted, engine == nil else { return }
+        guard wanted, current == nil else { return }
         guard triesLeft > 0 else {
             return onFailure("The microphone did not open. Check that one is connected.")
         }
-        let engine = AVAudioEngine()
-        let input = engine.inputNode
-        let rate = input.outputFormat(forBus: 0).sampleRate
-        if rate > 0 {
+        if let device = InputDevice.current {
             let ring = SampleRing()
-            // A tap would hold sound back until it has 100 ms of it. A sink gets it as soon as the device has it.
-            let sink = AVAudioSinkNode { _, frames, sound in
-                ring.write(sound, frames: Int(frames))
-                return noErr
+            var reader: AudioDeviceIOProcID?
+            AudioDeviceCreateIOProcIDWithBlock(&reader, device.id, nil) { _, sound, _, _, _ in ring.write(sound) }
+            if let reader {
+                current = (device, reader)
+                opened += 1
+                // A headset may change its sample rate at the very moment it starts. Then the next look opens it again.
+                if AudioDeviceStart(device.id, reader) == noErr {
+                    deliver(from: ring, rate: device.rate)
+                    return watch(opened, triesLeft: triesLeft)
+                }
+                close()
             }
-            engine.attach(sink)
-            engine.connect(input, to: sink, format: nil)
-            self.engine = engine
-            // Before the start, because a headset may change its format at that very moment.
-            watchForChanges(of: engine)
-            // With another rate than the device has by now, the engine would run and hear nothing.
-            if (try? engine.start()) != nil, input.inputFormat(forBus: 0).sampleRate == rate {
-                deliver(from: ring, rate: rate)
-                return watchForSilence(of: engine, triesLeft: triesLeft)
-            }
-            close()
         }
         queue.asyncAfter(deadline: .now() + 0.3) { self.open(triesLeft: triesLeft - 1) }
     }
 
     private func deliver(from ring: SampleRing, rate: Double) {
-        // What an earlier engine has heard says nothing about this one.
+        // What was heard by an earlier device says nothing about this one.
         hasHeard = false
         // Strict, or macOS slows it down while the app seems to do nothing.
         let timer = DispatchSource.makeTimerSource(flags: .strict, queue: queue)
@@ -83,41 +81,27 @@ final class Microphone: SoundSource, @unchecked Sendable {
         self.timer = timer
     }
 
-    /// An engine can go on running on a device that has gone away. Even a quiet room sends sound, so when
-    /// none arrives for two seconds, it opens again.
-    private func watchForSilence(of engine: AVAudioEngine, triesLeft: Int) {
-        queue.asyncAfter(deadline: .now() + 2) { [weak self, weak engine] in
-            guard let self, let engine, self.engine === engine else { return }
-            if hasHeard {
+    /// Looks every two seconds whether this is still the right device, and whether it still sends. Even a quiet room has
+    /// sound, so one that sends nothing has gone away.
+    private func watch(_ number: Int, triesLeft: Int) {
+        queue.asyncAfter(deadline: .now() + 2) { [weak self] in
+            guard let self, let current, opened == number else { return }
+            let isRight = InputDevice.current == current.device
+            if hasHeard, isRight {
                 hasHeard = false
-                return watchForSilence(of: engine, triesLeft: 5)
+                return watch(number, triesLeft: 5)
             }
             close()
-            open(triesLeft: triesLeft - 1)
+            open(triesLeft: isRight ? triesLeft - 1 : 5)
         }
-    }
-
-    private func watchForChanges(of engine: AVAudioEngine) {
-        changeWatch = NotificationCenter.default.addObserver(
-            forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
-        ) { [weak self] _ in
-            // An engine must not be released inside its own notification, so this waits a turn.
-            self?.queue.async { self?.reopenIfStopped() }
-        }
-    }
-
-    /// The engine stops itself when the device changes. One that still runs needs nothing.
-    private func reopenIfStopped() {
-        guard let engine, !engine.isRunning else { return }
-        close()
-        open(triesLeft: 5)
     }
 
     private func close() {
-        changeWatch.map(NotificationCenter.default.removeObserver)
-        changeWatch = nil
-        engine?.stop()
-        engine = nil
+        if let (device, reader) = current {
+            AudioDeviceStop(device.id, reader)
+            AudioDeviceDestroyIOProcID(device.id, reader)
+        }
+        current = nil
         timer?.cancel()
         timer = nil
     }
