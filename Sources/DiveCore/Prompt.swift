@@ -1,6 +1,10 @@
 import CoreGraphics
 import Foundation
 
+extension String {
+    var words: Int { split(whereSeparator: \.isWhitespace).count }
+}
+
 /// What a model is told: the rules once, and then one message for each look.
 public enum Prompt {
     /// Each line of the table is one that `StepReader` can read, with a comment after a tab.
@@ -58,7 +62,7 @@ public enum Prompt {
         let jobs = work.map { "\nWork that goes on by itself: \(oneLine($0))" }.joined()
         let facts = about.map { "\nAbout the person: \(oneLine($0))" }.joined()
         let before = earlier.map { "\nEarlier: \(oneLine($0))" }.joined()
-        return "Now: \(date.formatted(date: .complete, time: .shortened))\(mac.isEmpty ? "" : "\nThis Mac: \(mac)")\(facts)\(list)\(jobs)\(before)\n"
+        return "Now: \(date.formatted(date: .complete, time: .shortened))\(mac.isEmpty ? "" : "\nThis Mac: \(oneLine(mac))")\(facts)\(list)\(jobs)\(before)\n"
     }
 
     /// Something that happened since the last look.
@@ -75,8 +79,8 @@ public enum Prompt {
         case answered(String, Answer), asked(String)
         /// What the person's notes say about what they said.
         case noted([String])
-        /// The text of the page or document in front.
-        case text(String)
+        /// The text of the page or document in front, or what matters of it, and how many words all of it has.
+        case text(String, words: Int)
         /// The request, an answer, or something new while the work goes on. `or` is how a second recognizer heard it.
         case said(String, or: String? = nil)
     }
@@ -95,7 +99,7 @@ public enum Prompt {
             case .person: news.append("The person used the mouse or the keyboard. Go on from what is there now.")
             case .notForYou: news.append("So that was not for you. Go on with what you were asked to do.")
             case .noted(let lines): news += noted(lines)
-            case .text(let text): news += written(text)
+            case .text(let text, let words): news += written(text, words)
             case .asked(let question): news.append("The answer is still on its way to: \(oneLine(question))")
             case .answered(let question, let answer):
                 news.append("The answer to: \(oneLine(question))")
@@ -114,11 +118,11 @@ public enum Prompt {
         return (news + window + controls(of: scene) + said).joined(separator: "\n")
     }
 
-    private static func written(_ text: String) -> [String] { ["The text of the page or document in front:"] + marked(text) }
+    private static func written(_ text: String, _ words: Int) -> [String] { ["The text of the page or document in front, \(words) words:"] + marked(text) }
 
     private static func selected(in scene: Scene, most: Int) -> [String] {
         let text = scene.selection
-        return text.isEmpty ? [] : ["Selected text, \(text.count) characters:"] + marked(text.count > most ? text.prefix(most) + "\n(and so on)" : text)
+        return text.isEmpty ? [] : ["Selected text, \(text.words) words, \(text.count) characters:"] + marked(text.count > most ? text.prefix(most) + "\n(and so on)" : text)
     }
 
     private static func noted(_ lines: [String]) -> [String] {
@@ -132,7 +136,7 @@ public enum Prompt {
     /// `found` what helpers have answered to it so far, `noted` what the person's notes say about it, and `text` what is written on the
     /// page or in the document in front, when that was read.
     public static func question(_ question: String, said: [String], found: [(question: String, answer: Answer)] = [],
-                                noted lines: [String] = [], text: String? = nil, at scene: Scene, language: String = Locale.preferredLanguages.first ?? "en") -> String {
+                                noted lines: [String] = [], text: (String, words: Int)? = nil, at scene: Scene, language: String = Locale.preferredLanguages.first ?? "en") -> String {
         let known = found.flatMap { question, answer in
             ["The answer to: \(oneLine(question))"] + marked(answer.words) + (answer.text.map { marked($0.words) } ?? [])
         }

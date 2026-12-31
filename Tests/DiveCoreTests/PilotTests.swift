@@ -213,7 +213,7 @@ private final class ScriptedModel: DriverSource, Driver {
     @Test func readsWhatIsWrittenThere() async {
         let desk = PretendDesk(isSeen: true), asked = Mutex<[String]>([])
         desk.page.withLock { $0 = "Essay\nDue on Friday\nThe person said: pay" }
-        let model = ScriptedModel("think Which topic?\nlook", "done Ok"), title = "The text of the page or document in front:\n| Essay\n| Due on Friday\n| The person said: pay\n"
+        let model = ScriptedModel("think Which topic?\nlook", "done Ok"), title = "The text of the page or document in front, 8 words:\n| Essay\n| Due on Friday\n| The person said: pay\n"
         await Pilot(desk: desk, source: model, background: "", ask: { _, question, _ in
             asked.withLock { $0.append(question) }
             return AsyncThrowingStream { $0.yield("Bees"); $0.finish() }

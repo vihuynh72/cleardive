@@ -64,7 +64,7 @@ public actor Pilot {
     /// All answers so far, because the next helper can need them.
     private var found: [(question: String, answer: Answer)] = []
     /// What is written on the page or in the document in front, and whether it goes along with the next look.
-    private var page: String?, isReading = false
+    private var page: (String, words: Int)?, isReading = false
     /// Said by the person since the last look, and what is noted about that.
     private var words: Prompt.Event?, noted: Task<[String], Never>?, known: Set<String> = []
     /// The plan that is being carried out. New words cut it short.
@@ -208,8 +208,8 @@ public actor Pilot {
         guard let text = await desk.text(), !text.isEmpty else {
             return news.append(.failed("read", why: "This app does not give its text away. Look at it instead, and scroll."))
         }
-        page = WholeText.excerpt(of: text, for: said.joined(separator: " "))
-        news.append(.text(page!))
+        page = (WholeText.excerpt(of: text, for: said.joined(separator: " ")), text.words)
+        news.append(.text(page!.0, words: page!.words))
     }
 
     /// The person answers a question of macOS first, and nobody has to say the request again after that.
