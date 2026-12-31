@@ -22,22 +22,29 @@ struct GuideStep: Hashable {
     /// Where it is given: in the list, in a question from macOS, or nowhere any more.
     enum Kind { case list, question, done }
     let permission: Permission, kind: Kind
-    var words = "Done", aside = ""
+    var words = "", aside = ""
+
+    /// Once it is given, what is true now.
+    var line: String { kind == .done ? "It can \(permission.ability)" : words }
 }
 
 /// The bar beside System Settings. It says the one thing to do there, follows the window, and covers nothing of it.
 @MainActor
-final class SettingsBar {
-    private var step: GuideStep?, side = BarPlace.Side.below
+final class SettingsBar: ObservableObject {
+    /// What the bar is drawn from. New words are only written over the old ones when the view hears of them from here.
+    @Published fileprivate var step: GuideStep?
+    @Published fileprivate var side = BarPlace.Side.below
+    @Published fileprivate var isHere = false
     private var following: Task<Void, Never>?
-    private lazy var view = NSHostingView<BarView?>(rootView: nil)
+    /// The way that the bar comes up. The panel is that much longer, below the bar.
+    fileprivate static let way: CGFloat = 8
     private lazy var panel: NSPanel = {
-        let panel = NonKeyPanel(contentRect: CGRect(origin: .zero, size: BarView.size), styleMask: [.borderless, .nonactivatingPanel],
-                                backing: .buffered, defer: true)
+        let whole = CGRect(x: 0, y: 0, width: BarView.size.width, height: BarView.size.height + Self.way)
+        let panel = NonKeyPanel(contentRect: whole, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         // Above the window of System Settings, and below what macOS asks.
         (panel.backgroundColor, panel.isOpaque, panel.hasShadow, panel.level) = (.clear, false, false, .floating)
         panel.collectionBehavior = [.canJoinAllSpaces, .ignoresCycle]
-        let handle = AppHandle(frame: CGRect(origin: .zero, size: BarView.size))
+        let handle = AppHandle(frame: whole), view = NSHostingView(rootView: BarStand(bar: self))
         (view.sizingOptions, view.frame) = ([], handle.bounds)
         handle.addSubview(view)
         panel.contentView = handle
@@ -48,18 +55,24 @@ final class SettingsBar {
 
     /// Without a step it goes away.
     func show(_ step: GuideStep?) {
-        self.step = step
-        guard step != nil else {
+        guard let step else {
             guard let following else { return }
             following.cancel()
             self.following = nil
-            return panel.orderOut(nil)
+            return hide()
         }
-        draw()
+        if step != self.step {
+            AccessibilityNotification.Announcement("\(step.line). \(step.aside)").post()
+            self.step = step
+        }
         if following == nil { following = Task { await follow() } }
     }
 
-    private func draw() { view.rootView = step.map { BarView(step: $0, side: side) } }
+    private func hide() {
+        guard panel.isVisible else { return }
+        panel.orderOut(nil)
+        isHere = false
+    }
 
     private func follow() async {
         var last: CGRect?, still = 0
@@ -73,34 +86,30 @@ final class SettingsBar {
     }
 
     private func place(at window: CGRect?) {
-        guard let window else { return panel.orderOut(nil) }
+        guard let window else { return hide() }
         // The screen that shows most of it.
         let seen = NSScreen.screens.map { (screen: $0, part: $0.frame.intersection(window)) }
         guard let screen = seen.max(by: { $0.part.width * $0.part.height < $1.part.width * $1.part.height })?.screen else { return }
-        let place = BarPlace(of: BarView.size, at: window, on: screen.visibleFrame)
-        let appears = !panel.isVisible || place.side != side
-        // It fades in where it belongs, and never flies there.
-        if appears { panel.alphaValue = 0 }
-        panel.setFrame(place.frame, display: true)
-        guard appears else { return }
-        side = place.side
-        draw()
-        panel.orderFrontRegardless()
-        NSAnimationContext.runAnimationGroup {
-            $0.duration = 0.2
-            panel.animator().alphaValue = 1
-        }
+        let place = BarPlace(of: BarView.size, at: window, on: screen.visibleFrame), isNew = !panel.isVisible || place.side != side
+        if isNew { (side, isHere) = (place.side, false) }
+        let frame = place.frame
+        panel.setFrame(CGRect(x: frame.minX, y: frame.minY - Self.way, width: frame.width, height: frame.height + Self.way), display: true)
+        // It is there unseen first, and comes up with the next look, one frame later.
+        if isNew { panel.orderFrontRegardless() } else if !isHere { withAnimation(.notch(0.2)) { isHere = true } }
     }
 }
 
-/// Holds the bar. Dragging it anywhere carries the app, as from the Finder, so that a list can take it.
+/// Holds the bar. Where the list is still the old one, dragging the bar carries the app, as from the Finder, because that list
+/// takes it.
 private final class AppHandle: NSView, NSDraggingSource {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point).map { _ in self } }
 
     override func mouseDragged(with event: NSEvent) {
+        guard !Permissions.hasOverrideList else { return }
         let app = NSDraggingItem(pasteboardWriter: Bundle.main.bundleURL as NSURL), place = convert(event.locationInWindow, from: nil)
-        app.setDraggingFrame(CGRect(x: place.x - 20, y: place.y - 20, width: 40, height: 40), contents: BarView.icon)
+        app.setDraggingFrame(CGRect(x: place.x - 20, y: place.y - 20, width: 40, height: 40),
+                             contents: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath))
         beginDraggingSession(with: [app], event: event, source: self)
     }
 
@@ -108,53 +117,115 @@ private final class AppHandle: NSView, NSDraggingSource {
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation { .copy }
 }
 
-/// Which permission it is about, what to do, and an arrow to the window where it is done.
-struct BarView: View {
-    static let size = CGSize(width: 330, height: 72)
-    static let icon = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
-    let step: GuideStep, side: BarPlace.Side
-    var overrideList = Permissions.hasOverrideList
+/// Lets the bar come up under the window, and keeps it at the edge that is near the window when its height changes.
+private struct BarStand: View {
+    @ObservedObject var bar: SettingsBar
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(spacing: 10) {
-            if side == .right { arrow }
-            Image(nsImage: Self.icon).resizable().frame(width: 40, height: 40)
-            // One step fades into the next where it stands.
-            ZStack(alignment: .leading) { words.id(step).transition(.opacity) }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if side != .right { arrow }
+        if let step = bar.step {
+            BarView(step: step)
+                .frame(width: BarView.size.width, height: BarView.size.height,
+                       alignment: bar.side == .above || bar.side == .inside ? .bottom : .top)
+                .opacity(bar.isHere ? 1 : 0)
+                .offset(y: bar.isHere || reduceMotion ? 0 : SettingsBar.way)
+                .frame(maxHeight: .infinity, alignment: .top)
         }
-        .animation(.easeOut(duration: 0.15), value: step)
-        .padding(.horizontal, 12)
-        .frame(width: Self.size.width, height: Self.size.height)
-        .background(Ink.ground, in: .rect(cornerRadius: 16))
-        .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Ink.hairline) }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Clear Dive, \(place), \(title). \(step.words). \(step.aside)")
     }
+}
 
-    private var place: String { "\(Permission.allCases.firstIndex(of: step.permission)! + 1) of \(Permission.allCases.count)" }
-    private var title: String { step.permission.title(overrideList: overrideList) }
+/// One step of the setup: what to press, what comes then or what it is for, and the corner of the notch, which gets a check.
+struct BarView: View {
+    /// With both lines. Without the quiet one it is lower.
+    static let size = CGSize(width: 340, height: 57)
+    let step: GuideStep
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var words: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 6) {
-                Text(place).font(Font(Ink.mono(10.5)))
-                Text(title).font(Font(Ink.sans(11, .regular)))
+    var body: some View {
+        let isDone = step.kind == .done
+        ZStack(alignment: .topLeading) {
+            Ink.ground
+            line(step.line, Ink.sans(16), Ink.ink, at: 25)
+            if !step.aside.isEmpty { line(step.aside, Ink.sans(13), Ink.muted, at: 44) }
+            Figure(text: step.permission.place).baseline(25).alignmentGuide(.leading) { $0.width - 310 }
+        }
+        .animation(.notch(0.2), value: step)
+        .overlay(alignment: .bottomTrailing) {
+            Ink.lime.frame(width: 20, height: 20).overlay {
+                Path { $0.addLines([CGPoint(x: 5, y: 10), CGPoint(x: 8.3, y: 13.2), CGPoint(x: 14.6, y: 6.4)]) }
+                    .trim(from: 0, to: isDone ? 1 : 0).stroke(Ink.onLime, lineWidth: 2)
+                    .animation(isDone && !reduceMotion ? .linear(duration: 0.14).delay(0.04) : nil, value: isDone)
             }
-            .foregroundStyle(Ink.muted)
-            Text(step.words)
-                .font(Font(Ink.sans(13)))
-                .foregroundStyle(step.kind == .done ? Ink.onLime : Ink.ink)
-                .padding(.horizontal, step.kind == .done ? 5 : 0)
-                .background(step.kind == .done ? Ink.lime : .clear)
-            if !step.aside.isEmpty { Text(step.aside).font(Font(Ink.sans(12))).foregroundStyle(Ink.muted) }
         }
+        .frame(width: Self.size.width, height: step.aside.isEmpty ? 39 : Self.size.height, alignment: .topLeading)
+        // Cut out as one picture, or the black would show around the lime.
+        .compositingGroup()
+        .clipShape(Block(isPiece: false))
+        .animation(reduceMotion ? nil : .notch(0.2), value: step)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Clear Dive, \(step.permission.place). \(step.line). \(step.aside)")
     }
 
-    private var arrow: some View {
-        let way = switch side { case .below, .inside: "up"; case .above: "down"; case .left: "right"; case .right: "left" }
-        return Image(systemName: "arrow.\(way)").font(.system(size: 15, weight: .bold)).foregroundStyle(Ink.lime)
-            .opacity(step.kind == .list ? 1 : 0)
+    /// New words are written over the old ones from left to right.
+    private func line(_ text: String, _ font: NSFont, _ ink: Color, at baseline: CGFloat) -> some View {
+        Text(text).font(Font(font)).foregroundStyle(ink).fixedSize().padding(.leading, NotchFace.margin).baseline(baseline)
+            .transition(reduceMotion ? .opacity : .asymmetric(insertion: .modifier(active: Written(part: 0), identity: Written(part: 1)),
+                                                              removal: .opacity))
+            .id(text)
     }
+}
+
+private struct Written: ViewModifier {
+    let part: CGFloat
+
+    func body(content: Content) -> some View {
+        content.mask(alignment: .leading) { Rectangle().scaleEffect(x: part, anchor: .leading) }
+    }
+}
+
+/// "1 of 3". A space in the mono is as wide as a digit, so the parts stand closer.
+struct Figure: View {
+    let text: String
+
+    var body: some View {
+        let parts = text.split(separator: " ")
+        HStack(alignment: .firstTextBaseline, spacing: 3.5) {
+            ForEach(parts.indices, id: \.self) { Text(parts[$0]) }
+        }
+        .font(Font(Ink.mono(12)))
+        .foregroundStyle(Ink.muted)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text)
+    }
+}
+
+/// The corners of the notch: on all four sides, or on the lower right one alone, as on its own corner and on what can be pressed.
+struct Block: Shape {
+    var isPiece = true
+
+    func path(in r: CGRect) -> Path {
+        let round: CGFloat = 10, other = isPiece ? 0 : round
+        return Path { p in
+            p.move(to: CGPoint(x: r.minX + other, y: r.minY))
+            p.addLine(to: CGPoint(x: r.maxX - other, y: r.minY))
+            p.addQuadCurve(to: CGPoint(x: r.maxX, y: r.minY + other), control: CGPoint(x: r.maxX, y: r.minY))
+            p.addLine(to: CGPoint(x: r.maxX, y: r.maxY - round))
+            p.addQuadCurve(to: CGPoint(x: r.maxX - round, y: r.maxY), control: CGPoint(x: r.maxX, y: r.maxY))
+            p.addLine(to: CGPoint(x: r.minX + other, y: r.maxY))
+            p.addQuadCurve(to: CGPoint(x: r.minX, y: r.maxY - other), control: CGPoint(x: r.minX, y: r.maxY))
+            p.addLine(to: CGPoint(x: r.minX, y: r.minY + other))
+            p.addQuadCurve(to: CGPoint(x: r.minX + other, y: r.minY), control: CGPoint(x: r.minX, y: r.minY))
+            p.closeSubpath()
+        }
+    }
+}
+
+extension View {
+    /// Puts a text onto a line that many points below the upper edge.
+    func baseline(_ y: CGFloat) -> some View { alignmentGuide(.top) { $0[.firstTextBaseline] - y } }
+}
+
+extension Animation {
+    /// The curve of everything on the notch.
+    static func notch(_ seconds: Double) -> Animation { .timingCurve(0.23, 1, 0.32, 1, duration: seconds) }
 }

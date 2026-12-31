@@ -23,6 +23,8 @@ final class SetupGuide: ObservableObject {
     @Published private(set) var report = PermissionReport(text: "")
     /// Called before the card opens, because it covers whatever else the notch shows.
     var onOpen: () -> Void = {}
+    /// Called at the end, when control has been proven. The first request can follow at once.
+    var onReady: () -> Void = {}
     private let notch: NotchModel, parts: Parts
     private var guide: Task<Void, Never>?
     /// Reopening can only help when a permission arrived while this process ran, so it can never loop.
@@ -145,10 +147,11 @@ final class SetupGuide: ObservableObject {
         guide = nil
         if works { unfinished = false }
         guard notch.state.isResting else { return }
-        let end = works ? NotchState.did("Ready") : .trouble("Almost there. Quit Clear Dive and open it again.")
-        notch.state = end
-        await pause(works ? 2 : 6)
-        if notch.state == end { notch.state = .asleep }
+        if works { return onReady() }
+        let trouble = NotchState.trouble("It is not ready yet. Quit Clear Dive and open it again")
+        notch.state = trouble
+        await pause(6)
+        if notch.state == trouble { notch.state = .asleep }
     }
 
     /// Hands over to a new copy of the app, which gets the new answers.
@@ -166,63 +169,61 @@ final class SetupGuide: ObservableObject {
     }
 }
 
-/// The way in: what the three switches are for, and which of them are on already.
+/// The way in: the first permission that is missing, and the corner of the notch grown into the block that opens its list.
 struct SetupCard: View {
     let report: PermissionReport
     let setUp: () -> Void, later: () -> Void
+    var isMicrophoneUndecided = Permissions.isMicrophoneUndecided
+    @State private var isGrown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Three switches, once")
-                .font(Font(NotchFace.font))
+        let permission = report.next ?? .control, isAsked = permission == .microphone && isMicrophoneUndecided
+        ZStack(alignment: .topLeading) {
+            Color.clear
+            Text("Let it \(permission.ability)").font(Font(Ink.sans(16))).foregroundStyle(Ink.ink).baseline(21)
                 .accessibilityAddTraits(.isHeader)
-            Text("You turn them on in System Settings.\nI show you where.")
-                .font(Font(Ink.sans(12)))
-                .foregroundStyle(Ink.muted)
-                .fixedSize(horizontal: false, vertical: true)
-            VStack(alignment: .leading, spacing: 0) { ForEach(Permission.allCases, id: \.self, content: row) }
-            Spacer(minLength: 0)
-            HStack(spacing: 8) {
-                Spacer()
-                Button("Later", action: later)
-                    .buttonStyle(PillStyle(main: false))
-                    .accessibilityLabel("Finish the setup later")
-                Button("Set up", action: setUp)
-                    .buttonStyle(PillStyle(main: true))
-                    .accessibilityLabel("Set up in System Settings")
+            Text(isAsked ? "macOS asks once" : "One switch in System Settings").baseline(40)
+        }
+        .padding(.leading, NotchFace.margin)
+        .overlay(alignment: .bottomLeading) {
+            Button("Later", action: later).padding(8).contentShape(.rect).padding(.leading, NotchFace.margin - 8)
+                .alignmentGuide(.bottom) { $0[.lastTextBaseline] + 10 }
+        }
+        .font(Font(Ink.sans(13)))
+        .foregroundStyle(Ink.muted)
+        .overlay(alignment: .bottomTrailing) { block(isAsked ? "Go on" : "Open the list") }
+        .overlay { count(permission.place) }
+        .buttonStyle(.plain)
+    }
+
+    private func block(_ title: String) -> some View {
+        Button(action: setUp) {
+            ZStack(alignment: .topLeading) {
+                Ink.lime
+                Text(title).font(Font(Ink.sans(13, .semibold))).foregroundStyle(Ink.onLime).baseline(18.5).padding(.horizontal, 12)
+                    .opacity(isGrown ? 1 : 0)
             }
+            .fixedSize(horizontal: true, vertical: false)
+            .frame(height: 28)
+            .mask {
+                GeometryReader { whole in
+                    Block().frame(width: isGrown ? whole.size.width : 20, height: isGrown ? 28 : 20)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                }
+            }
+            .contentShape(.rect.inset(by: -6))
         }
-        .foregroundStyle(Ink.ink)
-        .padding(EdgeInsets(top: 6, leading: NotchFace.margin, bottom: NotchFace.margin, trailing: NotchFace.margin))
+        .onAppear { withAnimation(reduceMotion ? nil : .notch(0.16).delay(0.06)) { isGrown = true } }
     }
 
-    private func row(_ permission: Permission) -> some View {
-        let name = permission.rawValue.capitalized, isAllowed = report.allowed.contains(permission)
-        return HStack(spacing: 10) {
-            Rectangle()
-                .fill(isAllowed ? Ink.ink : Ink.cells[0])
-                .strokeBorder(isAllowed ? Ink.ink : Ink.muted)
-                .frame(width: 12, height: 12)
-            Text(name).font(Font(Ink.sans(13))).frame(width: 78, alignment: .leading)
-            Text(isAllowed ? "Allowed" : permission.reason).font(Font(Ink.sans(12))).foregroundStyle(Ink.muted)
+    /// Beside the camera, where the notch has its figures: 21 points below the edge of the screen, however high the notch is.
+    private func count(_ place: String) -> some View {
+        ZStack(alignment: .topLeading) {
+            Color.clear
+            Figure(text: place).baseline(21).padding(.leading, NotchFace.margin)
         }
-        .frame(height: 24)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(name), \(isAllowed ? "allowed" : "not allowed yet"). \(permission.reason)")
-    }
-}
-
-private struct PillStyle: ButtonStyle {
-    let main: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(Font(Ink.sans(12, .semibold)))
-            .foregroundStyle(main ? Ink.onLime : Ink.ink)
-            .padding(.horizontal, 12)
-            .frame(height: 26)
-            .background(main ? Ink.lime : Ink.hairline)
-            .contentShape(.rect)
-            .opacity(configuration.isPressed ? 0.7 : 1)
+        .visualEffect { view, place in view.offset(y: -place.frame(in: .global).minY) }
+        .allowsHitTesting(false)
     }
 }

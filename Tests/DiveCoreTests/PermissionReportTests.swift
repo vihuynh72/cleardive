@@ -20,7 +20,7 @@ import Testing
         let chosen = report(forAll: false)
         #expect(chosen.choseApps)
         #expect(chosen.next == .control)
-        #expect(chosen.advice(for: .control, overrideList: true, isAsked: false).words.contains("Control Your Entire Mac"))
+        #expect(chosen.advice(for: .control, overrideList: true, isAsked: false).aside.contains("Control Your Entire Mac"))
         #expect(!report(trusted: false, forAll: false).choseApps)
     }
 
@@ -31,12 +31,11 @@ import Testing
     }
 
     /// The bar has room for no more.
-    @Test func adviceIsTwoShortLinesAtMost() {
+    @Test func adviceIsAShortLineAndAQuietOne() {
         for (report, overrideList) in [(report(forAll: false), true), (PermissionReport(text: ""), true), (PermissionReport(text: ""), false)] {
             for (permission, isAsked) in zip(Permission.allCases + [.microphone], [false, false, false, true]) {
                 let advice = report.advice(for: permission, overrideList: overrideList, isAsked: isAsked)
-                let lines = [advice.words, advice.aside].joined(separator: "\n").split(separator: "\n")
-                #expect((1...2).contains(lines.count) && lines.allSatisfy { $0.count <= 38 }, "\(advice)")
+                #expect((1...31).contains(advice.words.count) && (1...46).contains(advice.aside.count), "\(advice)")
             }
         }
     }

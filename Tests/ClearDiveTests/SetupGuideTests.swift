@@ -12,17 +12,18 @@ import Testing
     }
 
     @MainActor private final class Stage {
-        var allowed: Set<Permission> = [], isInFront = false, isOpen = false
-        private(set) var asked: [Permission] = [], shown: [GuideStep?] = [], checks = 0
+        var allowed: Set<Permission> = [], isInFront = false, isOpen = false, works = true
+        private(set) var asked: [Permission] = [], shown: [GuideStep?] = [], checks = 0, isReady = false
         let notch = NotchModel(), defaults = Memory()
         private(set) var guide: SetupGuide!
 
         init() {
             guide = SetupGuide(notch: notch, parts: .init(
                 fresh: { [unowned self] in checks += 1; return report }, here: { [unowned self] in report },
-                isMicrophoneUndecided: { true }, ask: { [unowned self] in asked.append($0) }, controlWorks: { true },
+                isMicrophoneUndecided: { true }, ask: { [unowned self] in asked.append($0) }, controlWorks: { [unowned self] in works },
                 isSettingsInFront: { [unowned self] in isInFront }, isSettingsOpen: { [unowned self] in isOpen },
                 show: { [unowned self] in shown.append($0) }, defaults: defaults, second: .milliseconds(20)))
+            guide.onReady = { [unowned self] in isReady = true }
         }
 
         private var report: PermissionReport { PermissionReport(text: allowed.map(\.rawValue).joined(separator: " ")) }
@@ -53,9 +54,8 @@ import Testing
             stage.allowed.insert(permission)
             #expect(await stage.soon { stage.shown.contains(GuideStep(permission: permission, kind: .done)) })
         }
-        #expect(await stage.soon { stage.notch.state == .did("Ready") })
-        #expect(stage.shown.last == .some(nil) && !stage.guide.isUnderway)
-        #expect(await stage.soon { stage.notch.state == .asleep })
+        #expect(await stage.soon { stage.isReady })
+        #expect(stage.shown.last == .some(nil) && !stage.guide.isUnderway && stage.notch.state == .asleep)
     }
 
     @Test func restsWhileSystemSettingsIsAwayAndGoesOnWithAClick() async {
@@ -91,6 +91,16 @@ import Testing
         #expect(await stage.soon { stage.asked == [.screen, .screen] })
         stage.settings(false)
         #expect(await stage.soon { !stage.guide.isUnderway })
+    }
+
+    @Test func saysWhatToDoWhenNothingArrivesInTheEnd() async {
+        let stage = Stage()
+        (stage.allowed, stage.works) = (Set(Permission.allCases), false)
+        stage.guide.goOn()
+        #expect(await stage.soon { stage.notch.state == .trouble("It is not ready yet. Quit Clear Dive and open it again") })
+        #expect(await stage.soon { stage.notch.state == .asleep })
+        // The next start goes on from here.
+        #expect(!stage.isReady && stage.defaults.bool(forKey: "setupUnfinished"))
     }
 
     @Test func goesOnWithoutTheCardAfterItWasReopened() async {
