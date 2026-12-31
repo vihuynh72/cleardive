@@ -14,17 +14,44 @@ import Testing
         func take(_ event: CGEvent) {
             let count = events.withLock { $0.append(event); return $0.count }
             if count == stopAfter { gate.stop() }
+            time = .now
+            if event.type == .leftMouseUp { travelled = CGVector(dx: travelled.dx + push.dx, dy: travelled.dy + push.dy) }
         }
         var all: [CGEvent] { events.withLock { $0 } }
         var types: [CGEventType] { all.map(\.type) }
+
+        /// Where the person has left the pointer, and by how much they move it after a click.
+        static let home = CGPoint(x: 700, y: 500)
+        var push = CGVector.zero
+        private(set) var travelled = CGVector.zero
+        var isHeld = false
+        /// How often macOS still says that a button is down after a click.
+        var echo = 0
+
+        func held() -> Bool {
+            echo -= 1
+            return isHeld || echo >= 0
+        }
+        private var time: ContinuousClock.Instant?
+
+        /// The pretend macOS needs 50 ms until it says the right thing.
+        func pointer() -> CGPoint? {
+            guard let time else { return Self.home }
+            return time.duration(to: .now) < .milliseconds(50) ? CGPoint(x: -1, y: -1) : all.last?.location
+        }
     }
 
-    private func run(_ action: Action, stopAfter: Int = .max) async -> (Recorder, ActionError?) {
+    private func hands(_ recorder: Recorder) -> Hands {
+        Hands(gate: recorder.gate, output: recorder.take, pointerPlace: recorder.pointer,
+              travelled: { recorder.travelled }, isHeld: recorder.held)
+    }
+
+    private func run(_ action: Action, stopAfter: Int = .max, givingPointerBack: Bool = false,
+                     push: CGVector = .zero) async -> (Recorder, ActionError?) {
         let recorder = Recorder()
-        recorder.stopAfter = stopAfter
-        let hands = Hands(gate: recorder.gate, output: recorder.take)
+        (recorder.stopAfter, recorder.push) = (stopAfter, push)
         do {
-            try await hands.perform(action, ticket: recorder.gate.ticket())
+            try await hands(recorder).perform(action, ticket: recorder.gate.ticket(), givingPointerBack: givingPointerBack)
             return (recorder, nil)
         } catch { return (recorder, error as? ActionError) }
     }
@@ -64,8 +91,66 @@ import Testing
         let recorder = Recorder()
         let ticket = recorder.gate.ticket()
         recorder.gate.stop()
-        let hands = Hands(gate: recorder.gate, output: recorder.take)
+        let hands = hands(recorder)
         await #expect(throws: ActionError.stopped) { try await hands.perform(.type("late"), ticket: ticket) }
+        await #expect(throws: ActionError.stopped) {
+            try await hands.perform(.click(at: .zero), ticket: ticket, givingPointerBack: true)
+        }
         #expect(recorder.all.isEmpty)
+    }
+
+    // MARK: Giving the pointer back
+
+    @Test(arguments: [Action.click(at: CGPoint(x: 320, y: 240)), .drag(from: .zero, to: CGPoint(x: 90, y: 60)),
+                      .scroll(dx: 0, dy: 50, at: CGPoint(x: 320, y: 240))])
+    func givesThePointerBack(after action: Action) async {
+        let (events, error) = await run(action, givingPointerBack: true)
+        #expect(error == nil)
+        // Only behind the click, which it would otherwise get in the way of.
+        #expect([.leftMouseUp, .scrollWheel].contains(events.types.dropLast().last))
+        #expect(events.types.last == .mouseMoved)
+        #expect(events.all.last?.location == Recorder.home)
+    }
+
+    @Test func whatThePersonMovesDuringAClickCounts() async {
+        let (events, _) = await run(.click(at: .zero), givingPointerBack: true, push: CGVector(dx: 12, dy: -5))
+        #expect(events.all.last?.location == CGPoint(x: 712, y: 495))
+    }
+
+    @Test func aStoppedDragGivesThePointerBackToo() async {
+        let (events, error) = await run(.drag(from: .zero, to: CGPoint(x: 90, y: 60)), stopAfter: 5, givingPointerBack: true)
+        #expect(error == .stopped)
+        #expect(events.types.suffix(2) == [.leftMouseUp, .mouseMoved])
+        #expect(events.all.last?.location == Recorder.home)
+    }
+
+    @Test(arguments: [Action.type("a"), .press(.escape), .scroll(dx: 0, dy: 50)])
+    func leavesThePointerAlone(for action: Action) async {
+        let (events, _) = await run(action, givingPointerBack: true)
+        #expect(!events.types.contains(.mouseMoved))
+    }
+
+    /// macOS needs a moment until it says where the pointer is after it was given back.
+    @Test func severalClicksInARowLeaveThePointerWhereItWas() async throws {
+        let recorder = Recorder(), hands = hands(recorder)
+        recorder.push = CGVector(dx: 1, dy: 0)
+        for x in [100, 690, 1600] {
+            try await hands.perform(.click(at: CGPoint(x: x, y: 510)), ticket: recorder.gate.ticket(), givingPointerBack: true)
+        }
+        let moves = recorder.all.filter { $0.type == .mouseMoved }.map(\.location.x)
+        #expect(moves == [100, 701, 690, 702, 1600, 703])
+    }
+
+    @Test func nothingIsDoneWhileThePersonHoldsAButton() async throws {
+        let recorder = Recorder(), hands = hands(recorder), click = Action.click(at: .zero)
+        recorder.isHeld = true
+        await #expect(throws: ActionError.stopped) {
+            try await hands.perform(click, ticket: recorder.gate.ticket(), givingPointerBack: true)
+        }
+        #expect(recorder.all.isEmpty)
+        // Its own last click can still echo.
+        (recorder.isHeld, recorder.echo) = (false, 3)
+        try await hands.perform(click, ticket: recorder.gate.ticket(), givingPointerBack: true)
+        #expect(!recorder.all.isEmpty)
     }
 }

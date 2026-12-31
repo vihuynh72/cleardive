@@ -1,6 +1,7 @@
 // Adapted from FlashCUA, live/mac/Sources/Live/Hands.swift (Apache-2.0, Copyright 2026 FlashCUA contributors).
 // Changed: rewritten around tickets that are checked before every event, with typed actions, a second
-// scroll axis, media keys and a password field check. Overlay, pointer return and held keys left out.
+// scroll axis, media keys and a password field check. The pointer goes back at once, as one more event, and
+// what the person moved meanwhile is counted. Overlay and held keys left out.
 import AppKit
 import Carbon.HIToolbox
 import DiveCore
@@ -10,6 +11,9 @@ import Synchronization
 final class Hands: @unchecked Sendable {
     private let gate: Gate
     private let output: (CGEvent) -> Void
+    private let pointerPlace: () -> CGPoint?
+    private let travelled: () -> CGVector
+    private let isHeld: () -> Bool
     private let layout: KeyboardLayout
     private let queue = DispatchQueue(label: "app.cleardive.hands", qos: .userInteractive)
     private let source = CGEventSource(stateID: .hidSystemState)
@@ -18,11 +22,21 @@ final class Hands: @unchecked Sendable {
     private var ticket: Gate.Ticket
     private var pointer = CGPoint.zero
     private var heldFlags: CGEventFlags = []
+    private var lastPress = ContinuousClock.now
+    /// Where the person had the pointer when it was given back, and how far they had moved it in all by then.
+    private var home: (place: CGPoint, travelled: CGVector, time: ContinuousClock.Instant)?
 
-    /// Tests pass an `output` of their own, so that no event reaches the Mac.
-    @MainActor init(gate: Gate, output: @escaping (CGEvent) -> Void = { $0.post(tap: .cghidEventTap) }) {
+    /// `travelled` is how far the person has moved the pointer since the app started. Tests pass functions of their own,
+    /// so that no event reaches the Mac.
+    @MainActor init(gate: Gate, output: @escaping (CGEvent) -> Void = { $0.post(tap: .cghidEventTap) },
+                    pointerPlace: @escaping () -> CGPoint? = { CGEvent(source: nil)?.location },
+                    travelled: @escaping () -> CGVector = { .zero },
+                    isHeld: @escaping () -> Bool = Hands.personHoldsAButton) {
         self.gate = gate
         self.output = output
+        self.pointerPlace = pointerPlace
+        self.travelled = travelled
+        self.isHeld = isHeld
         ticket = gate.ticket()
         layout = KeyboardLayout()
         // Otherwise macOS ignores the person's own mouse and keyboard for a moment after each event.
@@ -30,11 +44,20 @@ final class Hands: @unchecked Sendable {
     }
 
     /// Returns when the action is done. Throws `ActionError.stopped` once the ticket is worthless.
-    func perform(_ action: Action, ticket: Gate.Ticket) async throws {
+    /// With `givingPointerBack` the pointer is then where the person has it, after a stop too. While they hold a mouse
+    /// button nothing is done, because letting go of ours would let go of what they drag.
+    func perform(_ action: Action, ticket: Gate.Ticket, givingPointerBack: Bool = false) async throws {
         try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
             queue.async {
                 self.ticket = ticket
-                done.resume(with: Result { try self.run(action) })
+                guard givingPointerBack else { return done.resume(with: Result { try self.run(action) }) }
+                guard !self.staysHeld() else { return done.resume(throwing: ActionError.stopped) }
+                let before = self.travelled(), theirs = self.personsPlace(before) ?? self.pointer
+                self.pointer = theirs
+                let result = Result { try self.run(action) }
+                // Keys, and actions that never began, leave it alone.
+                if self.pointer != theirs { self.giveBack(theirs, before, after: action) }
+                done.resume(with: result)
             }
         }
     }
@@ -93,6 +116,35 @@ final class Hands: @unchecked Sendable {
         }
     }
 
+    /// macOS needs a few milliseconds to see that our own click is over. A button that the person holds stays down.
+    private func staysHeld() -> Bool {
+        for _ in 0..<25 {
+            guard isHeld() else { return false }
+            pause(2)
+        }
+        return true
+    }
+
+    static func personHoldsAButton() -> Bool {
+        [.left, .right, .center].contains { CGEventSource.buttonState(.hidSystemState, button: $0) }
+    }
+
+    /// For a moment after the pointer was given back, macOS may still say that it is at the place of the last action.
+    private func personsPlace(_ now: CGVector) -> CGPoint? {
+        guard let home, home.time.duration(to: .now) < .milliseconds(100) else { return pointerPlace() }
+        return home.place.moved(from: home.travelled, to: now)
+    }
+
+    /// Sends the pointer back with one more event, which cannot overtake the click as a pointer set directly could.
+    private func giveBack(_ theirs: CGPoint, _ before: CGVector, after action: Action) {
+        // Some programs ask where the pointer is when a click reaches them, and open their menu there.
+        if case .click(_, .right, _, _) = action { pause(60) } else { pause(5) }
+        let now = travelled()
+        pointer = theirs.moved(from: before, to: now)
+        mouse(.mouseMoved, .left, clickNumber: 0).map(send)
+        home = (pointer, now, .now)
+    }
+
     private func scroll(_ dx: Int32, _ dy: Int32, at point: CGPoint?) throws {
         if let point {
             try move(to: point)
@@ -117,6 +169,7 @@ final class Hands: @unchecked Sendable {
     // MARK: Keys
 
     private func press(_ chord: KeyChord) throws {
+        defer { lastPress = .now }
         switch chord.key {
         case .code(let code): try tap(code, holding: chord.modifiers)
         case .character(let character):
@@ -134,6 +187,9 @@ final class Hands: @unchecked Sendable {
         if focusIsPasswordField() ?? IsSecureEventInputEnabled() {
             throw ActionError.refused("The focused field is a password field, so nothing was typed.")
         }
+        // Browsers take text on a faster way than keys, so it would overtake a "select all" right before it.
+        let sincePress = Int(lastPress.duration(to: .now) / .milliseconds(1))
+        if sincePress < 40 { pause(UInt32(40 - sincePress)) }
         let lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
         for (index, line) in lines.enumerated() {
             if index > 0 { try tap(CGKeyCode(kVK_Return), holding: []) }
@@ -274,4 +330,8 @@ private final class KeyboardLayout: NSObject, Sendable {
                                     &deadKeys, units.count, &length, &units)
         return status == noErr && length > 0 ? String(utf16CodeUnits: units, count: length) : nil
     }
+}
+
+private extension CGPoint {
+    func moved(from: CGVector, to: CGVector) -> CGPoint { CGPoint(x: x + to.dx - from.dx, y: y + to.dy - from.dy) }
 }

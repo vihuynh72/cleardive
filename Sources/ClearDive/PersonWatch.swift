@@ -11,6 +11,11 @@ final class PersonWatch: @unchecked Sendable {
     private var signs = PersonSigns()
     private var escapeKey: EventHotKeyRef?
     private let isWorking = Atomic(false)
+    private let pointerCounts = Atomic(false)
+    /// How far the person has moved the pointer in all, in hundredths of a point.
+    private let travelledX = Atomic<Int>(0), travelledY = Atomic<Int>(0)
+    /// When the person last did something, in nanoseconds since the Mac started.
+    private let lastInput = Atomic<UInt64>(0)
     private static let escapeID = EventHotKeyID(signature: OSType(HandsMark.value), id: 1)
 
     /// `onSign` runs on the watch's own thread or the main thread, and must return at once.
@@ -54,8 +59,19 @@ final class PersonWatch: @unchecked Sendable {
         }
         guard event.getIntegerValueField(.eventSourceUserData) != HandsMark.value else { return }
         guard let sign = sign(of: type, event) else { return }
+        lastInput.store(DispatchTime.now().uptimeNanoseconds, ordering: .relaxed)
         // Between requests the person simply uses the Mac, which must not spoil the next one.
-        if sign == .stop || isWorking.load(ordering: .relaxed) { onSign(sign) }
+        guard sign == .stop || isWorking.load(ordering: .relaxed) else { return }
+        if sign != .moved || pointerCounts.load(ordering: .relaxed) { onSign(sign) }
+    }
+
+    var travelled: CGVector {
+        CGVector(dx: Double(travelledX.load(ordering: .relaxed)) / 100, dy: Double(travelledY.load(ordering: .relaxed)) / 100)
+    }
+
+    /// How long the person has left the mouse and the keyboard alone.
+    var stillness: Duration {
+        .nanoseconds(DispatchTime.now().uptimeNanoseconds - lastInput.load(ordering: .relaxed))
     }
 
     private func sign(of type: CGEventType, _ event: CGEvent) -> PersonSigns.Sign? {
@@ -65,26 +81,35 @@ final class PersonWatch: @unchecked Sendable {
             return signs.key(UInt16(event.getIntegerValueField(.keyboardEventKeycode)),
                              isRepeat: event.getIntegerValueField(.keyboardEventAutorepeat) != 0, at: now)
         case .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
-            return signs.moved(by: hypot(event.getDoubleValueField(.mouseEventDeltaX),
-                                         event.getDoubleValueField(.mouseEventDeltaY)), at: now)
+            let dx = event.getDoubleValueField(.mouseEventDeltaX), dy = event.getDoubleValueField(.mouseEventDeltaY)
+            travelledX.wrappingAdd(Int(dx * 100), ordering: .relaxed)
+            travelledY.wrappingAdd(Int(dy * 100), ordering: .relaxed)
+            return signs.moved(by: hypot(dx, dy), at: now)
         case .scrollWheel:
             // A page can still be gliding after the person has let go.
-            return event.getIntegerValueField(.scrollWheelEventMomentumPhase) == 0 ? .person : nil
+            return event.getIntegerValueField(.scrollWheelEventMomentumPhase) == 0 ? .used : nil
         default:
-            return .person
+            return .used
         }
     }
 
     // MARK: While the hands work
 
-    /// While true, any input of the person counts, and one plain Escape means stop, even in a password
-    /// field, which hides keys from the tap. It takes Escape away from every app, so it ends with the work.
-    @MainActor var working = false {
+    /// Counted, because a command can run while a longer piece of work goes on. Holds whether each uses the pointer.
+    @MainActor private var works: [Bool] = [] {
         didSet {
-            isWorking.store(working, ordering: .relaxed)
+            isWorking.store(!works.isEmpty, ordering: .relaxed)
+            pointerCounts.store(works.contains(true), ordering: .relaxed)
             updateEscapeKey()
         }
     }
+
+    /// From here to `end`, the person's clicks, keys and scrolling count, and one plain Escape means stop, even in
+    /// a password field, which hides keys from the tap. It takes Escape away from every app, so it must end with
+    /// the work. Moving the pointer counts only when the work uses it too.
+    @MainActor func begin(usesPointer: Bool) { works.append(usesPointer) }
+
+    @MainActor func end(usesPointer: Bool) { works.firstIndex(of: usesPointer).map { _ = works.remove(at: $0) } }
 
     /// Set while the hands press Escape themselves, which the hot key would swallow and read as a stop.
     @MainActor var handsPressEscape = false {
@@ -92,7 +117,7 @@ final class PersonWatch: @unchecked Sendable {
     }
 
     @MainActor private func updateEscapeKey() {
-        let wanted = working && !handsPressEscape
+        let wanted = !works.isEmpty && !handsPressEscape
         if wanted, escapeKey == nil {
             RegisterEventHotKey(UInt32(kVK_Escape), 0, Self.escapeID, GetApplicationEventTarget(), 0, &escapeKey)
         } else if !wanted, let key = escapeKey {
