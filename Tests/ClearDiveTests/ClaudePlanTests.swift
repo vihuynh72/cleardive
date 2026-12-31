@@ -4,9 +4,11 @@ import Testing
 @testable import ClearDive
 
 /// Runs against a small program that speaks like Claude Code. What it does depends on a word in the message.
-@Suite(.timeLimit(.minutes(1))) final class ClaudeProcessTests {
+@Suite(.timeLimit(.minutes(1))) final class ClaudePlanTests {
     static let script = #"""
     #!/bin/sh
+    # Asked like a shell, it knows where it is itself.
+    [ "$1" = -l ] && { PATH="/nowhere:${0%/*}"; eval "$4"; exit; }
     say() { printf '%s\n' "$1"; }
     event() { say '{"type":"stream_event","event":{"type":"'"$1"'","delta":{"text":"'"$2"'"}}}'; }
     text() { event content_block_delta "$1"; }
@@ -18,6 +20,7 @@ import Testing
     looks=0
     while read -r line; do
         looks=$((looks + 1))
+        [ -e signed-out ] && { trouble authentication_failed; continue; }
         case $line in
         # The first interrupt comes before it has begun with the message, and gets lost.
         *early*) read -r lost; say '{"type":"system"}'; interrupted; continue ;;
@@ -31,6 +34,7 @@ import Testing
             interrupted; continue ;;
         *with_a_key*) say '{"type":"system","apiKeySource":"ANTHROPIC_API_KEY"}'; interrupted; continue ;;
         *silent*) interrupted; continue ;;
+        *Nothing*) [ -e silent ] && { interrupted; continue; }; text ready ;;
         *deaf*) trap '' TERM; text one; while [ $((looks += 1)) -lt 999 ]; do sleep 0.1; done; exit ;;
         *die*) text one; exit 3 ;;
         *closed*) exec 0<&-; text one; event message_delta; result false; sleep 0.2; exit ;;
@@ -81,6 +85,10 @@ import Testing
 
     func claude(limit: Duration = .seconds(20), wait: TimeInterval = 20) throws -> ClaudeProcess {
         try ClaudeProcess(program, [], in: folder, limit: limit, wait: wait)
+    }
+
+    func plan(patience: Duration = .seconds(60)) -> ClaudePlan {
+        ClaudePlan(model: "any", system: "", program: { [program] in program }, folder: folder, patience: patience)
     }
 
     /// The pieces of an answer, and in the end the error if there is one.
@@ -144,6 +152,18 @@ import Testing
         #expect(await read(try claude(), "count \(title)") == ["look 1"])
     }
 
+    @Test func aRequestDoesNotWaitForTheGreeting() async throws {
+        try Data().write(to: folder.appending(path: "silent"))
+        let plan = plan()
+        let greeting = Task { await plan.warmUp() }
+        #expect(try await soon { pids.count == 1 })
+        let first = try await plan.next()
+        let start = ContinuousClock.now
+        #expect(await read(first) == ["look 2"])
+        #expect(ContinuousClock.now - start < .seconds(2))
+        await greeting.value
+    }
+
     @Test func nothingArrivesAfterTheEnd() async throws {
         let claude = try claude()
         await #expect(throws: CancellationError.self) {
@@ -155,6 +175,34 @@ import Testing
         #expect(try await firstIsGone())
     }
 
+    @Test func theNextProcessIsReady() async throws {
+        let plan = plan()
+        await plan.warmUp()
+        await plan.warmUp()
+        #expect(pids.count == 1)
+        let first = try await plan.next()
+        #expect(try await soon { pids.count == 2 })
+        // The first look of each was spent on getting ready.
+        #expect(await read(first) == ["look 2"])
+        #expect(await read(try await plan.next()) == ["look 2"])
+    }
+
+    /// Not for longer than its time, and not at all when it could not get ready.
+    @Test(arguments: [true, false]) func aProcessDoesNotWaitForEver(isSignedIn: Bool) async throws {
+        let signedOut = folder.appending(path: "signed-out")
+        if !isSignedIn { try Data().write(to: signedOut) }
+        let plan = plan(patience: isSignedIn ? .milliseconds(50) : .seconds(60))
+        await plan.warmUp()
+        #expect(try await firstIsGone())
+        try? FileManager.default.removeItem(at: signedOut)
+        #expect(await read(try await plan.next()) == ["look 1"])
+    }
+
+    @Test func nothingIsLeftWithoutThePlan() async throws {
+        await plan().warmUp()
+        #expect(try await firstIsGone())
+    }
+
     /// An app that was opened from the Finder may have no more than 256.
     @Test func noFilesStayOpen() async throws {
         func openFiles() throws -> Int { try FileManager.default.contentsOfDirectory(atPath: "/dev/fd").count }
@@ -162,5 +210,12 @@ import Testing
         for _ in 0..<40 { _ = await read(try claude()) }
         // Two for each process would be 80, and the other tests need a few meanwhile.
         #expect(try await soon { try openFiles() < before + 40 })
+    }
+
+    @Test func theProgramIsSearchedFor() async throws {
+        #expect(ClaudePlan.find(with: program.path)?.path == program.path)
+        let nowhere = ClaudePlan(model: "any", system: "", program: { nil }, folder: folder)
+        let error = DriverError.missing("Claude Code is not installed. Get it at claude.com/claude-code and sign in.")
+        await #expect(throws: error) { _ = try await nowhere.next() }
     }
 }
