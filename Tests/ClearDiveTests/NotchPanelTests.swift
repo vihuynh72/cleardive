@@ -28,10 +28,11 @@ import Testing
     @Test func thePanelHoldsEveryState() {
         let model = model(), words = Array(repeating: "word", count: 80).joined(separator: " "), answers = Array(repeating: "an answer", count: 9)
         let panel = model.layout.panelFrame(on: CGRect(x: 0, y: 0, width: 1512, height: 982))
-        model.news = Array(repeating: words, count: 6)
+        model.typed = 5
+        model.jobs = Array(repeating: .init(name: "a", now: words, done: 1, all: 2), count: 6)
         for state in [.asleep, .peek, .halfway, .setup, .typing(), .typing(words, answers: answers), .loading(0.5), .listening(),
                       .listening(words, such: words), .command("Down"), .thinking(since: 0, model: words), .working(words, part: words, since: 0),
-                      .paused(words, after: 3), .asking(words, answers: answers), .did(words, proof: words, took: 9000), .stopped(after: 3),
+                      .paused(words, after: 3), .asking(words, answers: answers), .did(words, proof: words, took: 9000), .began(words), .stopped(after: 3),
                       .missed(words), .trouble("\(words). \(words)"), .reading(say: words, heard: words, progress: "60 of 60")] as [NotchState] {
             model.state = state
             #expect(model.size.width + 16 <= panel.width && model.size.height + 20 <= panel.height, "\(state)")
@@ -50,6 +51,19 @@ import Testing
             let width = NSAttributedString(string: command.word, attributes: [.font: Ink.sans(13)]).size().width
             #expect(width > 0 && width <= 42.5, "\(command)")
         }
+    }
+
+    @Test func opensOnlyForAPointerThatStays() async {
+        let model = model()
+        model.pointer(true) { .peek }
+        model.pointer(false) { .peek }
+        try? await Task.sleep(for: .milliseconds(200))
+        #expect(model.state == .asleep && !model.isPointerOn)
+        model.pointer(true) { .peek }
+        #expect(model.state == .asleep)
+        #expect(await soon { model.state == .peek && model.isPointerOn })
+        model.pointer(false) { .peek }
+        #expect(model.state == .asleep)
     }
 
     /// What the corner brings home is shown when it is there.

@@ -4,7 +4,7 @@ import CoreGraphics
 /// the closed notch, and widths from the left edge of the words.
 public struct NotchCopy: Equatable, Sendable {
     /// The faces of the type, for whoever measures it.
-    public enum Face: Sendable { case main, quiet, block }
+    public enum Face: Sendable { case main, quiet, block, figure }
 
     /// An answer to press.
     public struct Answer: Equatable, Sendable {
@@ -14,6 +14,21 @@ public struct NotchCopy: Equatable, Sendable {
         public let frame: CGRect, isPicked: Bool
     }
 
+    /// Work that goes on by itself, or that has ended and was not seen yet.
+    public struct Job: Equatable, Sendable {
+        public let name: String
+        /// What it is at, in a few words.
+        public let now: String
+        /// How many things are true already of those that have to be.
+        public let done: Int, all: Int
+        /// It does not get any further without the person.
+        public let isStuck: Bool
+
+        public init(name: String, now: String, done: Int, all: Int, isStuck: Bool = false) {
+            (self.name, self.now, self.done, self.all, self.isStuck) = (name, now, done, all, isStuck)
+        }
+    }
+
     public struct Row: Equatable, Sendable {
         public enum Kind: Equatable, Sendable {
             /// What it is about, and the same while it does not count.
@@ -21,6 +36,7 @@ public struct NotchCopy: Equatable, Sendable {
             /// More about it.
             case quiet
             case answers([Answer])
+            case job(Job)
         }
 
         public let kind: Kind, text: String, width: CGFloat
@@ -33,11 +49,17 @@ public struct NotchCopy: Equatable, Sendable {
 
     public private(set) var rows: [Row] = []
     public private(set) var figure: Figure?
+    /// The second thing to click, at the right.
+    public private(set) var side = ""
+    /// Where the first typed line stands.
+    public private(set) var field: CGFloat?
     /// How far the open notch reaches below the closed one.
     public private(set) var height: CGFloat = 0
 
-    /// `news` is how the work stands that goes on by itself. `room` is how wide a line may be, by the measure of `width`.
-    public init(_ state: NotchState, news: [String] = [], room: CGFloat, width: (String, Face) -> CGFloat) {
+    /// `jobs` are on show under the pointer, and `typed` is how many lines have been typed. `room` is how wide a line may be, by
+    /// the measure of `width`.
+    public init(_ state: NotchState, jobs: [Job] = [], typed: Int = 0, isPointerOn: Bool = false, room: CGFloat,
+                width: (String, Face) -> CGFloat) {
         var y: CGFloat = 0, below: CGFloat = 0
         func add(_ text: String, _ kind: Row.Kind = .main, most: Int = 1) {
             let isQuiet = kind == .quiet
@@ -78,14 +100,22 @@ public struct NotchCopy: Equatable, Sendable {
         case .setup: height = 90
         case .peek:
             add("Click to talk")
-            add("Right-click to type", .quiet)
-            for line in news { add(line, .quiet) }
+            side = "Type instead"
+            for job in jobs {
+                y += 19
+                below = 13
+                // The spaces in the count are drawn narrower than they are, and that is the gap before it.
+                let taken = width(job.name, .quiet) + 8 + (job.all > 0 ? width("\(job.done) of \(job.all)", .figure) : 0)
+                let now = Self.shorten(job.now[...], room: room - taken) { width($0, .quiet) }
+                rows.append(Row(kind: .job(Job(name: job.name, now: now, done: job.done, all: job.all)), text: job.name, width: room, y: y))
+            }
         case .halfway: add("Click to finish the setup")
         case .typing(let question, let answers):
-            if question.isEmpty { add("Type, then press Return", .quiet) } else { add(question, most: 3) }
+            add(question, most: 3)
             add(answers)
-            // The field.
-            y += 3 * 22
+            if typed == 0 { add(question.isEmpty ? "What should it do?" : "Type the answer", .grey) } else { y += y == 0 ? 21 : 22 }
+            field = y
+            y += CGFloat(max(typed, 1) - 1) * 22
             below = 14
         case .loading(let part):
             add("Almost ready")
@@ -100,7 +130,7 @@ public struct NotchCopy: Equatable, Sendable {
             figure = .clock(since: since)
         case .working(let title, let part, let since):
             add(Self.tidy(title), most: 2)
-            addQuiet(part)
+            addQuiet(isPointerOn ? "Click to stop" : part)
             figure = .clock(since: since)
         case .paused(let title, let after):
             add(Self.tidy(title), .grey, most: 2)
@@ -113,6 +143,9 @@ public struct NotchCopy: Equatable, Sendable {
             add(Self.tidy(text), most: 5)
             addQuiet(proof)
             figure = took.map { .number(Self.took($0)) }
+        case .began(let text):
+            add(Self.tidy(text), most: 2)
+            add("It goes on by itself, you can leave", .quiet)
         case .stopped(let after):
             add("Stopped")
             figure = after.map { .number(Self.took($0)) }

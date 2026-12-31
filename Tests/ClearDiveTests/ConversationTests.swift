@@ -419,4 +419,18 @@ private final class PretendModel: DriverSource, Driver {
         #expect(!shown.contains(.command("New")) && stage.says == "Reading the story")
         watch.cancel()
     }
+
+    /// Until then nothing takes it away.
+    @Test func aResultStaysUnderThePointer() async {
+        let stage = Stage(PretendModel { _ in "done Ok" })
+        stage.notch.pointer(true) { .peek }
+        #expect(await stage.soon { stage.notch.isPointerOn })
+        stage.conversation.type()
+        stage.conversation.take(typed: "open the story")
+        #expect(await stage.soon { stage.says == "Ok" })
+        try? await Task.sleep(for: .seconds(2.8))
+        #expect(stage.says == "Ok")
+        stage.notch.pointer(false) { .peek }
+        #expect(await stage.soon { stage.notch.state == .asleep })
+    }
 }

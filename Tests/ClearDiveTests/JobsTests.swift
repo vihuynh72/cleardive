@@ -87,4 +87,25 @@ import Testing
         last.resume()
         #expect(last.runners.count == 1 && last.going.isEmpty)
     }
+
+    private func runner(_ state: Job.State, passing: Int, of all: Int) throws -> JobRunner {
+        var job = Job(words: "Add a contact form")
+        job.state = state
+        job.checks = (0..<all).map { Job.Check(claim: "The contact form sends mail \($0 + 1)", script: "", kind: .new) }
+        for i in 0..<passing { job.checks[i].passes = true }
+        var record = JobRunner.Record(job: job, project: site.folder, branch: "x")
+        (record.began, record.ended) = (Date(timeIntervalSince1970: 0), Date(timeIntervalSince1970: 11460))
+        let folder = base.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try JSONEncoder().encode(record).write(to: folder.appending(path: "job.json"))
+        return try #require(JobRunner(in: folder))
+    }
+
+    @Test func tellsTheNotchHowFarTheyAreAndHowTheyEnd() throws {
+        #expect(try runner(.planning, passing: 0, of: 0).row == .init(name: "personal-website", now: "planning", done: 0, all: 0))
+        #expect(try runner(.working, passing: 6, of: 14).row == .init(name: "personal-website", now: "The contact form sends mail 7", done: 6, all: 14))
+        #expect(try runner(.stuck("Not done: the last one"), passing: 9, of: 14).row.isStuck)
+        #expect(try runner(.done, passing: 14, of: 14).result == .did("personal-website is done", proof: "14 of 14 checks pass", took: 11460))
+        #expect(try runner(.stuck("Not done: the last one"), passing: 9, of: 14).result == .trouble("personal-website is stuck. Not done: the last one", after: 11460))
+    }
 }

@@ -40,5 +40,5 @@ extension Step {
     }
 
     /// Whether a helper was asked. That can take a minute, and nothing else may happen meanwhile.
-    static func asksAHelper(_ summary: String) -> Bool { summary == "Thinking it through" }
+    static func asksAHelper(_ summary: String) -> Bool { summary == "Thinking it through" || summary.hasPrefix("Looking up: ") }
 }

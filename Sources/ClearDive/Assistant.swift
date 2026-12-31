@@ -140,6 +140,9 @@ final class Assistant {
         desk.end()
     }
 
+    /// Work has begun that goes on by itself.
+    func handOver() { job?.commentary?.handsOver = true }
+
     private func start(on heard: Heard) -> Job {
         let (events, tell) = AsyncStream<Pilot.Event>.makeStream(), adviser = adviser(), finder = finder()
         let ask: Pilot.Ask = { [advice] helper, question, picture in

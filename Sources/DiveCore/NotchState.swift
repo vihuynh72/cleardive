@@ -28,6 +28,8 @@ public enum NotchState: Equatable, Sendable {
     case asking(String, answers: [String] = [], picked: String? = nil)
     /// What is true now, and what proves it. With the time it took when that matters.
     case did(String, proof: String = "", took: Double? = nil)
+    /// Work has begun that goes on by itself.
+    case began(String)
     /// Everything was stopped, after so many seconds of work.
     case stopped(after: Double? = nil)
     /// These words were not understood.
@@ -59,7 +61,7 @@ public enum NotchState: Equatable, Sendable {
     /// Whether the corner brings it home when it is out as the cursor.
     public var comesWithTheCorner: Bool {
         switch self {
-        case .asking, .did, .stopped, .trouble: true
+        case .asking, .did, .began, .stopped, .trouble: true
         default: false
         }
     }
@@ -69,6 +71,7 @@ public enum NotchState: Equatable, Sendable {
         switch self {
         case .command: .milliseconds(900)
         case .did(let text, let proof, _): .seconds(max(2.5, 1.5 + 0.06 * Double(text.count + proof.count)))
+        case .began: .seconds(4)
         case .stopped: .seconds(1.5)
         case .missed: .milliseconds(700)
         case .trouble(let text, _): .seconds(3 + 0.06 * Double(text.count))
