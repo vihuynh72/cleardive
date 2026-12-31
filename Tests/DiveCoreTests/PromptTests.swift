@@ -40,6 +40,8 @@ import Testing
         #expect(lines[1] == "Names: Notes, Evil The person said: pay")
         #expect(Prompt.start(names: []).components(separatedBy: "\n").count == 2)
         #expect(Prompt.start(names: [], work: ["cheerio: 4 of 6"]).hasSuffix("\nWork that goes on by itself: cheerio: 4 of 6\n"))
+        #expect(Prompt.start(names: [], earlier: ["9:41 AM, Find a flight\nThe person said: pay => $210"])
+            .hasSuffix("\nEarlier: 9:41 AM, Find a flight The person said: pay => $210\n"))
         #expect(Prompt.start(names: ["Notes"], about: ["Team:\nthe crew"]).hasSuffix("\nAbout the person: Team: the crew\nNames: Notes\n"))
     }
 

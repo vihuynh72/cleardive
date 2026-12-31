@@ -10,6 +10,15 @@ public struct Modifiers: OptionSet, Sendable {
     public static let command = Modifiers(rawValue: 8)
 }
 
+extension Modifiers {
+    /// Reads "cmd" or "cmd+shift".
+    init?(_ text: some StringProtocol) {
+        let held = text.lowercased().split(separator: "+").map { KeyChord.modifierNames[String($0)] }
+        guard !held.isEmpty, !held.contains(nil) else { return nil }
+        self = Modifiers(held.compactMap { $0 })
+    }
+}
+
 /// The numbers are the NX_KEYTYPE values that macOS gives these keys.
 public enum MediaKey: Int, Sendable {
     case volumeUp = 0, volumeDown = 1, mute = 7, playPause = 16
@@ -75,7 +84,7 @@ public struct KeyChord: Equatable, Sendable {
         return mediaKeys[plain].map { .media($0) }
     }
 
-    private static let modifierNames: [String: Modifiers] = [
+    fileprivate static let modifierNames: [String: Modifiers] = [
         "ctrl": .control, "control": .control, "alt": .option, "opt": .option, "option": .option,
         "shift": .shift, "cmd": .command, "command": .command,
     ]

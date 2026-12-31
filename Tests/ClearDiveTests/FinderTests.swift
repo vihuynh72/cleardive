@@ -34,16 +34,14 @@ import Testing
     deinit { try? FileManager.default.removeItem(at: folder) }
 
     func finder(limit: Duration = .seconds(20)) -> Finder {
-        Finder(about: AboutMe(file: folder.appending(path: "about me.txt")), limit: limit, source: ClaudePlan(
+        Finder(limit: limit, source: ClaudePlan(
             model: "any", system: "", rights: Finder.rights, program: { [folder] in folder.appending(path: "claude") }, folder: folder))
     }
 
     func text(_ name: String) -> String { (try? String(contentsOf: folder.appending(path: name), encoding: .utf8)) ?? "" }
 
-    @Test func isToldAboutThePersonAndGivesOnlyTheAnswer() async throws {
-        try "Team: the crew\n".write(to: folder.appending(path: "about me.txt"), atomically: true, encoding: .utf8)
+    @Test func givesOnlyTheAnswer() async throws {
         #expect(try await finder().answer("the tasks") == "<<< markdown\n# Tasks\n- Sam: \"print\" it\n>>>")
-        #expect(text("asked").contains(#"\n- Team: the crew\nThe question: the tasks"#))
     }
 
     @Test func aLongAnswerEndsAfterAWord() async throws {

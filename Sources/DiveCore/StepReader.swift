@@ -71,7 +71,9 @@ public struct StepReader: Sendable {
         let text = written.dropFirst(verb.count).trimmingCharacters(in: .whitespaces)
         let words = withoutStop(text).replacingOccurrences(of: ", ", with: ",").split(separator: " ")
         switch withoutStop(verb.lowercased()) {
-        case "click": return words.count == 1 ? target(words[0]).map { .click($0) } : nil
+        case "click":
+            guard (1...2).contains(words.count), let held = words.count == 1 ? [] : Modifiers(words[1]) else { return nil }
+            return target(words[0]).map { .click($0, holding: held) }
         case "double": return words.count == 1 ? target(words[0]).map { .click($0, count: 2) } : nil
         case "right": return words.count == 1 ? target(words[0]).map { .click($0, button: .right) } : nil
         case "again": return Int(withoutStop(text)).flatMap { (1...1000).contains($0) ? .again($0) : nil }

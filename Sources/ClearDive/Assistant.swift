@@ -1,4 +1,5 @@
 import DiveCore
+import Foundation
 
 /// A desk that gets ready before a request, and tidies up after it.
 @MainActor
@@ -35,6 +36,10 @@ final class Assistant {
     private(set) var state: NotchState?
     /// What was heard last, what was understood, and what is being done for it.
     private var words = "", request = "", step = ""
+    /// Everything that was said for the job, as it was understood.
+    private var said: [String] = []
+    /// What was asked for lately, and how it ended. "And the day after?" means nothing without it.
+    private var earlier: [(time: Date, what: String)] = []
 
     /// `source` is asked for every request, so that a switch to another model counts from the next one on, and so is
     /// `adviser` and `finder`. `names` are those of the apps, and `work` is how the work stands that goes on by itself.
@@ -86,6 +91,7 @@ final class Assistant {
         (words, request, step) = (heard.text, "", "")
         if let job, job.isMeant {
             job.words = heard.text
+            said.append(heard.text)
             show(.working(request: "", step: ""), nil)
             return _ = Task {
                 // It can have finished at this very moment.
@@ -95,7 +101,7 @@ final class Assistant {
             }
         }
         let job = job ?? start(on: heard)
-        (self.job, job.isMeant) = (job, true)
+        (self.job, job.isMeant, said) = (job, true, [heard.text])
         show(.working(request: "", step: ""), nil)
         desk.begin()
         Task {
@@ -121,6 +127,7 @@ final class Assistant {
 
     func stop() {
         relaxing?.cancel()
+        if isWorking { keep("The person stopped it.") }
         job?.work?.cancel()
         (job, state) = (nil, nil)
         desk.end()
@@ -134,8 +141,9 @@ final class Assistant {
             let answer = try await finder.answer(question)
             return AsyncThrowingStream { $0.yield(answer); $0.finish() }
         }
-        let job = Job(words: heard.text, pilot: Pilot(desk: desk, source: source(), names: names() + vocabulary.all, work: work(),
-                                                      about: about.facts, ask: ask) { tell.yield($0) })
+        let background = Prompt.start(names: names() + vocabulary.all, work: work(), about: about.facts,
+                                      earlier: earlier.filter { $0.time > .now - 3600 }.map(\.what))
+        let job = Job(words: heard.text, pilot: Pilot(desk: desk, source: source(), background: background, ask: ask) { tell.yield($0) })
         job.work = Task {
             let showing = Task { for await event in events { take(event, of: job) } }
             await job.pilot.run(heard.text, or: heard.second, isMeant: false)
@@ -168,6 +176,7 @@ final class Assistant {
             show(.working(request: request, step: step), nil)
         case .heard(let words):
             request = words
+            said[said.count - 1] = words
             show(.working(request: request, step: step), nil)
         case .learned(let name): vocabulary.learn(name)
         case .remembered(let fact, let said): about.remember(fact, said: said)
@@ -176,9 +185,18 @@ final class Assistant {
         // People also talk to each other, and nobody wants to read that on their screen.
         case .ignored: show(.listening, nil)
         // An answer stays for as long as it takes to read.
-        case .finished(let result): show(.did(result.isEmpty ? "Done" : result), .seconds(1.5 + 0.06 * Double(result.count)))
-        case .failed(let reason): show(.trouble(reason), .seconds(6))
+        case .finished(let result):
+            keep(result)
+            show(.did(result.isEmpty ? "Done" : result), .seconds(1.5 + 0.06 * Double(result.count)))
+        case .failed(let reason):
+            keep("It went wrong: \(reason)")
+            show(.trouble(reason), .seconds(6))
         }
+    }
+
+    private func keep(_ end: String) {
+        let time = Date.now
+        earlier = earlier.suffix(7) + [(time, "\(time.formatted(date: .omitted, time: .shortened)), \(said.joined(separator: ", then: ")) => \(end)")]
     }
 }
 

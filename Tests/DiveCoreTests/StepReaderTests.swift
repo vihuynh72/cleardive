@@ -10,6 +10,7 @@ private func read(_ answer: String) -> [Step?] {
     @Test(arguments: [
         ("click #12", .click(.control(12))), ("click 640,400", .click(.place(x: 640, y: 400))),
         ("double #12", .click(.control(12), count: 2)), ("right #12", .click(.control(12), button: .right)),
+        ("click #12 cmd", .click(.control(12), holding: .command)), ("click 640,400 Cmd+Shift.", .click(.place(x: 640, y: 400), holding: [.command, .shift])),
         ("drag #3 #9", .drag(.control(3), .control(9))),
         ("drag 10,10 200,300", .drag(.place(x: 10, y: 10), .place(x: 200, y: 300))),
         (#"type "say \"hi\"\n""#, .type("say \"hi\"\n")), ("key cmd+t", .key(try! KeyChord("cmd+t"))),
@@ -40,7 +41,7 @@ private func read(_ answer: String) -> [Step?] {
 
     @Test(arguments: [
         "click", "click #", "click #0", "click -3", "click 1.5", "click #12,15", "click 640,", "click #12 #13",
-        "click 12 times", "click #99999999999999999999", "drag #3", "type", "type hello", "type #12 \"hello\"",
+        "click 12 times", "click #12 now", "click #12 +", "click #12 cmd shift", "click #99999999999999999999", "drag #3", "type", "type hello", "type #12 \"hello\"",
         "type \"hello\" key return", "type \"a@b.c\" in \"Email\"", "type \"say \"hi\"\"", "key", "key cmd+banana", "scroll", "scroll down", "scroll down 0", "scroll down 480",
         "scroll sideways 3", "scroll down 3 there", "open", "say", "ask", "look at #12", "```click #12```", "Sure, one moment.",
     ])

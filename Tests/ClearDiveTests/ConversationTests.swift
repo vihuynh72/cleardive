@@ -63,7 +63,7 @@ private final class Tape: SoundSource {
 /// Answers according to what was said last.
 private final class PretendModel: DriverSource, Driver {
     let answer: @Sendable (String) -> String, thinking: Duration
-    let asked = Mutex<[String]>([])
+    let asked = Mutex<[String]>([]), earlier = Mutex<[Substring]>([])
 
     init(thinking: Duration = .milliseconds(20), _ answer: @escaping @Sendable (String) -> String) {
         (self.thinking, self.answer) = (thinking, answer)
@@ -75,6 +75,7 @@ private final class PretendModel: DriverSource, Driver {
     func look(_ message: String, picture: Data?) -> AsyncThrowingStream<String, Error> {
         let said = message.split(separator: "\n").last { $0.hasPrefix("The person said: ") }.map { String($0.dropFirst(17)) } ?? ""
         asked.withLock { $0.append(said) }
+        earlier.withLock { $0 += message.split(separator: "\n").filter { $0.hasPrefix("Earlier: ") } }
         return AsyncThrowingStream { stream in
             let writing = Task { [answer, thinking] in
                 try? await Task.sleep(for: thinking)
@@ -306,6 +307,23 @@ private final class PretendModel: DriverSource, Driver {
         stage.conversation.type()
         stage.conversation.type()
         #expect(stage.notch.state == .asleep && model.asked.withLock { $0.count } == 2)
+    }
+
+    /// "And the day after?" means nothing to a model that has not heard what came before.
+    @Test func theNextRequestKnowsWhatCameBefore() async {
+        let slow = PretendModel(thinking: .milliseconds(300)) { $0 == "stay" ? "" : "click #1\ndone $210" }, stage = Stage(slow)
+        for (words, done) in [("find a flight", 1), ("and to Rome", 2), ("the day after", 3)] {
+            stage.conversation.type()
+            stage.conversation.take(typed: words)
+            if done == 2 {
+                #expect(await stage.soon { slow.asked.withLock { $0.count } == 2 })
+                stage.conversation.toggle()
+            } else {
+                #expect(await stage.soon { stage.notch.state == .did("$210") })
+            }
+        }
+        let ends = slow.earlier.withLock { $0 }.map { String($0.drop { $0 != "," }) }
+        #expect(ends == [", find a flight => $210", ", find a flight => $210", ", and to Rome => The person stopped it."])
     }
 
     /// The microphone closes, and the work goes on.

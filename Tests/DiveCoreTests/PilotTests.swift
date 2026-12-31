@@ -118,8 +118,8 @@ private final class ScriptedModel: DriverSource, Driver {
         let ask = helper((2, "Click Two, and"), (2, " paste.\n<<"), (2, "<\nimport"), (4, " bpy\n>>>"), model: model) { question in
             asked.withLock { $0.append(question) }
         }
-        await Pilot(desk: desk, source: model, ask: ask) { [events] in events.add($0) }.run("build a house")
-        #expect(asked.withLock { $0.count == 1 && $0[0].hasPrefix("The person said: build a house\nThe quick model asks: How do I build it?\nApp: Pretend") })
+        await Pilot(desk: desk, source: model, background: "About the person: Style: small\n", ask: ask) { [events] in events.add($0) }.run("build a house")
+        #expect(asked.withLock { $0.count == 1 && $0[0].hasPrefix("About the person: Style: small\nThe person said: build a house\nThe quick model asks: How do I build it?\nApp: Pretend") })
         #expect(desk.done.withLock { $0 } == [.click(.control(1)), .click(.control(2)), .paste(Answer.Text("import bpy"))])
         // It did not look again and again meanwhile.
         let looks = model.asked.withLock { $0 }
@@ -160,7 +160,7 @@ private final class ScriptedModel: DriverSource, Driver {
 
     @Test func learnsANameThatWasMisheard() async {
         let desk = PretendDesk(), model = ScriptedModel("look", "heard Open Paradise\nlearn Paradise\nopen Paradise\ndone Opened")
-        await Pilot(desk: desk, source: model, names: ["Notes", "Superset"]) { [events] in events.add($0) }.run("open pair of dice")
+        await Pilot(desk: desk, source: model, background: Prompt.start(names: ["Notes", "Superset"])) { [events] in events.add($0) }.run("open pair of dice")
         #expect(events.list.contains(.heard("Open Paradise")) && events.list.contains(.learned("Paradise")))
         #expect(desk.done.withLock { $0 } == [.open("Paradise")])
         // The names come along once.
