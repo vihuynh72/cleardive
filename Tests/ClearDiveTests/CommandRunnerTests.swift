@@ -6,6 +6,46 @@ import Testing
 @MainActor @Suite(.onAScreen) struct CommandRunnerTests {
     let recorder = HandsTests.Recorder()
 
+    /// Three buttons, and where each of them is by now.
+    private func numbered(_ names: [String], now: CGRect? = nil) async -> CommandRunner {
+        let frames = names.indices.map { CGRect(x: 100, y: 100 + Double($0) * 50, width: 80, height: 30) }
+        let panel = AgentCursorTests.Unseen(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
+        let numbers = Numbers(panel: panel) { now ?? frames[$0 - 1] }
+        await numbers.show(zip(names, frames).map { Control(kind: "button", name: $0, frame: $1) }, in: CGRect(x: 0, y: 0, width: 800, height: 600), on: .zero)
+        return CommandRunner(runner: Runner(gate: recorder.gate, hands: Hands(gate: recorder.gate, output: recorder.take), watch: nil), numbers: numbers)
+    }
+    private var clicks: [CGPoint] { recorder.all.filter { $0.type == .leftMouseDown }.map(\.location) }
+
+    @Test func clicksTheNumberThatWasSaid() async throws {
+        let commands = await numbered(["Search", "Close", "Delete"])
+        await #expect(throws: ActionError.refused("There is no number 4.")) { try await commands.run(.pick(4)) }
+        try await commands.run(.pick(2))
+        #expect(clicks == [CGPoint(x: 140, y: 165)] && !commands.numbers.isShown)
+        // The page has moved a little in between.
+        try await numbered(["Search"], now: CGRect(x: 300, y: 300, width: 80, height: 30)).run(.pick(1))
+        #expect(clicks.last == CGPoint(x: 340, y: 315))
+    }
+
+    @Test func aFinalOneCanStillBeStopped() async throws {
+        let commands = await numbered(["Search", "Close", "Delete"]), start = ContinuousClock.now
+        let deleting = Task { try await commands.run(.pick(3)) }
+        try await Task.sleep(for: .milliseconds(200))
+        commands.stop()
+        await #expect(throws: ActionError.stopped) { try await deleting.value }
+        #expect(clicks.isEmpty && start.duration(to: .now) >= .milliseconds(600))
+    }
+
+    @Test func numbersLeaveWhenThePageMoves() async throws {
+        var y = 100.0
+        let numbers = Numbers(panel: AgentCursorTests.Unseen(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)) { _ in CGRect(x: 100, y: y, width: 80, height: 30) }
+        await numbers.show([Control(kind: "link", name: "Home", frame: CGRect(x: 100, y: 100, width: 80, height: 30))], in: CGRect(x: 0, y: 0, width: 800, height: 600), on: .zero)
+        try await Task.sleep(for: .milliseconds(700))
+        #expect(numbers.isShown)
+        y = 60
+        for _ in 0..<100 where numbers.isShown { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(!numbers.isShown)
+    }
+
     @Test func aNewCommandEndsTheOneBefore() async throws {
         let hands = Hands(gate: recorder.gate, output: recorder.take)
         let commands = CommandRunner(runner: Runner(gate: recorder.gate, hands: hands, watch: nil))

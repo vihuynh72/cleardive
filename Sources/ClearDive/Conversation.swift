@@ -303,6 +303,7 @@ final class Conversation {
     private func close(showing last: NotchState) {
         parts.mouth()?.hush()
         dictatesNext = false
+        commands.numbers.hide()
         stopListening()
         assistant.stop()
         commands.stop()
@@ -448,6 +449,7 @@ final class Conversation {
     /// A request, or the wish to dictate.
     private func ask(_ heard: Heard) {
         if !assistant.isWorking, scribe == nil, let first = Dictation.begun(by: heard.text) { return dictate(first) }
+        commands.numbers.hide()
         assistant.hear(heard)
     }
 
@@ -460,6 +462,7 @@ final class Conversation {
     }
 
     private func match(_ text: String) -> Command? {
+        if commands.numbers.isShown, let pick = CommandMatcher.pick(in: text) { return pick }
         let command = CommandMatcher.match(text, isApp: commands.apps.has) { engines.named($0) != nil }
         // In a call they mean their microphone, and only the AI finds the button for that.
         return [.mute, .unmute].contains(command) && parts.isInACall() ? nil : command
@@ -577,6 +580,11 @@ final class Conversation {
             tell(jobs.resting.isEmpty ? jobs.news : command.summary)
             return jobs.goOnAll()
         default: break
+        }
+        // They stand where things were before.
+        switch command {
+        case .pick, .scroll: break
+        default: commands.numbers.hide()
         }
         let mine = latest, wasOpen = isOpen
         // Its word would close the title of the work for a moment, and what it does can be seen or heard anyway.

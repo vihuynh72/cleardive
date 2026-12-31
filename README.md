@@ -12,6 +12,7 @@ Say what you want done. Commands it knows run at once, on your Mac, without any 
 | "open YouTube", "go to Gmail" | It opens a well-known site, in the browser that is in front |
 | "next tab", "new tab", "close tab", "tab three" | It changes tabs |
 | "left half", "maximize the window", "minimize" | It moves the window in front |
+| "show numbers", then "seven", "double click 12" or "right click 30" | It puts a number on everything that can be clicked, for what has no name, and clicks the one you say |
 | "go back", "undo", "copy", "paste", "refresh the page", "zoom in" | What the words say |
 | "press enter", "press command S" | It presses any key |
 | "play", "pause", "volume forty", "mute" | It changes what you hear |
