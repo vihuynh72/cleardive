@@ -13,3 +13,17 @@ Copyright 2026 Reactor Technologies, Inc. [Apache License 2.0](LICENSES/Apache-2
 Copyright 2026 FlashCUA contributors. [Apache License 2.0](LICENSES/Apache-2.0.txt). <https://github.com/Pranjal2041/FlashCUA>
 
 - `Sources/ClearDive/Hands.swift`: how fast events can be posted, how modifiers are held, and typing in pieces.
+
+# What the app uses
+
+## FluidAudio
+
+Copyright Fluid Inference. [Apache License 2.0](LICENSES/Apache-2.0.txt). <https://github.com/FluidInference/FluidAudio>
+
+Built into the app to run the speech model.
+
+## Parakeet Unified EN 0.6B
+
+By NVIDIA, converted to Core ML by Fluid Inference. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). <https://huggingface.co/FluidInference/parakeet-unified-en-0.6b-coreml>
+
+The speech model. The app downloads it at the first start; it is not part of this repository.
