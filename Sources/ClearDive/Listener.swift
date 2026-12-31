@@ -22,6 +22,8 @@ enum ListenerEvent: Equatable, Sendable {
 actor Listener {
     /// Everything that happens, in order, for one reader.
     nonisolated let events: AsyncStream<ListenerEvent>
+    /// How loud it is, a few hundredths of a second after it was heard and long before the words are known.
+    nonisolated let meter = VoiceMeter()
 
     private let report: AsyncStream<ListenerEvent>.Continuation
     // This encoder decodes 160 ms at a time and looks 160 ms ahead. Greedy decoding shows
@@ -66,8 +68,9 @@ actor Listener {
         let (audio, feed) = AsyncStream<[Float]>.makeStream()
         let converter = SpeechConverter()
         let microphone = Microphone(
-            onAudio: {
-                let samples = converter.convert($0)
+            onAudio: { [meter] sound, rate in
+                let samples = converter.convert(sound, from: rate)
+                meter.hear(samples, at: Date.timeIntervalSinceReferenceDate)
                 tape?(samples)
                 feed.yield(samples)
             },
@@ -122,8 +125,14 @@ actor Listener {
         var wasSpeaking = false
         do {
             try await recognizer.reset()
+            var isOpen = false
             for await samples in audio where !samples.isEmpty {
-                recent = (recent + samples).suffix(SpeechTurns.sampleRate)
+                // Only the first sound proves that the microphone works.
+                if !isOpen { report.yield(.open) }
+                isOpen = true
+                // The recognizer works in steps of 160 ms and can miss a whole sentence that begins at the edge of one.
+                // Heard in small pieces they all begin at the same place in a step, and 0.94 s keeps that off the edge.
+                recent = (recent + samples).suffix(SpeechTurns.sampleRate * 94 / 100)
                 let step = turns.hear(samples, text: text)
                 switch step {
                 case .waiting:
@@ -167,22 +176,19 @@ actor Listener {
     }
 }
 
-/// Turns buffers from any input device into the 16 kHz mono samples the recognizer needs.
-/// It keeps its converter between buffers, so there is no click where two of them meet.
+/// Changes sound from any sample rate to the 16 kHz the recognizer needs.
+/// It keeps its converter between calls, so there is no click where two pieces meet.
 /// Only the thread that delivers the audio calls `convert`.
 final class SpeechConverter: @unchecked Sendable {
     private static let format = AVAudioFormat(standardFormatWithSampleRate: Double(SpeechTurns.sampleRate), channels: 1)!
     private var converter: AVAudioConverter?
 
-    func convert(_ input: AVAudioPCMBuffer) -> [Float] {
-        guard let buffer = Self.mono(input) else { return [] }
-        if converter?.inputFormat != buffer.format {
-            converter = AVAudioConverter(from: buffer.format, to: Self.format)
-        }
-        let ratio = Self.format.sampleRate / buffer.format.sampleRate
-        let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 256
+    func convert(_ samples: [Float], from rate: Double) -> [Float] {
+        guard let from = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1) else { return [] }
+        if converter?.inputFormat != from { converter = AVAudioConverter(from: from, to: Self.format) }
+        let capacity = AVAudioFrameCount(Double(samples.count) * Self.format.sampleRate / rate) + 256
         guard let converter, let output = AVAudioPCMBuffer(pcmFormat: Self.format, frameCapacity: capacity) else { return [] }
-        var unread: AVAudioPCMBuffer? = buffer
+        var unread: AVAudioPCMBuffer? = Self.buffer(of: samples, in: from)
         converter.convert(to: output, error: nil) { _, status in
             defer { unread = nil }
             status.pointee = unread == nil ? .noDataNow : .haveData
@@ -191,22 +197,7 @@ final class SpeechConverter: @unchecked Sendable {
         return Array(UnsafeBufferPointer(start: output.floatChannelData![0], count: Int(output.frameLength)))
     }
 
-    /// Adds all channels up. An audio interface has many, with a voice on only one of them, and
-    /// AVAudioConverter makes silence of more than two.
-    private static func mono(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
-        guard buffer.format.channelCount > 1 else { return buffer }
-        guard let channels = buffer.floatChannelData,
-              let format = AVAudioFormat(standardFormatWithSampleRate: buffer.format.sampleRate, channels: 1),
-              let mono = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: buffer.frameCapacity) else { return nil }
-        mono.frameLength = buffer.frameLength
-        let sum = mono.floatChannelData![0]
-        for frame in 0..<Int(buffer.frameLength) {
-            sum[frame] = (0..<Int(buffer.format.channelCount)).reduce(0) { $0 + channels[$1][frame * buffer.stride] }
-        }
-        return mono
-    }
-
-    static func buffer(of samples: [Float]) -> AVAudioPCMBuffer {
+    static func buffer(of samples: [Float], in format: AVAudioFormat = format) -> AVAudioPCMBuffer {
         let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count))!
         buffer.frameLength = buffer.frameCapacity
         samples.withUnsafeBufferPointer { buffer.floatChannelData![0].update(from: $0.baseAddress!, count: samples.count) }
