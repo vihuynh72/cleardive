@@ -107,9 +107,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 }
 
 private extension String {
-    /// One line, and not a long one, because a menu grows as wide as its longest line.
+    /// One line without a full stop, and not a long one, because a menu grows as wide as its longest line.
     var short: String {
-        let line = split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let all = split(whereSeparator: \.isWhitespace).joined(separator: " "), line = all.hasSuffix(".") ? String(all.dropLast()) : all
         return line.count > 38 ? line.prefix(36) + "…" : line
     }
 }

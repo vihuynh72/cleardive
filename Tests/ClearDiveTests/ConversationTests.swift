@@ -131,7 +131,7 @@ private final class PretendModel: DriverSource, Driver {
     private(set) var conversation: Conversation!
     private var desk: PretendDesk!, escape: (@MainActor () -> Void)?
 
-    init(_ models: PretendModel...) {
+    init(_ models: PretendModel..., isNew: Bool = false) {
         let folder = FileManager.default.temporaryDirectory.appending(path: "conversation-\(UUID())")
         let engines = PretendEngines(defaults: Memory(), keychain: Keychain(service: "app.cleardive.tests.none"))
         engines.models = models
@@ -147,7 +147,7 @@ private final class PretendModel: DriverSource, Driver {
             runner: { [weak self] in self?.escape = $0; return Runner(gate: gate, hands: hands, watch: nil) },
             desk: { [weak self] in let desk = PretendDesk($0); self?.desk = desk; return desk },
             isAllowed: { true }, log: WorkLog(folder: folder), vocabulary: Words(file: folder.appending(path: "words.txt")),
-            about: AboutMe(file: folder.appending(path: "about me.txt"))))
+            about: AboutMe(file: folder.appending(path: "about me.txt")), isNew: { _ in isNew }))
     }
 
     var done: Int { desk.done.count }
@@ -394,6 +394,16 @@ private final class PretendModel: DriverSource, Driver {
         #expect(stage.notch.state == .asking("Which one?", answers: ["Top", "Bottom"], picked: "Top"))
         #expect(await stage.soon { stage.done == 1 && stage.says == "Ok" })
         #expect(model.asked.withLock { $0 } == ["open the story", "Top"])
+    }
+
+    @Test func theFirstTimesItSaysHowToBeginAndHowToEnd() async {
+        let stage = Stage(PretendModel(thinking: .milliseconds(100)) { _ in "click #1\nsay Opening the story\nlook" }, isNew: true)
+        await stage.open()
+        #expect(stage.says == "Say what you want")
+        await stage.say("open the story")
+        #expect(await stage.soon { stage.notch.copy.rows.map(\.text) == ["Opening the story", "Say “stop” to end it"] })
+        stage.conversation.toggle()
+        #expect(await stage.soon { stage.notch.state == .listening() })
     }
 
     @Test func aCommandShowsItsWordAndNothingOpens() async {

@@ -15,6 +15,12 @@ final class Conversation {
         var isAllowed: @MainActor () -> Bool = { Permissions.here().allowed.isSuperset(of: [.control, .microphone]) }
         var log = WorkLog()
         var vocabulary = Words(), about = AboutMe()
+        /// Whether something happens for one of the first five times, so that the notch says more about it.
+        var isNew: @MainActor (_ what: String) -> Bool = { what in
+            let count = UserDefaults.standard.integer(forKey: what)
+            if count < 5 { UserDefaults.standard.set(count + 1, forKey: what) }
+            return count < 5
+        }
     }
 
     private let parts: Parts
@@ -33,6 +39,8 @@ final class Conversation {
     private var isOpen = false
     /// Whether sound has arrived since the last click.
     private var isHearing = false
+    /// How to begin, until something was said.
+    private var hint = ("", "")
     private var isMidSentence = false
     /// Nothing covers the field while the person types.
     private var isTyping = false
@@ -65,7 +73,7 @@ final class Conversation {
         assistant = Assistant(desk: parts.desk?(runner) ?? mac, log: parts.log, vocabulary: parts.vocabulary,
                               names: { [apps = commands.apps] in apps.all },
                               work: { jobs.runners.suffix(5).map { "\($0.news), in \($0.record.project.path)" } },
-                              model: { engines.chosen.name }, source: {
+                              model: { engines.chosen.name }, tip: { [weak self] in self?.tip ?? "" }, source: {
             mac.showsScreen = engines.maySeeScreen
             return engines.source
         }, adviser: { engines.makeAdviser() }, finder: { engines.makeFinder() }, about: parts.about) { [weak self] in self?.show($0) }
@@ -78,6 +86,7 @@ final class Conversation {
         notch.onAnswer = { [weak self] in self?.answer($0) }
         Task { for await event in listener.events { take(event) } }
         setup.onOpen = { [weak self] in self?.close() }
+        setup.onReady = { [weak self] in self?.open(with: ("It is ready. Try it", "Say “open Safari”")) }
         jobs.onEnd = { [weak self] in self?.announce($0) }
         jobs.onChange = { [weak self] in self?.showJobs() }
         getReady()
@@ -146,12 +155,13 @@ final class Conversation {
         }
     }
 
-    private func open() {
+    private func open(with hint: (String, String)? = nil) {
         guard parts.isAllowed(), !setup.isUnderway else { return setup.open() }
         isOpen = true
         unloading?.cancel()
         commands.apps.refresh()
         Task { await engines.refresh() }
+        self.hint = hint ?? (check == nil && parts.isNew("listenings") ? ("Say what you want", "Such as “open the top story”") : ("", ""))
         show(resting)
         getReady()
         // Whoever reads one command after the other aloud does not go on with the last one.
@@ -215,7 +225,7 @@ final class Conversation {
             sentence.goOn()
             assistant.hold()
         case .said(let heard, let sound, let isMore):
-            (isMidSentence, isAnswered) = (false, false)
+            (isMidSentence, isAnswered, hint) = (false, false, ("", ""))
             sentences += 1
             let mine = sentences, known = meaning
             meaning = nil
@@ -384,11 +394,14 @@ final class Conversation {
         tell(Command.model(engine.name).summary)
     }
 
+    /// Nothing else says how to end it. By voice only where somebody listens.
+    private var tip: String { !parts.isNew("requests") ? "" : isOpen ? "Say “stop” to end it" : "Click to stop" }
+
     /// What the notch shows while nothing is going on.
     private var resting: NotchState {
         guard isOpen else { return assistant.state ?? .asleep }
-        guard isHearing else { return .listening(isReady: false) }
-        return check?.state() ?? assistant.state ?? .listening()
+        guard isHearing else { return .listening(hint.0, such: hint.1, isReady: false) }
+        return check?.state() ?? assistant.state ?? .listening(hint.0, such: hint.1)
     }
 
     /// Some states make room again after a while, unless something newer is on show.

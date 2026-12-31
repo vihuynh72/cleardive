@@ -19,10 +19,12 @@ public struct Commentary: Sendable {
     /// What it was asked for goes on by itself when the request is over.
     public var handsOver = false
     private var end: NotchState?
-    private let model: String
+    private let model: String, tip: String
 
-    /// `model` is the one that has to answer.
-    public init(_ wish: String, at now: Double, model: String) { (self.wish, start, self.model) = (wish, now, model) }
+    /// `model` is the one that has to answer. `tip` stands below the title until there is more to say.
+    public init(_ wish: String, at now: Double, model: String, tip: String = "") {
+        (self.wish, start, self.model, self.tip) = (wish, now, model, tip)
+    }
 
     /// How long it has worked, without the pauses.
     public func elapsed(at now: Double) -> Double { (pausedAt ?? now) - start }
@@ -91,7 +93,7 @@ public struct Commentary: Sendable {
             return .working(careful, part: text ?? part ?? "", since: start)
         }
         guard let name = name(at: now) else { return .thinking(since: start, model: now < start + 5 ? nil : model) }
-        return .working(name, part: part ?? "", since: start)
+        return .working(name, part: part ?? tip, since: start)
     }
 
     /// The title usually comes right after the first step. When it does not, the person's own words have to do.

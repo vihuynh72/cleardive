@@ -13,7 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let notch = NotchPanel()
         let conversation = Conversation(notch: notch.model, setup: notch.setup, engines: engines, jobs: jobs)
         notch.onClick = conversation.toggle
-        notch.onSecondClick = conversation.type
+        notch.onType = conversation.type
         notch.field.onEnd = conversation.take(typed:)
         notch.setup.openIfNeeded()
         jobs.resume()
@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = StatusMenu.icon
         item.menu = menu.menu
+        notch.menu = menu.menu
         (self.notch, self.conversation, self.menu, statusItem) = (notch, conversation, menu, item)
     }
 

@@ -64,7 +64,9 @@ final class SetupGuide: ObservableObject {
         guard !isUnderway else { return goOn() }
         Task {
             await check()
-            if report.next == nil { goOn() } else { notch.state = .setup }
+            guard report.next == nil else { return notch.state = .setup }
+            // Whoever only looks whether all is well does not want to talk now.
+            if !unfinished, await parts.controlWorks() { await say(.did("Everything is allowed")) } else { goOn() }
         }
     }
 
@@ -147,11 +149,13 @@ final class SetupGuide: ObservableObject {
         guide = nil
         if works { unfinished = false }
         guard notch.state.isResting else { return }
-        if works { return onReady() }
-        let trouble = NotchState.trouble("It is not ready yet. Quit Clear Dive and open it again")
-        notch.state = trouble
-        await pause(6)
-        if notch.state == trouble { notch.state = .asleep }
+        if works { onReady() } else { await say(.trouble("It is not ready yet. Quit Clear Dive and open it again")) }
+    }
+
+    private func say(_ state: NotchState) async {
+        notch.state = state
+        await pause((state.stay ?? .zero) / .seconds(1))
+        if notch.state == state { notch.state = .asleep }
     }
 
     /// Hands over to a new copy of the app, which gets the new answers.

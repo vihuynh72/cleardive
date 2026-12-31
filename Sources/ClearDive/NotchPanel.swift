@@ -20,6 +20,8 @@ final class NotchModel: ObservableObject {
     var level: (Double) -> Double = { _ in 0 }
     /// Somebody has pressed one of the answers.
     var onAnswer: (String) -> Void = { _ in }
+    /// Says something to a person who cannot see the notch.
+    var announce: (String) -> Void = { AccessibilityNotification.Announcement($0).post() }
 
     /// What the notch says from now on. While the corner is on its way home with it, the notch still shows what was before.
     private(set) var copy = NotchCopy(.asleep, room: 0) { _, _ in 0 }
@@ -29,6 +31,7 @@ final class NotchModel: ObservableObject {
     /// When it was drawn once because something had come to rest or the clock went on.
     @Published private var still = 0.0
     private var watching: Task<Void, Error>?, arriving: Task<Void, Error>?, waiting: Task<Void, Error>?
+    private var announced: String?
 
     func moment(at time: Date, reduceMotion: Bool) -> NotchMoment {
         // A picture can be meant for a time just before the state it shows.
@@ -69,6 +72,7 @@ final class NotchModel: ObservableObject {
 
     private func note() {
         copy = NotchCopy(state, jobs: jobs, typed: typed, isPointerOn: isPointerOn, room: NotchFace.room(in: layout.closed), width: NotchFace.width)
+        speak()
         guard isCornerOut, state.comesWithTheCorner, events.last!.state != state else { return draw() }
         // In case it does not come.
         waiting = waiting ?? Task {
@@ -107,6 +111,16 @@ final class NotchModel: ObservableObject {
             guard moves || state.mayHear else { return }
         }
     }
+
+    /// Each thing is said once: what it does, a question, a result, and what went wrong.
+    private func speak() {
+        if let news = state.news {
+            if news != announced { announce(news) }
+            announced = news
+        } else if copy.rows.isEmpty {
+            announced = nil
+        }
+    }
 }
 
 /// The app's face: a black shape that covers the notch and grows out of it.
@@ -115,8 +129,10 @@ final class NotchModel: ObservableObject {
 final class NotchPanel {
     let model = NotchModel()
     let setup: SetupGuide
-    /// What a click on the notch does, and one with the second button.
-    var onClick = {}, onSecondClick = {}
+    /// What a click on the notch does, and one on "Type instead".
+    var onClick = {}, onType = {}
+    /// Everything else. The menu bar can be too full to show it, so the notch leads there too: its corner, and the second button.
+    var menu: NSMenu?
     let field = TypingField()
     private let panel = NonKeyPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                                     backing: .buffered, defer: false)
@@ -135,8 +151,9 @@ final class NotchPanel {
         // Before the view exists, or it would slide in from the corner at launch.
         place()
         let view = FirstClickHostingView(rootView: NotchView(model: model, setup: setup, click: { [weak self] in self?.onClick() },
-                                                             type: { [weak self] in self?.onSecondClick() }, send: field.send))
-        view.secondClick = { [weak self] in self?.onSecondClick() }
+                                                             type: { [weak self] in self?.onType() }, send: field.send,
+                                                             more: { [weak self] in self?.openMenu() }))
+        view.secondClick = { [weak self] in self?.openMenu() }
         panel.contentView = view
         field.onGrow = { [model] in model.typed = $0 }
         // One turn later, when the notch knows how many lines stand above the field.
@@ -147,6 +164,17 @@ final class NotchPanel {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.place() }
         }
+    }
+
+    /// Below the open notch, flush with its right edge.
+    private func openMenu() {
+        guard let menu else { return }
+        // Whoever is quick clicks before it has opened under the pointer.
+        if model.state == .asleep { model.state = setup.isUnderway ? .halfway : .peek }
+        // Its width depends on what it says today.
+        menu.delegate?.menuNeedsUpdate?(menu)
+        menu.popUp(positioning: nil, at: CGPoint(x: panel.frame.midX + model.size.width / 2 - menu.size.width,
+                                                 y: panel.frame.maxY - model.size.height - 6), in: nil)
     }
 
     private func openField() {
@@ -188,7 +216,7 @@ private final class FirstClickHostingView<Content: View>: NSHostingView<Content>
 private struct NotchView: View {
     @ObservedObject var model: NotchModel
     @ObservedObject var setup: SetupGuide
-    let click: () -> Void, type: () -> Void, send: () -> Void
+    let click: () -> Void, type: () -> Void, send: () -> Void, more: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -230,6 +258,7 @@ private struct NotchView: View {
             }
             let side = NotchFace.corner, corner = CGRect(x: model.size.width - side, y: model.size.height - side, width: side, height: side)
             if case .typing = model.state { place("Send", corner, send) }
+            if [.peek, .halfway].contains(model.state) { place("Menu", corner, more) }
             // It hangs out below the notch, and whoever aims at the one lit thing there means it.
             if model.state.isUnderway, !model.isCornerOut { place("Stop", corner.offsetBy(dx: 0, dy: 16), click) }
         }

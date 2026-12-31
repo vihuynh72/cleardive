@@ -238,13 +238,14 @@ struct NotchDrawing {
 
     // MARK: The corner
 
-    private enum Sign { case check, stop, send, question, trouble }
+    private enum Sign { case check, stop, send, question, trouble, menu }
 
     /// Its colour and what stands on it. Nil where the notch has none of its own.
     private func look(_ event: NotchMoment.Event) -> (color: Color, sign: Sign?)? {
         switch event.state {
         case .asleep, .setup: nil
-        case .peek, .halfway, .loading, .listening(_, _, isReady: false): (Ink.hairline, nil)
+        case .peek, .halfway: (Ink.hairline, .menu)
+        case .loading, .listening(_, _, isReady: false): (Ink.hairline, nil)
         case .listening, .command, .thinking, .working, .paused, .asking(_, _, picked: .some), .began, .reading: (Ink.lime, nil)
         case .typing: (Ink.lime, .send)
         case .asking: (Ink.lime, .question)
@@ -278,7 +279,7 @@ struct NotchDrawing {
         var over = c
         over.opacity *= part(of: 0.12, from: -1 / 60)
         over.fill(piece, with: .color(look.color))
-        var inside = c, ink = Ink.onLime
+        var inside = c, ink = look.sign == .menu ? Ink.muted : Ink.onLime
         inside.clip(to: piece)
         if case .loading(let part) = current.state {
             inside.fill(Path(frame.divided(atDistance: frame.height * part, from: .maxYEdge).slice), with: .color(Ink.lime))
@@ -305,6 +306,8 @@ struct NotchDrawing {
         case .check:
             let drawn = m.reduceMotion ? 1 : part(of: 0.14, from: 0.04)
             c.stroke(Block.check.trimmedPath(from: 0, to: drawn), with: .color(color), lineWidth: 2)
+        case .menu:
+            for x in [4, 8.5, 13] { c.fill(Path(CGRect(x: x, y: 8.5, width: 2.5, height: 2.5)), with: .color(color)) }
         case .stop: c.fill(Path(CGRect(x: 6, y: 6, width: 7.5, height: 7.5)), with: .color(color))
         case .send:
             let key = Path { p in

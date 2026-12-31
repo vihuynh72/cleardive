@@ -15,6 +15,7 @@ import Testing
 
     private func model() -> NotchModel {
         let model = NotchModel()
+        model.announce = { _ in }
         model.layout = NotchLayout(screenWidth: 1512, left: 663.5, right: 663.5, inset: 32, menuBar: 33)
         return model
     }
@@ -112,4 +113,14 @@ import Testing
         #expect(await soon { !model.isMoving })
     }
 
+    @Test func saysEachThingOnce() {
+        let model = model()
+        var said: [String] = []
+        model.announce = { said.append($0) }
+        for _ in 0..<2 {
+            for state in [.listening(), .thinking(since: 0), .working("Opening it", since: 0), .working("Opening it", part: "Page 2", since: 0), .paused("Opening it", after: 2),
+                          .working("Opening it", since: 0), .asking("Which?", answers: ["A", "B"]), .did("It is open")] as [NotchState] { model.state = state }
+        }
+        #expect(said == ["Opening it", "Which?, A, B", "It is open", "Opening it", "Which?, A, B", "It is open"])
+    }
 }
