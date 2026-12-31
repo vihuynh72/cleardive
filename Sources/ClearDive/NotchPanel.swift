@@ -55,9 +55,12 @@ final class NotchPanel {
     }
 }
 
-private final class NonKeyPanel: NSPanel {
+final class NonKeyPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+
+    /// macOS would push it below the menu bar whenever it sits lower than that, as it does while the setup card is open.
+    override func constrainFrameRect(_ frame: NSRect, to screen: NSScreen?) -> NSRect { frame }
 }
 
 /// Lets a click act at once in a window that is not key.
