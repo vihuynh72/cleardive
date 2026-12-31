@@ -23,8 +23,10 @@ public enum CommandMatcher {
 
     private static func read(_ said: Words, isApp: (String) -> Bool) -> Reading? {
         let words = trimmed(said, start: openers)
-        // A stop counts on its own, after another stop and after any other command.
-        if let before = beforeStop(words), before.isEmpty || read(before, isApp: isApp) != nil {
+        // A stop counts on its own, after another stop and after any other command. After a request it needs a pause that
+        // can be heard, as in "send it. No, stop", because "tell Sam to stop" is none.
+        if let (before, stop) = beforeStop(words), before.isEmpty || read(before, isApp: isApp) != nil
+            || before.last!.endsSentence && stop.contains("stop") {
             return Reading(command: .stop, isClosed: true)
         }
         let asked = onlyOnce(trimmed(words, end: closers))
@@ -103,11 +105,11 @@ public enum CommandMatcher {
         "hold up", "hold it", "hang on", "hang on a second", "hang on a sec",
     ]
 
-    /// What was said before the stop at the end, or nil when the text does not end in a stop.
-    private static func beforeStop(_ words: Words) -> Words? {
+    /// The stop at the end and what was said before it, or nil when the text does not end in a stop.
+    private static func beforeStop(_ words: Words) -> (before: Words, stop: String)? {
         let said = trimmed(words, end: stopFillers)
         guard let n = [4, 3, 2, 1].first(where: { stops.contains(phrase(said.suffix($0))) }) else { return nil }
-        return trimmed(said.dropLast(n), end: stopFillers)
+        return (trimmed(said.dropLast(n), end: stopFillers), phrase(said.suffix(n)))
     }
 
     // MARK: - Phrases

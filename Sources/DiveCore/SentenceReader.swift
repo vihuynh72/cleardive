@@ -6,12 +6,16 @@ public struct SentenceReader: Sendable {
         case unsure
         /// The rest of a sentence that was already carried out.
         case done
+        /// The sentence is over, and after the command that was carried out early came something else.
+        case rest(String)
         /// The sentence is over and is not a command.
         case unknown
     }
 
     /// Whether nothing else that is said in this sentence matters.
     public private(set) var isDone = false
+    /// How many words the command had that was carried out early.
+    private var used = 0
     private var isMore = false
 
     public init() {}
@@ -47,11 +51,19 @@ public struct SentenceReader: Sendable {
             if !isOver { isDone = CommandMatcher.match(words, isApp: isApp) == .stop }
             return !isDone ? isOver ? .unknown : .unsure : wasStopped ? .done : .command(.stop)
         }
-        guard !isDone else { return .done }
+        if isDone {
+            let rest = words.split(separator: " ").dropFirst(used)
+            let says = rest.contains { !Self.fillers.contains($0.lowercased().filter(\.isLetter)) }
+            return isOver && says ? .rest(rest.joined(separator: " ")) : .done
+        }
         guard isOver || CommandMatcher.isSafeEarly(words, isApp: isApp),
               let command = CommandMatcher.match(words, isApp: isApp) else { return isOver ? .unknown : .unsure }
         // After a stop the sentence stays open, so that "stop the music" can still pause it.
         isDone = command != .stop
+        used = words.split(separator: " ").count
         return .command(command)
     }
+
+    /// What people add to a command without asking for more.
+    private static let fillers: Set = ["", "and", "then", "please", "now", "for", "me", "thanks", "thank", "you", "okay", "ok", "um", "uh"]
 }

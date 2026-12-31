@@ -260,6 +260,14 @@ private final class PretendModel: DriverSource, Driver {
         #expect(await stage.soon { stage.done == 1 })
     }
 
+    @Test func bothHalvesOfASentenceCount() async {
+        let stage = Stage(click)
+        await stage.open()
+        await stage.say("scroll down a bit and open the second story")
+        #expect(await stage.soon { stage.done == 1 })
+        #expect(click.asked.withLock { $0 } == ["and open the second story"])
+    }
+
     @Test func aStopRightAfterARequestEndsIt() async {
         let slow = PretendModel(thinking: .milliseconds(400)) { _ in "click #1\ndone Ok" }, stage = Stage(slow)
         await stage.open()
