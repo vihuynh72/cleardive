@@ -55,6 +55,9 @@ class Engines {
         return ClaudePlan(model: "claude-opus-5-6", effort: "low", system: Prompt.advice, keepsOneReady: false)
     }
 
+    /// Looks things up for the chosen one. It goes to Claude, whatever is chosen, and only on the plan.
+    func makeFinder() -> Finder? { chosen.kind == .claudePlan ? Finder() : nil }
+
     var chosen: Engine { saved.chosen }
 
     /// Whether the chosen one gets pictures of the screen.

@@ -67,7 +67,7 @@ private func read(_ answer: String) -> [Step?] {
     static func isHarmless(_ line: String) -> Bool {
         switch read(line).first ?? nil {
         case .none, .look, .careful, .say, .ask, .done, .ignore, .heard, .learn("NAME"), .type("TEXT"), .open("NAME"),
-             .work("PROJECT", "TEXT"), .consult(_, "QUESTION"), .paste: true
+             .work("PROJECT", "TEXT"), .consult(_, "QUESTION"), .remember("SUBJECT: FACT"), .paste: true
         default: false
         }
     }

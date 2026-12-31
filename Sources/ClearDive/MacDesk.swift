@@ -184,7 +184,7 @@ final class MacDesk: WorkingDesk {
             app = opened
         case .work(let project, let wish): try work(project, wish)
         // Those are words for the person, which the loop passes on itself.
-        case .careful, .look, .say, .ask, .done, .ignore, .heard, .learn, .consult: break
+        case .careful, .look, .say, .ask, .done, .ignore, .heard, .learn, .remember, .consult: break
         }
     }
 
@@ -249,10 +249,12 @@ final class MacDesk: WorkingDesk {
         let address = name.contains("://") ? name : "https://" + name
         if apps.has(name) {
             return try await apps.open(name)
+        } else if let document = Apps.document(at: name) {
+            do { return try await apps.show(document: document) } catch { throw DeskError.refused(error.localizedDescription) }
         } else if name.contains("."), !name.contains(" "), let url = URL(string: address), ["http", "https"].contains(url.scheme) {
             return try await apps.visit(url)
         } else {
-            throw DeskError.refused("There is no app and no address called \"\(name)\".")
+            throw DeskError.refused("There is no app, no address and no document called \"\(name)\".")
         }
     }
 }

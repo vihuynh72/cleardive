@@ -18,6 +18,8 @@ public actor Pilot {
         case asking(String, [String])
         /// A name to remember from now on.
         case learned(String)
+        /// A fact about the person to remember, and everything that they said in this request.
+        case remembered(String, said: String)
         /// What was heard was not meant for the computer.
         case ignored
         case finished(String)
@@ -31,8 +33,8 @@ public actor Pilot {
     private let source: any DriverSource
     /// Those that the person uses, so that a misheard one is understood.
     private let names: [String]
-    /// How the work stands that goes on by itself.
-    private let work: [String]
+    /// How the work stands that goes on by itself, and what is known about the person.
+    private let work: [String], about: [String]
     /// Puts a question to a helper, with a picture of the screen, and returns its answer while it is being written.
     public typealias Ask = @Sendable (Step.Helper, _ question: String, _ picture: Data?) async throws -> AsyncThrowingStream<String, Error>
     private let ask: Ask
@@ -58,10 +60,12 @@ public actor Pilot {
     private var plan: Task<Turn, Error>?
     private var waiting: CheckedContinuation<Void, Never>?
 
-    public init(desk: any Desk, source: any DriverSource, names: [String] = [], work: [String] = [], notice: Duration = .milliseconds(600),
+    public init(desk: any Desk, source: any DriverSource, names: [String] = [], work: [String] = [], about: [String] = [],
+                notice: Duration = .milliseconds(600),
                 ask: @escaping Ask = { _, _, _ in throw DriverError.missing("There is nobody to ask.") },
                 tell: @escaping @Sendable (Event) -> Void) {
-        (self.desk, self.source, self.names, self.work, self.notice, self.ask, self.tell) = (desk, source, names, work, notice, ask, tell)
+        (self.desk, self.source, self.names, self.work, self.about) = (desk, source, names, work, about)
+        (self.notice, self.ask, self.tell) = (notice, ask, tell)
     }
 
     /// An answer to a question, or a new instruction while the work goes on. False when the work is over already.
@@ -126,7 +130,7 @@ public actor Pilot {
             words = nil
             news += answers + asked.compactMap { if case .consult(_, let question) = $0.question { .asked(question) } else { nil } }
             answers = []
-            let message = (number == 1 ? Prompt.start(names: names, work: work) : "") + Prompt.look(at: scene, after: news)
+            let message = (number == 1 ? Prompt.start(names: names, work: work, about: about) : "") + Prompt.look(at: scene, after: news)
             news = []
             switch try await follow(driver.look(message, picture: scene.picture?.jpeg), in: scene) {
             case .over:
@@ -225,6 +229,7 @@ public actor Pilot {
         case .say(let text): tell(.saying(text))
         case .heard(let request): tell(.heard(request))
         case .learn(let name): tell(.learned(name))
+        case .remember(let fact): tell(.remembered(fact, said: said.joined(separator: " ")))
         case .ask(let question, let answers): return .question(question, answers)
         case .done(let text):
             // The model expects its last click to work, but some links are dead.
@@ -276,7 +281,7 @@ public actor Pilot {
         asked.append((step, Task {
             var written = "", answer: Answer
             do {
-                for try await piece in try await ask(helper, message, scene.picture?.jpeg) {
+                for try await piece in try await ask(helper, message, helper == .thinker ? scene.picture?.jpeg : nil) {
                     let hadText = written.contains("\n<<<")
                     written += piece
                     guard !hadText, let mark = written.range(of: "\n<<<") else { continue }

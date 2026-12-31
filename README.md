@@ -22,6 +22,10 @@ It asks for no confirmation. "Stop", Escape or a click on the notch ends it at a
 
 When you cannot talk, right-click the notch and type.
 
+It looks things up while it works. "Draft a task list for my team since the last meeting, in Word": while Word opens, a second Claude reads your meeting notes, and then the list goes in. It can read what you have connected at claude.ai (Granola, Gmail, Google Calendar and Google Drive), your documents, and the web. It cannot send or change anything there.
+
+It knows what you tell it about yourself. "Remember that my mails are short" adds a line to a page about you, which goes along with every request. "About me…" in the menu opens the page, and you can change it as you like.
+
 It learns your words. Spell a name once, or correct it, and it is understood from then on. "My words…" in the menu opens the list, and you can change it as you like.
 
 With a Bluetooth headset on, it listens with the microphone of your Mac. That one is ready at once, and the headset keeps its full sound. The "Microphone" menu lets you choose another one.
@@ -51,6 +55,7 @@ On your Claude plan, it asks Opus 5.6 in the background when something takes tho
 - Your Mac turns speech into text itself. No sound leaves it, and none is kept, unless you turn on "Keep recordings for 3 days" in the menu. Then your sentences stay in a folder on this Mac for that long, so that you can check what was misheard.
 - For a request that goes to a model, whoever runs that model gets your words, a picture of the screen, the names of the buttons, links and fields in the window in front with what the fields hold, and the names of your apps with the words from "My words". That is Anthropic to start with, and nobody when the model runs on your Mac. A server that you add gets no picture until you allow it in the menu. For a known command nobody gets anything.
 - For work that goes on by itself, Anthropic gets what the session reads in the copy of the project, as when you use Claude Code yourself.
+- The page "About me" goes along with every request, to whoever runs the model. What is looked up for you is read by Claude, whatever model you have chosen, and only on your Claude plan.
 - Password managers are cut out of the picture, and what is in a password field is never read.
 - On your Claude plan it runs through the Claude Code that you have installed and signed in to. It never pays with an API key there, and it stops when the plan is used up, so it adds no cost.
 
