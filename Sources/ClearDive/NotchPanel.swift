@@ -12,6 +12,16 @@ final class NotchModel: ObservableObject {
     /// How far the work has come that goes on by itself, and a line about each piece of it.
     @Published var progress: Double?
     var news: [String] = [] { didSet { if news != oldValue, state == .peek { note() } } }
+    /// The AI's cursor is the lower right corner of the notch, gone to work. While it is out, the notch has a hole there.
+    @Published var isCornerOut = false
+    /// The middle of the upper edge of its screen, counted from the top left as in events.
+    var top = CGPoint.zero
+    static let cornerSize: CGFloat = 20
+    /// Where the corner belongs, counted the same way. The cursor leaves from here and comes home to it.
+    var corner: CGRect {
+        CGRect(x: top.x + size.width / 2 - Self.cornerSize, y: top.y + size.height - Self.cornerSize,
+               width: Self.cornerSize, height: Self.cornerSize)
+    }
     /// Whether something still moves because of the latest state.
     @Published private(set) var isMoving = false
     /// How loud the voice was at a time that has passed, from 0 to 1.
@@ -99,6 +109,8 @@ final class NotchPanel {
             screenWidth: screen.frame.width,
             left: screen.auxiliaryTopLeftArea?.width, right: screen.auxiliaryTopRightArea?.width,
             inset: screen.safeAreaInsets.top, menuBar: screen.frame.maxY - screen.visibleFrame.maxY)
+        let main = NSScreen.screens.first?.frame ?? screen.frame
+        model.top = CGPoint(x: screen.frame.midX, y: main.maxY - screen.frame.maxY)
         panel.setFrame(model.layout.panelFrame(on: screen.frame), display: true)
         panel.orderFrontRegardless()
     }

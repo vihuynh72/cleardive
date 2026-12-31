@@ -11,11 +11,11 @@ public struct BarPlace: Equatable, Sendable {
 
     /// `screen` is the part of the screen that the menu bar and the Dock leave free.
     public init(of bar: CGSize, at window: CGRect, on screen: CGRect) {
-        let gap: CGFloat = 8, free = screen.insetBy(dx: gap, dy: gap)
-        // It ends where the window ends, because the list is on that side. The window can reach beyond the screen.
-        let x = min(max(window.maxX - bar.width, free.minX), free.maxX - bar.width)
+        let gap: CGFloat = 10, free = screen.insetBy(dx: gap, dy: gap)
+        // The window can reach beyond the screen.
+        let x = min(max(window.midX - bar.width / 2, free.minX), free.maxX - bar.width)
         // Level with the first lines of the list.
-        let y = min(max(window.maxY - 200, free.minY), free.maxY - bar.height)
+        let y = min(max(window.maxY - 130 - bar.height, free.minY), free.maxY - bar.height)
         let below = window.minY - gap - bar.height, above = window.maxY + gap
         let left = window.minX - gap - bar.width, right = window.maxX + gap
 
