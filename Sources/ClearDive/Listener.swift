@@ -3,7 +3,7 @@ import DiveCore
 import os
 
 enum ListenerEvent: Equatable, Sendable {
-    /// The models are being downloaded and loaded, from 0 to 1.
+    /// The models are being downloaded, from 0 to 1.
     case loading(Double)
     /// The microphone is open, and speech is heard from now on.
     case open
@@ -13,6 +13,8 @@ enum ListenerEvent: Equatable, Sendable {
     case said(Heard, [Float], isMore: Bool)
     /// The person goes on right after a sentence that seemed to be over, so there is more to come.
     case goesOn
+    /// But that was only a noise. The sentence before it was over after all, and comes along once more.
+    case onlyNoise(Heard, [Float])
     /// Nobody has spoken for 30 seconds.
     case quiet
     /// Why it stopped or could not start, in words for the person.
@@ -54,11 +56,12 @@ actor Listener {
         return isLoaded
     }
 
-    /// Opens the microphone, after loading the models and asking for permission if needed.
-    /// `tape` gets everything it hears, as samples at 16 kHz.
+    /// Opens the microphone, after asking for permission if needed. What is said while the models are still loading waits
+    /// for them. `tape` gets everything it hears, as samples at 16 kHz.
     func start(tape: (@Sendable ([Float]) -> Void)? = nil) async {
         wanted = true
-        guard await load(), wanted else { return }
+        // The first time ever they have to be downloaded, and that takes minutes.
+        if !ears.areThere(in: Self.folder) { guard await load(), wanted else { return } }
         guard await AVCaptureDevice.requestAccess(for: .audio) else {
             report.yield(.failed("Clear Dive may not use the microphone. Allow it in System Settings, under Privacy & Security."))
             return
@@ -80,7 +83,9 @@ actor Listener {
             onFailure: { [session] reason in Task { await self.fail(reason, in: session) } })
         self.microphone = microphone
         // Whoever reads one command after the other aloud does not go on with the last one.
-        listening = Task(priority: .userInitiated) { [session] in await listen(to: audio, in: session, joins: tape == nil) }
+        listening = Task(priority: .userInitiated) { [session] in
+            await listen(to: audio, in: session, joins: tape == nil) { await self.load() }
+        }
         microphone.start()
     }
 
@@ -105,11 +110,12 @@ actor Listener {
         await ears.rest()
     }
 
+    private static let folder = URL.applicationSupportDirectory.appending(path: "Clear Dive/models")
+
     private func loadModels() async -> Bool {
         do {
-            let folder = URL.applicationSupportDirectory.appending(path: "Clear Dive/models")
             let reported = OSAllocatedUnfairLock(initialState: 0)
-            try await ears.load(from: folder) { [report] progress in
+            try await ears.load(from: Self.folder) { [report] progress in
                 let percent = min(Int(progress * 100), 99)
                 reported.withLock { last in
                     guard percent > last else { return }
@@ -118,9 +124,9 @@ actor Listener {
                 }
             }
             judge = try judge ?? TurnJudge()
-            report.yield(.loading(1))
+            if reported.withLock({ $0 }) > 0 { report.yield(.loading(1)) }
             // What earlier versions of the app used.
-            try? FileManager.default.removeItem(at: folder.appending(path: "parakeet-unified-en-0.6b"))
+            try? FileManager.default.removeItem(at: Self.folder.appending(path: "parakeet-unified-en-0.6b"))
             return true
         } catch {
             report.yield(.failed("The speech models could not be loaded. \(error.localizedDescription)"))
@@ -147,21 +153,28 @@ actor Listener {
     /// of those who were cut off.
     private static let stillTheSame = SpeechTurns.sampleRate * 12 / 10
 
+    /// Somebody who really goes on has said a word by then. A film or a fan has not, and must not hold up the work.
+    private static let longestNoise = SpeechTurns.sampleRate * 12 / 10
+
     /// The moment before a voice gets loud enough belongs to the first word.
     private static let leadIn = SpeechTurns.sampleRate * 3 / 10
     /// How often it glances at the words while somebody speaks.
     private static let glance = SpeechTurns.sampleRate * 16 / 100
 
-    /// `joins` is whether somebody who goes on at once is taken to go on with the same sentence.
-    func listen(to audio: AsyncStream<[Float]>, in session: Int, joins: Bool = true) async {
+    /// `joins` is whether somebody who goes on at once is taken to go on with the same sentence. `ready` returns once the
+    /// models are there, or false when they cannot be had.
+    func listen(to audio: AsyncStream<[Float]>, in session: Int, joins: Bool = true, ready: () async -> Bool = { true }) async {
         var turns = SpeechTurns(), sentence = Sentence(), recent: [Float] = [], isOpen = false
         /// The last sentence, unless it was complete, and how much was heard since.
-        var last: (sound: [Float], age: Int)?
+        var last: (heard: Heard, sound: [Float], age: Int)?
         do {
             for await samples in audio where !samples.isEmpty {
-                // Only the first sound proves that the microphone works.
-                if !isOpen { report.yield(.open) }
-                isOpen = true
+                if !isOpen {
+                    // Only the first sound proves that the microphone works.
+                    report.yield(.open)
+                    isOpen = true
+                    guard await ready() else { return }
+                }
                 recent = (recent + samples).suffix(Self.leadIn)
                 last?.age += samples.count
                 switch turns.hear(samples) {
@@ -177,14 +190,23 @@ actor Listener {
                     } else {
                         sentence.sound += sentence.sound.isEmpty ? recent : samples
                     }
+                    if let before = last, sentence.start > 0, sentence.text.isEmpty,
+                       turns.silence >= 0.3 || sentence.sound.count - sentence.start >= Self.longestNoise {
+                        report.yield(.onlyNoise(before.heard, before.sound))
+                        last = nil
+                        recent = recent.suffix(turns.end())
+                        sentence = Sentence()
+                        break
+                    }
                     try await follow(&sentence, &turns)
                     guard !Task.isCancelled else { return }
                     guard try await isFinished(&sentence, turns) else { break }
                     guard !Task.isCancelled else { return }
+                    last = nil
                     if let heard = sentence.heard, !heard.text.isEmpty {
                         report.yield(.said(heard, sentence.sound, isMore: sentence.start > 0))
+                        if joins, !sentence.isComplete { last = (heard, sentence.sound, 0) }
                     }
-                    last = !joins || sentence.isComplete || sentence.heard?.text.isEmpty != false ? nil : (sentence.sound, 0)
                     recent = recent.suffix(turns.end())
                     sentence = Sentence()
                 }

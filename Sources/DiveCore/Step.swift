@@ -30,4 +30,6 @@ public enum Step: Equatable, Sendable {
     case ignore
     /// What the person must have said, where the words were misheard.
     case heard(String)
+    /// A name or a word to remember, because it was misheard and is now known.
+    case learn(String)
 }

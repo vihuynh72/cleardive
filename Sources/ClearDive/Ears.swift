@@ -13,7 +13,10 @@ struct Heard: Equatable, Sendable {
 
 /// Turns sound at 16 kHz into words.
 protocol Hearing: Sendable {
-    /// Loads the models into memory; the first time ever it downloads them into the folder. `progress` goes from 0 to 1.
+    /// Whether the models are on this Mac, so that `load` takes half a second and no internet.
+    func areThere(in folder: URL) -> Bool
+    /// Loads the models into memory; the first time ever it downloads them into the folder. `progress` goes from 0 to 1
+    /// and counts only the download.
     func load(from folder: URL, progress: @escaping @Sendable (Double) -> Void) async throws
     /// The words so far, fast enough to be asked several times a second.
     func glance(_ sound: [Float]) async throws -> String
@@ -33,19 +36,32 @@ actor Ears: Hearing {
     /// Ultra takes no more than this at a time.
     private static let longest = 15 * SpeechTurns.sampleRate
 
+    /// Written once everything has been downloaded and has worked.
+    private static let mark = "cohere-2-nano and parakeet-ultra are complete"
+
+    nonisolated func areThere(in folder: URL) -> Bool {
+        FileManager.default.fileExists(atPath: folder.appending(path: Self.mark).path)
+    }
+
     func load(from folder: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
+        // Something can be missing or broken all the same. Then it is fetched again.
+        if areThere(in: folder), (try? await open(in: folder)) != nil { return }
         try await ModelHub.download(.cohereTranscribe2NanoCoreml, to: folder, variant: "base") {
             progress($0.fractionCompleted * 0.45)
         }
+        _ = try await AsrModels.download(to: folder.appending(path: Repo.parakeetUltra.folderName), version: .ultra) {
+            progress(0.45 + $0.fractionCompleted * 0.5)
+        }
+        try await open(in: folder)
+        try Data().write(to: folder.appending(path: Self.mark))
+    }
+
+    private func open(in folder: URL) async throws {
         let nanoFolder = folder.appending(path: Repo.cohereTranscribe2NanoCoreml.folderName)
         async let nanoModels = CoherePipeline.loadModels(
             encoderDir: nanoFolder, decoderDir: nanoFolder, vocabDir: nanoFolder,
             model: .transcribe2Nano, wordTimestamps: false)
-        let ultraFolder = folder.appending(path: Repo.parakeetUltra.folderName)
-        try await ultra.loadModels(AsrModels.downloadAndLoad(to: ultraFolder, version: .ultra) {
-            // The second half of what it counts is the loading.
-            progress(0.45 + min($0.fractionCompleted, 0.5))
-        })
+        try await ultra.loadModels(AsrModels.load(from: folder.appending(path: Repo.parakeetUltra.folderName), version: .ultra))
         layers = await ultra.decoderLayerCount
         self.nanoModels = try await nanoModels
     }

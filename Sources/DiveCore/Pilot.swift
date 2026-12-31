@@ -14,6 +14,8 @@ public actor Pilot {
         /// The person has the Mac.
         case steppedBack
         case asking(String)
+        /// A name to remember from now on.
+        case learned(String)
         /// What was heard was not meant for the computer.
         case ignored
         case finished(String)
@@ -25,6 +27,8 @@ public actor Pilot {
 
     private let desk: any Desk
     private let source: any DriverSource
+    /// Those that the person uses, so that a misheard one is understood.
+    private let names: [String]
     /// How long a careful step is on show first.
     private let notice: Duration
     private let tell: @Sendable (Event) -> Void
@@ -42,9 +46,9 @@ public actor Pilot {
     private var plan: Task<Turn, Error>?
     private var waiting: CheckedContinuation<Void, Never>?
 
-    public init(desk: any Desk, source: any DriverSource, notice: Duration = .milliseconds(600),
+    public init(desk: any Desk, source: any DriverSource, names: [String] = [], notice: Duration = .milliseconds(600),
                 tell: @escaping @Sendable (Event) -> Void) {
-        (self.desk, self.source, self.notice, self.tell) = (desk, source, notice, tell)
+        (self.desk, self.source, self.names, self.notice, self.tell) = (desk, source, names, notice, tell)
     }
 
     /// An answer to a question, or a new instruction while the work goes on.
@@ -97,9 +101,7 @@ public actor Pilot {
                 idle = 0
             }
             words = nil
-            // The model may not know the date, and "tomorrow" needs it.
-            let today = number == 1 ? "Now: \(Date.now.formatted(date: .complete, time: .shortened))\n" : ""
-            let message = today + Prompt.look(at: scene, after: news)
+            let message = (number == 1 ? Prompt.start(names: names) : "") + Prompt.look(at: scene, after: news)
             news = []
             switch try await follow(driver.look(message, picture: scene.picture?.jpeg), in: scene) {
             case .over:
@@ -182,6 +184,7 @@ public actor Pilot {
         case .careful: plan.isCareful = true
         case .say(let text): tell(.saying(text))
         case .heard(let request): tell(.heard(request))
+        case .learn(let name): tell(.learned(name))
         case .ask(let question): return .question(question)
         case .done(let text):
             // The model expects its last click to work, but some links are dead.

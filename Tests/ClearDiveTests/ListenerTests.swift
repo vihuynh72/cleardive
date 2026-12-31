@@ -8,6 +8,7 @@ import Testing
 @MainActor @Suite struct ListenerTests {
     private struct FourWordsASecond: Hearing {
         let words: [Substring]
+        func areThere(in folder: URL) -> Bool { true }
         func load(from folder: URL, progress: @escaping @Sendable (Double) -> Void) async throws {}
         func glance(_ sound: [Float]) async throws -> String {
             words.prefix(sound.count { abs($0) > 0.05 } / 4000).joined(separator: " ")
@@ -16,7 +17,7 @@ import Testing
         func rest() async {}
     }
 
-    /// Plays seconds of voice and silence in turns, in pieces as the microphone sends them, and returns what comes of it.
+    /// Plays seconds of voice and silence in turns, and of a noise without words for less than none, in pieces as the microphone sends them, and returns what comes of it.
     private func play(_ words: String, _ seconds: Double..., joins: Bool = true,
                       isOver: @escaping @MainActor (String) -> Bool = { _ in false }) async -> (events: [ListenerEvent], asked: [String]) {
         var asked: [String] = []
@@ -27,7 +28,8 @@ import Testing
         let (audio, feed) = AsyncStream<[Float]>.makeStream()
         var sound = [Float](repeating: 0.0005, count: 16_000)
         for (i, part) in seconds.enumerated() {
-            sound += (0..<Int(part * 16_000)).map { i % 2 == 0 ? ($0 % 2 == 0 ? 0.1 : -0.1) : 0.0005 }
+            let loud: Float = i % 2 == 1 ? 0.0005 : part < 0 ? 0.03 : 0.1
+            sound += [Float](repeating: loud, count: Int(abs(part) * 16_000)).enumerated().map { $0 % 2 == 0 ? $1 : -$1 }
         }
         for start in stride(from: 0, to: sound.count, by: 171) { feed.yield(Array(sound[start..<min(start + 171, sound.count)])) }
         feed.finish()
@@ -70,6 +72,45 @@ import Testing
         #expect(said(later) == ["Go to the page", "Go to"])
         let (aloud, _) = await play("Go to the page about queues", 1, 2.2, 0.5, 1.7, joins: false)
         #expect(said(aloud) == ["Go to the page", "Go to"])
+    }
+
+    /// A chair, a cough or a key must not hold up what was asked for, and must not ask for it a second time.
+    @Test func aNoiseAfterASentenceLeavesItAsItWas() async {
+        // The noise is too short for a word: they come a quarter of a second each.
+        let (events, _) = await play("Go to the page", 1, 2.2, 0.1, 1.7)
+        #expect(said(events) == ["Go to the page"])
+        guard case .onlyNoise(let heard, let sound)? = events.last else { Issue.record("not taken for a noise"); return }
+        #expect(heard.text == "Go to the page" && events.contains(.goesOn))
+        // Without the noise, and with the silence that ended the sentence.
+        #expect((2.8...3.0).contains(Double(sound.count) / 16_000))
+    }
+
+    /// A film or a fan goes on for longer than anybody wants to wait.
+    @Test func aLongNoiseDoesNotHoldUpTheWork() async {
+        let (events, _) = await play("Go to the page", 1, 2.2, -4, 2)
+        #expect(said(events) == ["Go to the page"])
+        #expect(events.contains { if case .onlyNoise = $0 { true } else { false } })
+        // It ends long before the noise does: what is left of the noise is no sentence either.
+        #expect(events.count { $0 == .goesOn } == 1)
+    }
+
+    @Test func whatIsSaidWhileTheModelsLoadIsNotLost() async {
+        let listener = Listener(ears: FourWordsASecond(words: ["Scroll", "down"])) { _, _ in true }
+        let (audio, feed) = AsyncStream<[Float]>.makeStream()
+        for part in [[Float]](repeating: [0.1, -0.1], count: 50) + [[Float]](repeating: [0.0005, 0.0005], count: 50) {
+            feed.yield(Array(repeating: part, count: 80).flatMap(\.self))
+        }
+        feed.finish()
+        await listener.listen(to: audio, in: 0) {
+            try? await Task.sleep(for: .milliseconds(50))
+            return true
+        }
+        var events: [ListenerEvent] = []
+        for await event in listener.events {
+            events.append(event)
+            if case .said = event { break }
+        }
+        #expect(events.first == .open && said(events) == ["Scroll down"])
     }
 
     @Test func aNoiseIsNoSentence() async {

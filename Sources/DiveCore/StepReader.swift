@@ -79,6 +79,7 @@ public struct StepReader: Sendable {
         case "done": return .done(text)
         case "ignore" where text.isEmpty: return .ignore
         case "heard" where !text.isEmpty: return .heard(text)
+        case "learn" where !text.isEmpty: return .learn(withoutStop(text))
         default: return nil
         }
     }

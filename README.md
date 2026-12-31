@@ -19,6 +19,8 @@ Everything else goes to an AI model, to Claude unless you choose another one: "o
 
 It asks for no confirmation. "Stop", Escape or a click on the notch ends it at any moment. The microphone closes when you click the notch again, or after 30 seconds without a word.
 
+It learns your words. Spell a name once, or correct it, and it is understood from then on. "My words…" in the menu opens the list, and you can change it as you like.
+
 ## Which model does it
 
 The menu bar icon has a "Model" menu, and you can also just say it: "switch to Haiku", "use Opus". The next request goes to the new one.
@@ -30,7 +32,7 @@ The menu bar icon has a "Model" menu, and you can also just say it: "switch to H
 ## What leaves your Mac
 
 - Your Mac turns speech into text itself. No sound leaves it, and none is kept, unless you turn on "Keep recordings for 3 days" in the menu. Then your sentences stay in a folder on this Mac for that long, so that you can check what was misheard.
-- For a request that goes to a model, whoever runs that model gets your words, a picture of the screen, and the names of the buttons, links and fields in the window in front with what the fields hold. That is Anthropic to start with, and nobody when the model runs on your Mac. A server that you add gets no picture until you allow it in the menu. For a known command nobody gets anything.
+- For a request that goes to a model, whoever runs that model gets your words, a picture of the screen, the names of the buttons, links and fields in the window in front with what the fields hold, and the names of your apps with the words from "My words". That is Anthropic to start with, and nobody when the model runs on your Mac. A server that you add gets no picture until you allow it in the menu. For a known command nobody gets anything.
 - Password managers are cut out of the picture, and what is in a password field is never read.
 - On your Claude plan it runs through the Claude Code that you have installed and signed in to. It never pays with an API key there, and it stops when the plan is used up, so it adds no cost.
 
