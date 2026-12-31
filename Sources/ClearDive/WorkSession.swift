@@ -29,8 +29,8 @@ struct WorkSession: Sendable {
                tools: String = "Bash,Read,Edit,Write", resumes: Bool = false, path: String = Shell.path) throws {
         guard !isAlive else { return }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        let settings = folder.appending(path: "settings.json")
-        try JSONSerialization.data(withJSONObject: Self.settings(path), options: [.prettyPrinted, .sortedKeys]).write(to: settings)
+        let file = folder.appending(path: "settings.json")
+        try JSONSerialization.data(withJSONObject: settings(path), options: [.prettyPrinted, .sortedKeys]).write(to: file)
         mkfifo(pipe, 0o600)
         // Open for both, so that it never sees an end of its input while this app is away.
         let input = open(pipe, O_RDWR), out = open(output.path, O_WRONLY | O_CREAT | O_APPEND, 0o600)
@@ -40,7 +40,7 @@ struct WorkSession: Sendable {
         process.arguments = ["-p", "--model", model, "--effort", effort, resumes ? "--resume" : "--session-id", id, "--name", name,
                              "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
                              "--permission-mode", "dontAsk", "--tools", tools, "--setting-sources", "project", "--strict-mcp-config",
-                             "--settings", settings.path, "--json-schema", schema]
+                             "--settings", file.path, "--json-schema", schema]
         process.currentDirectoryURL = copy
         // At the limit of the plan it waits by itself until that starts afresh.
         process.environment = Shell.environment(path: path).merging(["CLAUDE_CODE_RETRY_WATCHDOG": "1"]) { $1 }
@@ -83,13 +83,17 @@ struct WorkSession: Sendable {
 
     /// It may do what it likes in its copy and nothing anywhere else: no other files, no network, no other apps. macOS holds
     /// that fence, and what is inside it runs without a question that nobody would answer.
-    private static func settings(_ path: String) -> [String: Any] {
-        ["permissions": ["allow": ["Bash", "Edit", "Write"], "blockReadsOutsideWorkingDirectories": true,
-                         "blockWritesOutsideWorkingDirectories": true],
-         "sandbox": ["enabled": true, "failIfUnavailable": true, "allowUnsandboxedCommands": false, "autoAllowBashIfSandboxed": true,
-                     "network": ["strictAllowlist": true, "allowLocalBinding": true],
-                     "filesystem": ["allowWrite": Shell.ownFolders, "allowRead": Shell.programFolders(in: path)]],
-         // Those are rules and memories for the person's own sessions.
-         "claudeMdExcludes": ["\(NSHomeDirectory())/.claude/**"], "autoMemoryEnabled": false, "includeCoAuthoredBy": false]
+    private func settings(_ path: String) -> [String: Any] {
+        // Compilers are started from the folder around it, and have to find out where they are.
+        let read = Shell.programFolders(in: path) + [copy.deletingLastPathComponent().path(percentEncoded: false)]
+        return [
+            "permissions": ["allow": ["Bash", "Edit", "Write"], "blockReadsOutsideWorkingDirectories": true,
+                            "blockWritesOutsideWorkingDirectories": true],
+            "sandbox": ["enabled": true, "failIfUnavailable": true, "allowUnsandboxedCommands": false, "autoAllowBashIfSandboxed": true,
+                        "network": ["strictAllowlist": true, "allowLocalBinding": true],
+                        "filesystem": ["allowWrite": Shell.ownFolders, "allowRead": read]],
+            // Those are rules and memories for the person's own sessions.
+            "claudeMdExcludes": ["\(NSHomeDirectory())/.claude/**"], "autoMemoryEnabled": false, "includeCoAuthoredBy": false,
+        ]
     }
 }

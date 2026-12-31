@@ -30,14 +30,17 @@ import Testing
         for name in ["child", "other"] {
             let text = try String(contentsOf: folder.appending(path: name), encoding: .utf8)
             let id = try #require(pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)))
+            // macOS clears it away in its own time.
+            for _ in 0..<200 where kill(id, 0) == 0 { try await Task.sleep(for: .milliseconds(10)) }
             #expect(kill(id, 0) == -1, "\(name) still runs")
         }
     }
 
-    @Test func knowsWhereProgramsLive() {
-        let path = "/usr/bin:/Users/sam/.nvm/versions/node/v24/bin:/Users/sam/.cargo/bin:/Users/sam/.nvm/x:/Users/sam/work/bin:/Users/samuel/.bun"
-        // A folder that is not hidden can be anything, and is not opened for one program in it.
-        #expect(Shell.programFolders(in: path, home: "/Users/sam") == ["/Users/sam/.cargo", "/Users/sam/.nvm"])
+    /// A folder with one program in it can hold anything else, so only that one is opened and not the folder around it.
+    @Test func knowsWhatProgramsNeed() {
+        let folders = Shell.programFolders(in: "/usr/bin:/Users/sam/.tool/bin:/Users/samuel/.bun/bin", home: "/Users/sam")
+        #expect(folders.contains("/Users/sam/.tool/bin") && folders.contains("/Users/sam/.nvm"))
+        #expect(folders.allSatisfy { $0.hasPrefix("/Users/sam/") } && !folders.contains("/Users/sam/.tool"))
     }
 
     @Test func endsWhenItIsCancelled() async {
@@ -55,6 +58,7 @@ import Testing
         #expect(await run("echo x > inside && cat inside", fence: fence).output == "x\n")
         #expect(await run("echo x > '\(home.path)'", fence: fence).code != 0)
         #expect(!FileManager.default.fileExists(atPath: home.path))
+        #expect(await run("ls ~", fence: fence).code != 0)
         // By number, so that no name has to be looked up.
         let away = await run("nc -z -w 2 1.1.1.1 443", fence: fence)
         #expect(away.code != 0)
