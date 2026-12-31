@@ -26,6 +26,7 @@ public struct KeyChord: Equatable, Sendable {
     }
 
     public static let escape = try! KeyChord("escape")
+    public static let selectAll = try! KeyChord("cmd+a")
 
     public let modifiers: Modifiers
     public let key: Key
@@ -54,6 +55,17 @@ public struct KeyChord: Equatable, Sendable {
         }
         modifiers = held
         self.key = key
+    }
+
+    /// The way menus write it: ⇧⌘S for "cmd+shift+s".
+    public var signs: String {
+        let held = [(.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘")] as [(Modifiers, String)]
+        let name = switch key {
+        case .character(let character): character
+        case .code(let code): Self.codes.filter { $0.value == code }.map(\.key).max { $0.count < $1.count } ?? ""
+        case .media(let media): "\(media)"
+        }
+        return held.filter { modifiers.contains($0.0) }.map(\.1).joined() + name.capitalized
     }
 
     private static func key(named name: String) -> Key? {

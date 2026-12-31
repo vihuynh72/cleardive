@@ -1,0 +1,128 @@
+import Foundation
+
+/// Reads the answer of a model while it is being written. Every line is one step.
+public struct StepReader: Sendable {
+    public struct Line: Equatable, Sendable {
+        /// As the model wrote it.
+        public let text: String
+        /// Nil when the line cannot be read. What follows may rely on it, so the plan ends there.
+        public let step: Step?
+    }
+
+    /// The start of a line that is not over yet.
+    private var rest = ""
+    /// A text to type had no end. What follows may be more of it, and must not be taken for steps.
+    private var isCutOff = false
+
+    public init() {}
+
+    /// Takes the next piece of the answer and gives back the lines that are complete with it.
+    /// Half a line never counts, because a step runs the moment it is read, and "click #1" may become "click #12".
+    public mutating func read(_ chunk: String) -> [Line] {
+        rest += chunk
+        var lines = rest.split(omittingEmptySubsequences: false) { $0 == "\n" || $0 == "\r\n" }
+        rest = String(lines.removeLast())
+        return lines.compactMap(Self.line).map { line in
+            defer { isCutOff = isCutOff || Self.isCutOff(line) }
+            return isCutOff ? Line(text: line.text, step: nil) : line
+        }
+    }
+
+    /// Gives back the last line, which has no end of its own. Only for an answer that has arrived whole.
+    public mutating func finish() -> [Line] { read("\n") }
+
+    // MARK: - Lines
+
+    private static func line(_ raw: Substring) -> Line? {
+        let text = raw.trimmingCharacters(in: .whitespaces)
+        let isFence = text.hasPrefix("```") && text.dropFirst(3).allSatisfy(\.isLetter)
+        return text.isEmpty || isFence ? nil : Line(text: text, step: step(in: withoutBullet(text[...])))
+    }
+
+    /// Whether the line begins a text to type and does not end it.
+    private static func isCutOff(_ line: Line) -> Bool {
+        guard case .type = line.step else { return false }
+        return typed(withoutBullet(line.text[...]).drop { !$0.isWhitespace }.drop(while: \.isWhitespace))?.isClosed == false
+    }
+
+    private static func withoutBullet(_ line: Substring) -> Substring {
+        let mark = line.prefix { !$0.isWhitespace }
+        let isNumber = mark.count > 1 && mark.dropLast().allSatisfy(\.isNumber) && ".)".contains(mark.last!)
+        guard isNumber || ["-", "*", "•"].contains(mark) else { return line }
+        return line.dropFirst(mark.count).drop(while: \.isWhitespace)
+    }
+
+    private static func step(in line: Substring) -> Step? {
+        // What comes after a tab is a comment.
+        let written = line.prefix { $0 != "\t" }
+        let verb = written.prefix { !$0.isWhitespace }
+        let text = written.dropFirst(verb.count).trimmingCharacters(in: .whitespaces)
+        let words = withoutStop(text).replacingOccurrences(of: ", ", with: ",").split(separator: " ")
+        switch withoutStop(verb.lowercased()) {
+        case "click": return words.count == 1 ? target(words[0]).map { .click($0) } : nil
+        case "double": return words.count == 1 ? target(words[0]).map { .click($0, count: 2) } : nil
+        case "right": return words.count == 1 ? target(words[0]).map { .click($0, button: .right) } : nil
+        case "drag":
+            guard words.count == 2, let start = target(words[0]), let end = target(words[1]) else { return nil }
+            return .drag(start, end)
+        // Text may hold a tab, so it is read from the whole line.
+        case "type": return typed(line.dropFirst(verb.count).drop(while: \.isWhitespace)).map { .type($0.text) }
+        // The full stop is a key too, as in "cmd+.".
+        case "key": return ((try? KeyChord(text)) ?? (try? KeyChord(withoutStop(text)))).map { .key($0) }
+        case "scroll": return scroll(words)
+        // An address can end in a full stop, a name does not.
+        case "open" where !text.isEmpty: return .open(text.contains("/") ? text : withoutStop(text))
+        case "careful" where text.isEmpty: return .careful
+        case "look" where text.isEmpty: return .look
+        case "say" where !text.isEmpty: return .say(text)
+        case "ask" where !text.isEmpty: return .ask(text)
+        case "done": return .done(text)
+        case "ignore" where text.isEmpty: return .ignore
+        case "heard" where !text.isEmpty: return .heard(text)
+        default: return nil
+        }
+    }
+
+    private static func withoutStop(_ text: String) -> String {
+        text.hasSuffix(".") ? String(text.dropLast()) : text
+    }
+
+    // MARK: - Parts
+
+    /// "#12", "12" or "640,400".
+    private static func target(_ word: Substring) -> Step.Target? {
+        if let number = Int(word.hasPrefix("#") ? word.dropFirst() : word) { return number > 0 ? .control(number) : nil }
+        let place = word.split(separator: ",", omittingEmptySubsequences: false).map { Int($0) }
+        guard place.count == 2, let x = place[0], let y = place[1], x >= 0, y >= 0 else { return nil }
+        return .place(x: x, y: y)
+    }
+
+    private static func scroll(_ words: [Substring]) -> Step? {
+        // Nobody scrolls by hundreds of notches. Such a number was meant in pixels.
+        guard (2...3).contains(words.count), let direction = Command.Direction(rawValue: words[0].lowercased()),
+              let amount = Int(words[1]), (1...100).contains(amount) else { return nil }
+        guard words.count == 3 else { return .scroll(direction, amount: amount) }
+        return target(words[2]).map { .scroll(direction, amount: amount, at: $0) }
+    }
+
+    private static let escapes: [Character: Character] = ["n": "\n", "\"": "\"", "\\": "\\"]
+
+    /// What stands between the quotes, character for character, and whether there was a second quote.
+    /// Nil when more comes after it, because then it is not clear where the text ends.
+    private static func typed(_ text: Substring) -> (text: String, isClosed: Bool)? {
+        guard let opening = text.first, "\"“".contains(opening) else { return nil }
+        let closings = opening == "“" ? "”\"" : "\""
+        var rest = text.dropFirst(), typed = ""
+        while let next = rest.popFirst() {
+            if next == "\\", let escaped = rest.first.flatMap({ escapes[$0] }) {
+                typed.append(escaped)
+                rest.removeFirst()
+            } else if closings.contains(next) {
+                return rest.isEmpty || rest.first == "\t" ? (typed, true) : nil
+            } else {
+                typed.append(next)
+            }
+        }
+        return (typed, false)
+    }
+}

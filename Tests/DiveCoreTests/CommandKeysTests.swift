@@ -18,6 +18,7 @@ import Testing
     @Test func writesKeysTheWayMenusDo() {
         #expect(Command.press("cmd+shift+s").summary == "Pressed ⇧⌘S")
         #expect(Command.press("return").summary == "Pressed Return")
+        #expect(Command.press("cmd+opt+left").summary == "Pressed ⌥⌘Left")
     }
 }
 

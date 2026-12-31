@@ -1,0 +1,27 @@
+extension Step {
+    /// What the notch says while the step is carried out. Empty for what is said in other ways.
+    public func summary(in scene: Scene) -> String {
+        switch self {
+        case .click(let target, .right, _): "Right-clicking \(name(of: target, in: scene))"
+        case .click(let target, _, let count): "\(count > 1 ? "Opening" : "Clicking") \(name(of: target, in: scene))"
+        case .drag(let start, let end): "Dragging \(name(of: start, in: scene)) to \(name(of: end, in: scene))"
+        case .type(let text): "Typing \(Self.short(text))"
+        case .key(let chord): "Pressing \(chord.signs)"
+        case .scroll(let direction, _, _): "Scrolling \(direction)"
+        case .open(let name): "Opening \(name)"
+        case .careful, .look, .say, .ask, .done, .ignore, .heard: ""
+        }
+    }
+
+    private func name(of target: Target, in scene: Scene) -> String {
+        guard case .control(let number) = target, scene.controls.indices.contains(number - 1) else { return "that spot" }
+        let control = scene.controls[number - 1]
+        return control.name.isEmpty ? "the \(control.kind)" : Self.short(control.name)
+    }
+
+    /// One line, and not a long one.
+    private static func short(_ text: String) -> String {
+        let line = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return line.count > 40 ? line.prefix(38) + "…" : line
+    }
+}
