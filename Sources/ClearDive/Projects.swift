@@ -14,10 +14,7 @@ struct Project: Equatable, Sendable {
     static func all(home: URL = .homeDirectory) -> [Project] {
         guard let data = try? Data(contentsOf: home.appending(path: ".claude.json")),
               let known = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["projects"] as? [String: Any] else { return [] }
-        // macOS asks the person before an app may look in here. That is only worth it for the project that they mean, so of the
-        // others only the name of the folder is known.
-        let guarded = ["Desktop", "Documents", "Downloads", "Library/CloudStorage", "Library/Mobile Documents"].map { "\(home.path)/\($0)/" }
-        let isGuarded = { (path: String) in (guarded + ["/Volumes/"]).contains(where: path.hasPrefix) }
+        let isGuarded = { isGuarded($0, home: home) }
         // A worktree has a file there and not a folder. It is a copy of a project that is in the list itself.
         let made = home.appending(path: "Clear Dive"), own = (try? FileManager.default.contentsOfDirectory(atPath: made.path)) ?? []
         let folders = Set(known.keys).union(own.map { made.appending(path: $0).path }).filter {
@@ -29,6 +26,13 @@ struct Project: Equatable, Sendable {
         }
     }
 
+    /// Whether macOS asks the person before an app may look in there. That is only worth it for the project that they mean, so of
+    /// the others only the name of the folder is known.
+    static func isGuarded(_ path: String, home: URL) -> Bool {
+        let guarded = ["Desktop", "Documents", "Downloads", "Library/CloudStorage", "Library/Mobile Documents"].map { "\(home.path)/\($0)/" }
+        return (guarded + ["/Volumes/"]).contains(where: path.hasPrefix)
+    }
+
     static func named(_ name: String, in all: [Project]) -> Project? {
         // Where two share a name, the last one in the list has it.
         let names = AppNames(all.reversed().flatMap { project in project.names.map { ($0, project) } })
@@ -36,10 +40,11 @@ struct Project: Equatable, Sendable {
     }
 
     /// Claude Code keeps the sessions of each folder in one that is named after it, with a dash for every other sign.
+    static func sessions(of path: String) -> String { String(path.map { $0.isASCII && ($0.isLetter || $0.isNumber) ? $0 : "-" }) }
+
     private static func lastUse(of path: String, home: URL) -> Date {
-        let name = String(path.map { $0.isASCII && ($0.isLetter || $0.isNumber) ? $0 : "-" })
         let sessions = try? FileManager.default.contentsOfDirectory(
-            at: home.appending(path: ".claude/projects/\(name)"), includingPropertiesForKeys: [.contentModificationDateKey])
+            at: home.appending(path: ".claude/projects/\(sessions(of: path))"), includingPropertiesForKeys: [.contentModificationDateKey])
         return (sessions ?? []).compactMap { try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
             .max() ?? .distantPast
     }

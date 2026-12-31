@@ -56,7 +56,9 @@ class Engines {
     }
 
     /// Looks things up for the chosen one. It goes to Claude, whatever is chosen, and only on the plan.
-    func makeFinder() -> Finder? { chosen.kind == .claudePlan ? Finder() : nil }
+    func makeFinder() -> Finder? { chosen.kind == .claudePlan ? finder : nil }
+    /// Always the same, because one question often follows another, and it has somebody ready for the next.
+    private lazy var finder = Finder()
 
     var chosen: Engine { saved.chosen }
 
