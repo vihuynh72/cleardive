@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import ClearDive
 
-@Suite(.timeLimit(.minutes(1))) final class WorkCopyTests {
+@Suite(.timeLimit(.minutes(1)), .onAScreen) final class WorkCopyTests {
     /// With what can go wrong in a path.
     private let base = FileManager.default.temporaryDirectory.appending(path: "it's a copy \(UUID())")
     private var project: URL { base.appending(path: "project") }

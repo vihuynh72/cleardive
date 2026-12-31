@@ -51,8 +51,8 @@ What you dictate stays on your Mac. The corrections are made by the model that c
 
 - It finds the project by its name, among those in which you have used Claude Code.
 - The result is a branch in your project. Nothing is pushed or merged, and your files stay as they are.
-- The session works in a fence. It can read and change only its copy, and it has no internet.
-- It runs on your Claude plan, and rests when nine tenths of that are used.
+- The session and the checks work in a fence. They can read and change only the copy, and they reach no internet, no other app, no screen and no microphone.
+- It runs on your Claude plan. For each day that is left of the week, a tenth of the plan stays for you. Once that is reached, it rests until the next day.
 - "How is it going" tells you how far it is, and "stop the job" ends it. Under "Jobs" the menu shows its checks and what it assumed.
 
 ## Which model does it

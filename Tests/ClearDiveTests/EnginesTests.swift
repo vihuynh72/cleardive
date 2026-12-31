@@ -5,7 +5,7 @@ import Testing
 @testable import ClearDive
 
 extension ServerTests {
-    @MainActor @Suite final class EnginesTests {
+    @MainActor @Suite(.onAScreen) final class EnginesTests {
         private final class Memory: UserDefaults {
             private var kept: [String: Data] = [:]
             override func data(forKey key: String) -> Data? { kept[key] }

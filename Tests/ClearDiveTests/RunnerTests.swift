@@ -3,7 +3,7 @@ import Foundation
 import Testing
 @testable import ClearDive
 
-@MainActor @Suite struct RunnerTests {
+@MainActor @Suite(.onAScreen) struct RunnerTests {
     let recorder = HandsTests.Recorder()
     let runner: Runner
 

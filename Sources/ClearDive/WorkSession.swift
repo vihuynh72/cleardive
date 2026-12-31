@@ -42,8 +42,11 @@ struct WorkSession: Sendable {
                              "--permission-mode", "dontAsk", "--tools", tools, "--setting-sources", "project", "--strict-mcp-config",
                              "--settings", file.path, "--json-schema", schema]
         process.currentDirectoryURL = copy
-        // At the limit of the plan it waits by itself until that starts afresh.
-        process.environment = Shell.environment(path: path).merging(["CLAUDE_CODE_RETRY_WATCHDOG": "1"]) { $1 }
+        // It waits by itself for a network that is gone. And a command that hangs ends after its time instead of going on in the
+        // background, where the session would wait for it without an end.
+        process.environment = Shell.environment(path: path)
+            .merging(["CLAUDE_CODE_RETRY_WATCHDOG": "1", "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"]) { $1 }
+        process.qualityOfService = .utility
         process.standardInput = FileHandle(fileDescriptor: input, closeOnDealloc: true)
         process.standardOutput = FileHandle(fileDescriptor: out, closeOnDealloc: true)
         process.standardError = FileHandle.nullDevice
@@ -92,6 +95,8 @@ struct WorkSession: Sendable {
             "sandbox": ["enabled": true, "failIfUnavailable": true, "allowUnsandboxedCommands": false, "autoAllowBashIfSandboxed": true,
                         "network": ["strictAllowlist": true, "allowLocalBinding": true],
                         "filesystem": ["allowWrite": Shell.ownFolders, "allowRead": read]],
+            // Claude Code runs the hooks of a project outside of the fence.
+            "disableAllHooks": true,
             // Those are rules and memories for the person's own sessions.
             "claudeMdExcludes": ["\(NSHomeDirectory())/.claude/**"], "autoMemoryEnabled": false, "includeCoAuthoredBy": false,
         ]
