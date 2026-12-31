@@ -191,6 +191,14 @@ final class MacDesk: WorkingDesk {
         }
     }
 
+    /// Points at what a careful step is about to change, for as long as it can still be stopped. A place that is gone is
+    /// noticed when the step is carried out.
+    func giveNotice(of step: Step, in scene: Scene, for time: Duration) async throws {
+        cursor.show(.works)
+        if case .click(let target, _, _, _) = step, let point = try? await place(of: target, in: scene) { try await cursor.glide(to: point) }
+        try await cursor.closeIn(for: time)
+    }
+
     /// Looks the control up again, because the page may have moved since the model saw it.
     private func place(of target: Step.Target, in scene: Scene) async throws -> CGPoint {
         guard let seen = scene.point(of: target) else { throw DeskError.refused("There is no such control or place: \(target).") }
@@ -219,8 +227,8 @@ final class MacDesk: WorkingDesk {
                 try await Task.sleep(for: .milliseconds(4), tolerance: .zero)
                 continue
             }
-            // The cursor follows as well as it can. Nobody waits for it.
-            Task { try? await cursor.glide(to: next) }
+            // The cursor follows as well as it can. Nobody waits for it, and after a stop nobody would bring it home any more.
+            Task { if isWorking { try? await cursor.glide(to: next) } }
             try await act(.click(at: next))
             (time, count) = (ProcessInfo.processInfo.systemUptime, count + 1)
             recent.append((next, time))

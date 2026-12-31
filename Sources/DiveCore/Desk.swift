@@ -10,6 +10,12 @@ public protocol Desk: Sendable {
     func hasReacted() async -> Bool
     /// Returns once the person has left the mouse and the keyboard alone for a moment, and has answered what macOS asks.
     func waitForPerson() async
+    /// Shows what a careful step is about to change, for as long as it can still be stopped.
+    func giveNotice(of step: Step, in scene: Scene, for time: Duration) async throws
+}
+
+extension Desk {
+    public func giveNotice(of step: Step, in scene: Scene, for time: Duration) async throws { try await Task.sleep(for: time) }
 }
 
 public enum DeskError: LocalizedError, Equatable {

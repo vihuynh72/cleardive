@@ -279,7 +279,7 @@ public actor Pilot {
             let summary = step.summary(in: plan.scene)
             tell(.doing(plan.careful.flatMap { $0.isEmpty ? nil : $0 } ?? summary, careful: plan.careful != nil))
             if plan.careful != nil {
-                try await Task.sleep(for: notice)
+                try await desk.giveNotice(of: step, in: plan.scene, for: notice)
                 // Whoever goes on speaking meanwhile may be about to change it.
                 try await waitUntilMeant()
             }
