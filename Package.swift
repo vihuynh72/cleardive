@@ -4,9 +4,15 @@ import PackageDescription
 let package = Package(
     name: "ClearDive",
     platforms: [.macOS(.v26)],
+    dependencies: [
+        // No traits: only speech recognition and voice detection are linked.
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.8", traits: []),
+    ],
     targets: [
         .target(name: "DiveCore"),
-        .executableTarget(name: "ClearDive", dependencies: ["DiveCore"]),
+        .executableTarget(name: "ClearDive", dependencies: [
+            "DiveCore", .product(name: "FluidAudio", package: "FluidAudio"),
+        ]),
         .testTarget(name: "DiveCoreTests", dependencies: ["DiveCore"]),
         .testTarget(name: "ClearDiveTests", dependencies: ["ClearDive", "DiveCore"]),
     ],
