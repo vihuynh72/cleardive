@@ -263,7 +263,7 @@ final class MacDesk: WorkingDesk {
     private func act(_ action: Action) async throws {
         if drawsItself, home == nil { home = CGEvent(source: nil)?.location }
         // The model does not see the notch, and means what lies below it. A click on the notch would end the work.
-        guard action.places.contains(where: notch.covers) else { return try await run(action) }
+        guard action.places.contains(where: notch.reach.contains) else { return try await run(action) }
         notch.letsClicksThrough = true
         defer { notch.letsClicksThrough = false }
         // macOS needs a moment to know that, and another one to hand the click over.

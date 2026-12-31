@@ -56,13 +56,19 @@ import Testing
     }
 
     /// The AI's clicks have to go through it there. It reaches further when it is open.
-    @Test func knowsWhatItCovers() {
+    @Test func knowsHowFarItReaches() {
         let model = model()
+        var changes = 0
+        model.onChange = { changes += 1 }
         model.top = CGPoint(x: 756, y: 0)
         let below = CGPoint(x: 756 - model.size.width / 2 - 20, y: 16), under = CGPoint(x: 756, y: model.size.height + 30)
-        #expect(model.covers(CGPoint(x: 756, y: 10)) && !model.covers(below) && !model.covers(under))
+        #expect(model.reach == CGRect(x: 663.5, y: 0, width: 185, height: 33) && model.reach.contains(CGPoint(x: 756, y: 10)) && !model.reach.contains(below))
         model.state = .working("Putting the window on the left half", since: 0)
-        #expect(model.covers(below) && model.covers(under) && !model.covers(CGPoint(x: 756, y: 400)))
+        #expect(changes > 0 && model.reach.contains(below) && model.reach.contains(under) && !model.reach.contains(CGPoint(x: 756, y: 400)))
+        // Its corner is on the page then, and does not hang out any more.
+        let ready = model.reach.height
+        model.isCornerOut = true
+        #expect(model.reach.height == ready - 24)
     }
 
     @Test func opensOnlyForAPointerThatStays() async {

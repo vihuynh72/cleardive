@@ -11,7 +11,7 @@ final class NotchModel: ObservableObject {
     @Published var jobs: [NotchCopy.Job] = [] { didSet { note() } }
     /// The AI's cursor is the lower right corner of the notch, gone to work. While it is out, the notch has a hole there.
     @Published var isCornerOut = false { didSet { note() } }
-    @Published private(set) var isPointerOn = false { didSet { note() } }
+    @Published private(set) var isPointerOn = false { didSet { if isPointerOn != oldValue { note() } } }
     /// While the AI clicks on something that lies below the notch. A click on the notch itself would end its work.
     @Published var letsClicksThrough = false
     /// How many lines have been typed.
@@ -22,6 +22,8 @@ final class NotchModel: ObservableObject {
     var level: (Double) -> Double = { _ in 0 }
     /// Somebody has pressed one of the answers.
     var onAnswer: (String) -> Void = { _ in }
+    /// Something has changed, perhaps the size too.
+    var onChange = {}
     /// Says something to a person who cannot see the notch.
     var announce: (String) -> Void = { AccessibilityNotification.Announcement($0).post() }
 
@@ -44,9 +46,11 @@ final class NotchModel: ObservableObject {
     /// The place that reacts to the pointer: the black shape once nothing moves any more, and the whole notch while it sleeps.
     var size: CGSize { state == .asleep ? layout.closed : NotchFace.size(of: state, copy, in: layout) }
 
-    /// Whether the notch lies above a place, counted from the top left as in events. The corner hangs out a little below it.
-    func covers(_ place: CGPoint) -> Bool {
-        CGRect(x: top.x - size.width / 2, y: top.y, width: size.width, height: size.height + 20).insetBy(dx: -4, dy: -4).contains(place)
+    /// Where it can be pressed, counted from the top left as in events. While its corner is ready to leave, that hangs out below, and
+    /// whoever aims at it means it.
+    var reach: CGRect {
+        let below: CGFloat = state.isUnderway && !isCornerOut ? 24 : 0
+        return CGRect(x: top.x - size.width / 2, y: top.y, width: size.width, height: size.height + below)
     }
 
     /// Where the corner is, counted from the top left as in events. The cursor leaves from here, and comes home to where the
@@ -79,6 +83,7 @@ final class NotchModel: ObservableObject {
 
     private func note() {
         copy = NotchCopy(state, jobs: jobs, typed: typed, isPointerOn: isPointerOn, room: NotchFace.room(in: layout.closed), width: NotchFace.width)
+        onChange()
         speak()
         guard isCornerOut, state.comesWithTheCorner, events.last!.state != state else { return draw() }
         // In case it does not come.
@@ -141,28 +146,35 @@ final class NotchPanel {
     /// Everything else. The menu bar can be too full to show it, so the notch leads there too: its corner, and the second button.
     var menu: NSMenu?
     let field = TypingField()
-    private let panel = NonKeyPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
-                                    backing: .buffered, defer: false)
+    /// One window shows the notch, and one feels it. The first is larger than the notch, so that the shape can grow without moving a
+    /// window, and takes no click. The second is exactly as large as the notch. A single one would have to let clicks through where it
+    /// is clear. macOS does that by itself, but now and then it takes the notch for clear too, and once `ignoresMouseEvents` was set
+    /// on a window, to whatever value, it does it no more.
+    private let picture = NotchPanel.window(), touch = NotchPanel.window()
     private var screenWatch: NSObjectProtocol?
     private var stateWatch: AnyCancellable?, typingWatch: AnyCancellable?, clickWatch: AnyCancellable?
 
     init() {
         setup = SetupGuide(notch: model)
-        panel.backgroundColor = .clear
-        panel.isOpaque = false
-        panel.hasShadow = false
         // Above the menu bar, open menus and full-screen apps. While the setup card is open it sits
         // lower, so that the questions macOS asks appear on top of it.
-        stateWatch = model.$state.sink { [panel] state in panel.level = state == .setup ? .floating : .screenSaver }
-        clickWatch = model.$letsClicksThrough.sink { [panel] in panel.ignoresMouseEvents = $0 }
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        stateWatch = model.$state.sink { [picture, touch] state in
+            for window in [picture, touch] { window.level = state == .setup ? .floating : .screenSaver }
+        }
+        // For the moment in which the AI clicks on something that lies below.
+        clickWatch = model.$letsClicksThrough.sink { [touch] in touch.ignoresMouseEvents = $0 }
+        picture.ignoresMouseEvents = true
         // Before the view exists, or it would slide in from the corner at launch.
         place()
-        let view = FirstClickHostingView(rootView: NotchView(model: model, setup: setup, click: { [weak self] in self?.onClick() },
-                                                             type: { [weak self] in self?.onType() }, send: field.send,
-                                                             more: { [weak self] in self?.openMenu() }))
+        picture.contentView = NSHostingView(rootView: NotchPicture(model: model))
+        let view = TouchView(rootView: NotchTouch(model: model, setup: setup, click: { [weak self] in self?.onClick() },
+                                                  type: { [weak self] in self?.onType() }, send: field.send, more: { [weak self] in self?.openMenu() }))
+        view.sizingOptions = []
         view.secondClick = { [weak self] in self?.openMenu() }
-        panel.contentView = view
+        view.onPointer = { [weak self] in self?.pointer($0) }
+        touch.contentView = view
+        model.onChange = { [weak self] in self?.fit() }
+        fit()
         field.onGrow = { [model] in model.typed = $0 }
         // One turn later, when the notch knows how many lines stand above the field.
         typingWatch = model.$state.map { if case .typing = $0 { true } else { false } }.removeDuplicates()
@@ -174,6 +186,26 @@ final class NotchPanel {
         }
     }
 
+    private static func window() -> NonKeyPanel {
+        let panel = NonKeyPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        (panel.backgroundColor, panel.isOpaque, panel.hasShadow) = (.clear, false, false)
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        return panel
+    }
+
+    private func pointer(_ isOn: Bool) { model.pointer(isOn) { [setup] in setup.isUnderway ? .halfway : .peek } }
+
+    /// As large as the notch is about to be.
+    private func fit() {
+        let size = model.reach.size, frame = CGRect(x: picture.frame.midX - size.width / 2, y: picture.frame.maxY - size.height, width: size.width, height: size.height)
+        guard frame != touch.frame else { return }
+        touch.setFrame(frame, display: true)
+        // It can have shrunk away from under the pointer, and nobody would say so.
+        DispatchQueue.main.async { [weak self] in
+            if let self, !touch.frame.contains(NSEvent.mouseLocation) { pointer(false) }
+        }
+    }
+
     /// Below the open notch, flush with its right edge.
     private func openMenu() {
         guard let menu else { return }
@@ -181,14 +213,14 @@ final class NotchPanel {
         if model.state == .asleep { model.state = setup.isUnderway ? .halfway : .peek }
         // Its width depends on what it says today.
         menu.delegate?.menuNeedsUpdate?(menu)
-        menu.popUp(positioning: nil, at: CGPoint(x: panel.frame.midX + model.size.width / 2 - menu.size.width,
-                                                 y: panel.frame.maxY - model.size.height - 6), in: nil)
+        menu.popUp(positioning: nil, at: CGPoint(x: picture.frame.midX + model.size.width / 2 - menu.size.width,
+                                                 y: picture.frame.maxY - model.size.height - 6), in: nil)
     }
 
     private func openField() {
         guard let line = model.copy.field else { return }
-        let left = panel.frame.midX - model.size.width / 2 + NotchFace.margin
-        field.open(on: CGPoint(x: left, y: panel.frame.maxY - model.layout.closed.height - line), room: NotchFace.room(in: model.layout.closed))
+        let left = picture.frame.midX - model.size.width / 2 + NotchFace.margin
+        field.open(on: CGPoint(x: left, y: picture.frame.maxY - model.layout.closed.height - line), room: NotchFace.room(in: model.layout.closed))
     }
 
     /// Sits on the screen with a notch, or at the top of the main screen when there is none.
@@ -201,8 +233,9 @@ final class NotchPanel {
             inset: screen.safeAreaInsets.top, menuBar: screen.frame.maxY - screen.visibleFrame.maxY)
         let main = NSScreen.screens.first?.frame ?? screen.frame
         model.top = CGPoint(x: screen.frame.midX, y: main.maxY - screen.frame.maxY)
-        panel.setFrame(model.layout.panelFrame(on: screen.frame), display: true)
-        panel.orderFrontRegardless()
+        picture.setFrame(model.layout.panelFrame(on: screen.frame), display: true)
+        for window in [picture, touch] { window.orderFrontRegardless() }
+        fit()
     }
 }
 
@@ -214,34 +247,62 @@ final class NonKeyPanel: NSPanel {
     override func constrainFrameRect(_ frame: NSRect, to screen: NSScreen?) -> NSRect { frame }
 }
 
-/// Lets a click act at once in a window that is not key.
-private final class FirstClickHostingView<Content: View>: NSHostingView<Content> {
-    var secondClick = {}
+/// Lets a click act at once in a window that is not key, and tells when the pointer comes and goes.
+private final class TouchView<Content: View>: NSHostingView<Content> {
+    var secondClick = {}, onPointer: (Bool) -> Void = { _ in }
+    private var area: NSTrackingArea?
+
     override func rightMouseDown(with event: NSEvent) { secondClick() }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        guard area == nil else { return }
+        area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+        addTrackingArea(area!)
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        event.trackingArea === area ? onPointer(true) : super.mouseEntered(with: event)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        guard event.trackingArea === area else { return super.mouseExited(with: event) }
+        // The window grows under the pointer, and that is no leaving.
+        if window?.frame.contains(NSEvent.mouseLocation) != true { onPointer(false) }
+    }
 }
 
-private struct NotchView: View {
+/// The black and the words.
+struct NotchPicture: View {
     @ObservedObject var model: NotchModel
-    @ObservedObject var setup: SetupGuide
-    let click: () -> Void, type: () -> Void, send: () -> Void, more: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let isSetup = model.state == .setup
         TimelineView(.animation(paused: !model.isMoving)) { time in
             NotchFace(moment: model.moment(at: time.date, reduceMotion: reduceMotion))
         }
         .accessibilityHidden(true)
-        .overlay(alignment: .top) {
+    }
+}
+
+/// What can be pressed on it.
+struct NotchTouch: View {
+    @ObservedObject var model: NotchModel
+    @ObservedObject var setup: SetupGuide
+    let click: () -> Void, type: () -> Void, send: () -> Void, more: () -> Void
+
+    var body: some View {
+        let isSetup = model.state == .setup
+        ZStack(alignment: .top) {
             if isSetup {
-                SetupCard(report: setup.report, top: model.layout.closed.height, setUp: setup.goOn, later: setup.close)
-                    .frame(width: model.size.width, height: model.size.height)
-                    .transition(.opacity)
+                SetupCard(report: setup.report, top: model.layout.closed.height, setUp: setup.goOn, later: setup.close).transition(.opacity)
             } else {
                 places
             }
         }
+        .frame(width: model.size.width, height: model.size.height, alignment: .top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .animation(.easeOut(duration: 0.15), value: isSetup)
     }
 
@@ -271,7 +332,6 @@ private struct NotchView: View {
             if model.state.isUnderway, !model.isCornerOut { place("Stop", corner.offsetBy(dx: 0, dy: 16), click) }
         }
         .frame(width: model.size.width, height: model.size.height)
-        .onHover { model.pointer($0) { setup.isUnderway ? .halfway : .peek } }
     }
 
     private var answers: [NotchCopy.Answer] {
