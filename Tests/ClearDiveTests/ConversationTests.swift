@@ -154,8 +154,8 @@ private final class PretendModel: DriverSource, Driver {
     var maySee: Bool { get { engines.maySee } set { engines.maySee = newValue } }
     private var desk: PretendDesk!, escape: (@MainActor () -> Void)?
 
-    /// Whether a film plays, and whether the mouse was moved lately.
-    var isLoud = false, isMouseInUse = true
+    /// Whether a film plays, whether another app uses the microphone, and whether the mouse was moved lately.
+    var isLoud = false, isInACall = false, isMouseInUse = true
 
     init(_ models: PretendModel..., isNew: Bool = false, wakes: Bool = false) {
         let folder = FileManager.default.temporaryDirectory.appending(path: "conversation-\(UUID())")
@@ -175,6 +175,7 @@ private final class PretendModel: DriverSource, Driver {
             desk: { [weak self] in let desk = PretendDesk($0); self?.desk = desk; return desk },
             isAllowed: { true }, log: WorkLog(folder: folder), vocabulary: Words(file: folder.appending(path: "words.txt")),
             about: AboutMe(file: folder.appending(path: "about me.txt"), copy: folder.appending(path: "rules/about.md")), recall: nil, wakes: { wakes }, isLoud: { [weak self] in self?.isLoud == true },
+            isInACall: { [weak self] in self?.isInACall == true },
             mouth: { [mouth] in mouth },
             place: field, corrected: { $0 }, isMouseInUse: { [weak self] in self?.isMouseInUse == true },
             isNew: { _ in isNew }))
@@ -481,6 +482,45 @@ private final class PretendModel: DriverSource, Driver {
         await stage.say("open the comments")
         #expect(await stage.soon { model.earlier.withLock { $0.count } == 1 })
         #expect(model.earlier.withLock { $0.first?.hasSuffix(maySee ? "read my mail => read my mail" : ", read my mail") } == true)
+    }
+
+    /// In a call the person talks to others. That is no request, and nobody but them gets to hear it.
+    @Test func inACallItListensOnlyForOneRequest() async {
+        let stage = Stage(click)
+        await stage.open()
+        await stage.say("open the comments")
+        #expect(await stage.soon { stage.done == 1 && stage.says == "Ok" })
+        #expect(await stage.soon { stage.notch.state == .listening() } && stage.tape.isOpen)
+        // It begins with the microphone open.
+        stage.isInACall = true
+        await stage.say("hello everybody, can you hear me", 1)
+        #expect(await stage.soon { !stage.tape.isOpen && stage.notch.state == .asleep })
+        #expect(click.asked.withLock { $0 } == ["open the comments"])
+        // A click opens it for one request.
+        await stage.open()
+        await stage.say("like this post")
+        #expect(await stage.soon { stage.done == 2 && !stage.tape.isOpen })
+        #expect(await stage.soon { stage.notch.state == .asleep })
+    }
+
+    /// The sound of the Mac is the voice of the others.
+    @Test func muteMeansTheMicrophoneInACall() async {
+        let stage = Stage(click)
+        stage.isInACall = true
+        await stage.open()
+        await stage.say("mute")
+        #expect(await stage.soon { stage.done == 1 })
+        #expect(click.asked.withLock { $0 } == ["mute"])
+    }
+
+    @Test func nothingIsSaidIntoACall() async {
+        let stage = Stage(PretendModel { _ in "done About an hour" }, wakes: true)
+        stage.isInACall = true
+        #expect(await stage.soon { stage.tape.isOpen })
+        await stage.say("clear dive how long does that take")
+        #expect(await stage.soon { stage.says == "About an hour" })
+        await stage.wait()
+        #expect(stage.mouth.said == [])
     }
 
     /// What a film says is no request, so each one needs the phrase while it plays.

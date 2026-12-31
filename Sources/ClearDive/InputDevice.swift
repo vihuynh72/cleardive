@@ -1,5 +1,5 @@
+import AppKit
 import CoreAudio
-import Foundation
 import IOKit
 
 /// A microphone that is connected to this Mac.
@@ -32,6 +32,32 @@ struct InputDevice: Equatable {
     static var isDrownedOut: Bool {
         ((try? AudioHardwareSystem.shared.processes) ?? []).contains { (try? $0.isRunningOutput) == true && (try? $0.pid) != getpid() }
     }
+
+    /// Whether another app listens too, as in a call. Then the person talks to somebody else.
+    static var isUsedElsewhere: Bool { !listeners.isEmpty }
+
+    /// Those apps by their names.
+    static var usersElsewhere: [String] {
+        // A browser listens through a helper.
+        let names = listeners.compactMap { id in callers[id] ?? running(id.components(separatedBy: ".helper")[0]).first?.localizedName }
+        return Set(names).sorted()
+    }
+
+    private static var listeners: [String] {
+        ((try? AudioHardwareSystem.shared.processes) ?? []).filter { (try? $0.isRunningInput) == true && (try? $0.pid) != getpid() }
+            .compactMap { try? $0.bundleID }.filter(isApp)
+    }
+
+    /// macOS listens too, for "Siri" and for the sounds around, and that is no call.
+    static func isApp(_ id: String) -> Bool {
+        guard id.hasPrefix("com.apple.") else { return !id.isEmpty }
+        return callers[id] != nil || running(id).contains { $0.activationPolicy == .regular }
+    }
+
+    /// The parts of macOS that listen for an app.
+    private static let callers = ["com.apple.avconferenced": "FaceTime", "com.apple.WebKit.GPU": "Safari"]
+
+    private static func running(_ id: String) -> [NSRunningApplication] { NSRunningApplication.runningApplications(withBundleIdentifier: id) }
 
     /// The one to listen with now.
     static var current: InputDevice? { pick(from: all, chosen: UserDefaults.standard.string(forKey: setting), isLidClosed: isLidClosed) }
