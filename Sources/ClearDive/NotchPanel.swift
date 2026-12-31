@@ -5,26 +5,43 @@ import SwiftUI
 
 @MainActor
 final class NotchModel: ObservableObject {
-    @Published var layout = NotchLayout(screenWidth: 0, left: nil, right: nil, inset: 0, menuBar: 0)
-    @Published var state = NotchState.asleep
-    static let font = Ink.sans(16)
+    @Published var layout = NotchLayout(screenWidth: 0, left: nil, right: nil, inset: 0, menuBar: 0) {
+        didSet { if layout != oldValue { note() } }
+    }
+    @Published var state = NotchState.asleep { didSet { note() } }
+    /// Whether something still moves because of the latest state.
+    @Published private(set) var isMoving = false
+    /// How loud the voice was at a time that has passed, from 0 to 1.
+    var level: (Double) -> Double = { _ in 0 }
+    private var events = [NotchMoment.Event(at: 0, state: .asleep, copy: NotchCopy(.asleep, room: 0) { _ in 0 })]
+    private var settling: Task<Void, Error>?
 
-    var copy: NotchCopy {
-        NotchCopy(state, room: closed.width + 59) { NSAttributedString(string: $0, attributes: [.font: Self.font]).size().width }
+    func moment(at time: Date, reduceMotion: Bool) -> NotchMoment {
+        // A picture can be meant for a time just before the state it shows.
+        NotchMoment(now: max(time.timeIntervalSinceReferenceDate, events.last!.at), events: events, level: level,
+                    closed: layout.closed, reduceMotion: reduceMotion)
     }
 
-    var size: CGSize {
-        let lines = copy.lines.count
-        guard state != .asleep else { return closed }
-        return CGSize(width: closed.width + 113, height: closed.height + (lines == 0 ? 0 : CGFloat(lines) * 22 + 16))
-    }
+    /// The black shape once nothing moves any more.
+    var size: CGSize { NotchFace.size(of: state, lines: events.last!.copy.lines.count, closed: layout.closed) }
 
     var spoken: String {
-        let lines = copy.lines.map(\.text)
-        return lines.isEmpty ? (state.isMicrophoneOpen ? "listening" : "asleep") : lines.joined(separator: ", ")
+        let lines = events.last!.copy.lines.map(\.text)
+        guard lines.isEmpty else { return lines.joined(separator: ", ") }
+        return state == .working(request: "", step: "") ? "thinking" : state.isMicrophoneOpen ? "listening" : "asleep"
     }
 
-    private var closed: CGSize { layout.closed }
+    private func note() {
+        let copy = NotchCopy(state, after: events.map(\.state), room: NotchFace.room(in: layout.closed), width: NotchFace.width)
+        // A movement can start out of the one before it, so the last few are kept.
+        events = events.suffix(11) + [NotchMoment.Event(at: Date.now.timeIntervalSinceReferenceDate, state: state, copy: copy)]
+        isMoving = true
+        settling?.cancel()
+        settling = Task {
+            try await Task.sleep(for: .seconds(0.3))
+            isMoving = false
+        }
+    }
 }
 
 /// The app's face: a black shape that covers the notch and grows out of it.
@@ -93,86 +110,32 @@ private struct NotchView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let isSetup = model.state == .setup, open = model.state != .asleep
-        let copy = model.copy, size = isSetup ? CGSize(width: 460, height: model.layout.closed.height + 252) : model.size
-        let shape = NotchShape(ear: open ? 8 : 0, corner: open ? 16 : 10)
-        shape
-            .fill(Ink.ground)
-            .overlay(alignment: .topLeading) {
-                NotchLines(copy: copy, isOpen: open && !isSetup, isListening: model.state.isMicrophoneOpen, closed: model.layout.closed)
-            }
-            .overlay(alignment: .top) {
-                if isSetup {
-                    SetupCard(report: setup.report, outcome: setup.outcome,
-                              overrideList: Permissions.hasOverrideList,
-                              request: setup.request, later: setup.close)
-                        .padding(.top, model.layout.closed.height)
-                        .frame(width: size.width, height: size.height)
-                        .transition(.opacity)
-                }
-            }
-            .frame(width: size.width, height: size.height)
-            .clipShape(shape)
-            .onHover { if model.state.isResting { model.state = $0 ? .peek : .asleep } }
-            .onTapGesture { if !isSetup { click() } }
-            // Only the shape moves. New words appear at once instead of fading in.
-            .animation(reduceMotion ? nil : .spring(duration: 0.31, bounce: 0), value: size)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .accessibilityElement(children: isSetup ? .contain : .ignore)
-            .accessibilityLabel(isSetup ? "Clear Dive setup" : "Clear Dive, \(model.spoken)")
-            .accessibilityAddTraits(isSetup ? [] : .isButton)
-            .accessibilityAction { if !isSetup { click() } }
-    }
-}
-
-/// What the notch says, line by line. A dot beside the notch shows that the microphone is open.
-private struct NotchLines: View {
-    let copy: NotchCopy
-    let isOpen: Bool
-    let isListening: Bool
-    let closed: CGSize
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Circle().fill(Ink.lime).frame(width: 7, height: 7).opacity(isListening ? 1 : 0).frame(height: closed.height)
-            ForEach(copy.lines.indices, id: \.self) { row in
-                let line = copy.lines[row]
-                Text(line.text)
-                    .font(Font(NotchModel.font))
-                    .foregroundStyle(line.look == .quiet ? Ink.muted : line.look == .done ? Ink.lime : Ink.ink)
-                    .frame(height: 22)
+        let isSetup = model.state == .setup
+        // Full speed while something moves, half for the voice meter, and nothing at all while the notch is asleep.
+        TimelineView(.animation(minimumInterval: model.isMoving ? nil : 1 / 30,
+                                paused: !model.isMoving && !model.state.isMicrophoneOpen)) { time in
+            NotchFace(moment: model.moment(at: time.date, reduceMotion: reduceMotion))
+        }
+        .accessibilityHidden(true)
+        .overlay(alignment: .top) {
+            if isSetup {
+                SetupCard(report: setup.report, outcome: setup.outcome, overrideList: Permissions.hasOverrideList,
+                          request: setup.request, later: setup.close)
+                    .padding(.top, model.layout.closed.height)
+                    .frame(width: model.size.width, height: model.size.height)
+                    .transition(.opacity)
+            } else {
+                Color.clear
+                    .contentShape(.rect)
+                    .frame(width: model.size.width, height: model.size.height)
+                    .onHover { if model.state.isResting { model.state = $0 ? .peek : .asleep } }
+                    .onTapGesture(perform: click)
+                    .accessibilityElement()
+                    .accessibilityLabel("Clear Dive, \(model.spoken)")
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction(.default, click)
             }
         }
-        .padding(.leading, 24)
-        .opacity(isOpen ? 1 : 0)
-        // The old words must not show through the new ones while the shape grows.
-        .transaction { $0.animation = nil }
-    }
-}
-
-/// The notch outline: square at the top edge of the screen, round at the bottom.
-/// `ear` flares the top corners outward, the way the menu bar meets an open notch.
-private struct NotchShape: Shape {
-    var ear: CGFloat
-    var corner: CGFloat
-
-    var animatableData: AnimatablePair<CGFloat, CGFloat> {
-        get { AnimatablePair(ear, corner) }
-        set { (ear, corner) = (newValue.first, newValue.second) }
-    }
-
-    func path(in r: CGRect) -> Path {
-        let left = r.minX + ear, right = r.maxX - ear
-        var p = Path()
-        p.move(to: CGPoint(x: r.minX, y: r.minY))
-        p.addQuadCurve(to: CGPoint(x: left, y: r.minY + ear), control: CGPoint(x: left, y: r.minY))
-        p.addLine(to: CGPoint(x: left, y: r.maxY - corner))
-        p.addQuadCurve(to: CGPoint(x: left + corner, y: r.maxY), control: CGPoint(x: left, y: r.maxY))
-        p.addLine(to: CGPoint(x: right - corner, y: r.maxY))
-        p.addQuadCurve(to: CGPoint(x: right, y: r.maxY - corner), control: CGPoint(x: right, y: r.maxY))
-        p.addLine(to: CGPoint(x: right, y: r.minY + ear))
-        p.addQuadCurve(to: CGPoint(x: r.maxX, y: r.minY), control: CGPoint(x: right, y: r.minY))
-        p.closeSubpath()
-        return p
+        .animation(.easeOut(duration: 0.15), value: isSetup)
     }
 }
