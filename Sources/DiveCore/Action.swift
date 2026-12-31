@@ -16,6 +16,16 @@ public enum Action: Equatable, Sendable {
     case type(String)
     /// In one go and through the clipboard. In an editor for programs, typed lines would get an indent on top of their own.
     case paste(Answer.Text)
+
+    /// Where it needs the pointer.
+    public var places: [CGPoint] {
+        switch self {
+        case .move(let place), .click(let place, _, _, _): [place]
+        case .drag(let start, let end): [start, end]
+        case .scroll(_, _, let place): place.map { [$0] } ?? []
+        case .press, .type, .paste: []
+        }
+    }
 }
 
 public enum ActionError: LocalizedError, Equatable {

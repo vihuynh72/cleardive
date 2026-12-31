@@ -54,6 +54,16 @@ import Testing
         }
     }
 
+    /// The AI's clicks have to go through it there. It reaches further when it is open.
+    @Test func knowsWhatItCovers() {
+        let model = model()
+        model.top = CGPoint(x: 756, y: 0)
+        let below = CGPoint(x: 756 - model.size.width / 2 - 20, y: 16), under = CGPoint(x: 756, y: model.size.height + 30)
+        #expect(model.covers(CGPoint(x: 756, y: 10)) && !model.covers(below) && !model.covers(under))
+        model.state = .working("Putting the window on the left half", since: 0)
+        #expect(model.covers(below) && model.covers(under) && !model.covers(CGPoint(x: 756, y: 400)))
+    }
+
     @Test func opensOnlyForAPointerThatStays() async {
         let model = model()
         model.pointer(true) { .peek }

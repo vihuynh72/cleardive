@@ -12,6 +12,8 @@ final class NotchModel: ObservableObject {
     /// The AI's cursor is the lower right corner of the notch, gone to work. While it is out, the notch has a hole there.
     @Published var isCornerOut = false { didSet { note() } }
     @Published private(set) var isPointerOn = false { didSet { note() } }
+    /// While the AI clicks on something that lies below the notch. A click on the notch itself would end its work.
+    @Published var letsClicksThrough = false
     /// How many lines have been typed.
     var typed = 0 { didSet { note() } }
     /// The middle of the upper edge of its screen, counted from the top left as in events.
@@ -41,6 +43,11 @@ final class NotchModel: ObservableObject {
 
     /// The place that reacts to the pointer: the black shape once nothing moves any more, and the whole notch while it sleeps.
     var size: CGSize { state == .asleep ? layout.closed : NotchFace.size(of: state, copy, in: layout) }
+
+    /// Whether the notch lies above a place, counted from the top left as in events. The corner hangs out a little below it.
+    func covers(_ place: CGPoint) -> Bool {
+        CGRect(x: top.x - size.width / 2, y: top.y, width: size.width, height: size.height + 20).insetBy(dx: -4, dy: -4).contains(place)
+    }
 
     /// Where the corner is, counted from the top left as in events. The cursor leaves from here, and comes home to where the
     /// corner belongs in the shape that the notch will have then.
@@ -137,7 +144,7 @@ final class NotchPanel {
     private let panel = NonKeyPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                                     backing: .buffered, defer: false)
     private var screenWatch: NSObjectProtocol?
-    private var stateWatch: AnyCancellable?, typingWatch: AnyCancellable?
+    private var stateWatch: AnyCancellable?, typingWatch: AnyCancellable?, clickWatch: AnyCancellable?
 
     init() {
         setup = SetupGuide(notch: model)
@@ -147,6 +154,7 @@ final class NotchPanel {
         // Above the menu bar, open menus and full-screen apps. While the setup card is open it sits
         // lower, so that the questions macOS asks appear on top of it.
         stateWatch = model.$state.sink { [panel] state in panel.level = state == .setup ? .floating : .screenSaver }
+        clickWatch = model.$letsClicksThrough.sink { [panel] in panel.ignoresMouseEvents = $0 }
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         // Before the view exists, or it would slide in from the corner at launch.
         place()
