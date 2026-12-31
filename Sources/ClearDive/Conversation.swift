@@ -596,7 +596,8 @@ extension JobRunner {
     /// What it is at, and how far it has come.
     var row: NotchCopy.Job {
         let job = record.job, isStuck = if case .stuck = job.state { true } else { false }
-        let now = if let end = record.pausedUntil { "pause until \(end.formatted(.dateTime.hour().minute()))" }
+        let now = if let what = record.waitsFor { "waits for \(what)" }
+            else if let end = record.pausedUntil { "pause until \(end.formatted(.dateTime.hour().minute()))" }
             else if job.state == .planning { "planning" }
             else if isOver { isStuck ? "stuck" : "over" }
             else { job.checks.first { !$0.passes && !$0.isGivenUp }?.claim ?? doing }

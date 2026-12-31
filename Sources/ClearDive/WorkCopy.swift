@@ -19,15 +19,32 @@ struct WorkCopy: Sendable {
     private static let signing = "{ git config user.name >/dev/null || git config user.name 'Clear Dive'; } && "
         + "{ git config user.email >/dev/null || git config user.email clear-dive@localhost; }"
 
-    /// Begins with the last commit. Returns how many files the person has changed since, which stay out.
-    func make() async throws -> Int {
-        try FileManager.default.createDirectory(at: folder.deletingLastPathComponent(), withIntermediateDirectories: true)
+    /// Begins with the project as it is now. What the person has not committed yet comes along as a commit of its own. It is
+    /// made with a list of files of our own, so that nothing changes in theirs, and without keys.
+    func make() async throws {
         if isNew, !FileManager.default.fileExists(atPath: project.path) {
             try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
             try await git("init --quiet && \(Self.signing) && git commit --quiet --allow-empty --message Begin", in: project)
         }
-        // Without a way back to where it came from, so that nothing can be pushed there.
-        try await git("clone --quiet --local --no-tags . \(folder.quoted) && cd \(folder.quoted) && git remote remove origin && git switch --quiet -c \(branch) && \(Self.signing)", in: project)
+        // Under another name until it is whole, because the app can be closed meanwhile.
+        let around = folder.deletingLastPathComponent().appendingPathExtension("new"), list = around.appending(path: "index")
+        let whole = folder, folder = around.appending(path: folder.lastPathComponent)
+        try? FileManager.default.removeItem(at: around)
+        try FileManager.default.createDirectory(at: around, withIntermediateDirectories: true)
+        let start = try await git("""
+            rev-parse --verify --quiet HEAD^{commit} > /dev/null && { cp "$(git rev-parse --git-path index)" \(list.quoted) 2> /dev/null; \
+            export GIT_INDEX_FILE=\(list.quoted) && git add --all -- . ':(exclude,glob)**/.env*' ':(exclude).claude/worktrees' && \
+            tree=$(git write-tree) && if [ $tree = $(git rev-parse HEAD^{tree}) ]; then git rev-parse HEAD
+            else git commit-tree -p HEAD -m 'Unfinished changes' $tree; fi; }
+            """, in: project).split(separator: "\n").last ?? ""
+        try? FileManager.default.removeItem(at: list)
+        // Without a way back to where it came from, so that nothing can be pushed there. A project with a cut-off history gives
+        // away only what is on a branch.
+        try await git("""
+            clone --quiet --local --no-tags . \(folder.quoted) && cd \(folder.quoted) && git remote remove origin && \
+            { git switch --quiet -c \(branch) \(start) || git switch --quiet -c \(branch); }
+            for key in user.name user.email; do value=$(git -C \(project.quoted) config $key) && git config $key "$value"; done; \(Self.signing)
+            """, in: project)
         // What the person keeps out of git without saying so in the project must not come back in a commit.
         let own = try await git("rev-parse --path-format=absolute --git-path info/exclude", in: project).trimmingCharacters(in: .newlines)
         if let list = try? Data(contentsOf: URL(filePath: own)) { try list.write(to: folder.appending(path: ".git/info/exclude")) }
@@ -38,7 +55,8 @@ struct WorkCopy: Sendable {
             try? FileManager.default.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? FileManager.default.copyItem(at: project.appending(path: name), to: to)
         }
-        return try await git("status --porcelain", in: project).split(separator: "\n").count
+        try Task.checkCancellation()
+        try FileManager.default.moveItem(at: around, to: whole.deletingLastPathComponent())
     }
 
     /// Saves what the work has come to. False when nothing has changed. It runs in a fence, because the session could have
@@ -52,18 +70,33 @@ struct WorkCopy: Sendable {
     /// Goes back to the last commit.
     func undo() async throws { _ = try await git("reset --quiet --hard && git clean --quiet --force -d", in: folder, isFenced: true) }
 
+    enum Arrival: Equatable {
+        /// So many commits ahead of the project.
+        case there(Int)
+        /// Git leaves a branch alone that the person is looking at.
+        case waits
+        /// The person has committed something of their own on the branch, which must not be lost.
+        case parted
+    }
+
     /// Puts the branch into the project, where nothing else changes. Only a new project shows the result at once, because there is
-    /// nothing else in it. Returns how many commits the branch is ahead.
-    func bringHome() async throws -> Int {
-        try await git("fetch --quiet --no-tags \(folder.quoted) +\(branch):\(branch)", in: project)
-        // What the person has changed there meanwhile goes first.
-        if isNew { _ = try? await git("merge --quiet --ff-only \(branch)", in: project) }
-        return try await Int(git("rev-list --count HEAD..\(branch)", in: project).trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
+    /// nothing else in it.
+    func bringHome() async -> Arrival {
+        switch await Shell.run("git fetch --quiet --no-tags \(folder.quoted) HEAD:refs/heads/\(branch)", in: project, limit: .seconds(120)).code {
+        case 0:
+            // What the person has changed there meanwhile goes first.
+            if isNew { _ = try? await git("merge --quiet --ff-only \(branch)", in: project) }
+            return .there(Int((try? await git("rev-list --count HEAD..\(branch)", in: project))?.trimmingCharacters(in: .newlines) ?? "") ?? 0)
+        case 1 where await Shell.run("git show-ref --verify --quiet refs/heads/\(branch)", in: project, limit: .seconds(20)).code == 0: return .parted
+        default: return .waits
+        }
     }
 
     @discardableResult
     private func git(_ line: String, in place: URL, isFenced: Bool = false) async throws -> String {
-        let outcome = await Shell.run("git \(line)", in: place, fence: isFenced ? .init(folders: [folder]) : nil, limit: .seconds(120))
+        // In the copy nothing else is running by now. A git that was ended in the middle leaves its lock behind.
+        let lock = isFenced ? "rm -f .git/index.lock; " : ""
+        let outcome = await Shell.run("\(lock)git \(line)", in: place, fence: isFenced ? .init(folders: [folder]) : nil, limit: .seconds(120))
         guard outcome.code == 0 else {
             throw Failure(errorDescription: "git: \(outcome.output.split(separator: "\n").last ?? "It took too long.")")
         }

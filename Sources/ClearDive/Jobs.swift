@@ -110,7 +110,9 @@ extension JobRunner {
     /// How it stands, in a few words.
     var news: String {
         let checks = "\(record.job.passing) of \(record.job.checks.count)"
-        if let end = record.pausedUntil { return "\(name): pause until \(end.formatted(.dateTime.weekday().hour().minute()))" }
+        if let what = record.waitsFor {
+            return "\(name) waits for \(what)" + (record.pausedUntil.map { ", until \($0.formatted(.dateTime.weekday().hour().minute()))" } ?? "")
+        }
         return switch record.job.state {
         case .planning: "\(name): finding out what has to be true"
         case .working: "\(name): \(checks)"

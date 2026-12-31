@@ -138,6 +138,28 @@ enum Shell {
         return Outcome(code: process.terminationStatus, output: String(decoding: printed.withLock { $0 }, as: UTF8.self),
                        isLate: isLate.withLock { $0 })
     }
+
+    /// Ends every program that was started in a folder, whoever has started it.
+    static func endAll(in folder: URL) async {
+        let place = folder.path(percentEncoded: false).real
+        // One can start another at this very moment, so it looks again until there is none.
+        for _ in 0..<100 {
+            guard end(allIn: place) else { return }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
+    private static func end(allIn place: String) -> Bool {
+        var ids = [pid_t](repeating: 0, count: 8192), isAny = false
+        let size = proc_listpids(UInt32(PROC_UID_ONLY), getuid(), &ids, Int32(ids.count * MemoryLayout<pid_t>.size))
+        for id in ids.prefix(Int(size) / MemoryLayout<pid_t>.size) {
+            var info = proc_vnodepathinfo()
+            guard proc_pidinfo(id, PROC_PIDVNODEPATHINFO, 0, &info, Int32(MemoryLayout<proc_vnodepathinfo>.size)) > 0 else { continue }
+            let path = withUnsafeBytes(of: info.pvi_cdir.vip_path) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+            if path == place || path.hasPrefix(place + "/") { isAny = kill(id, SIGKILL) == 0 || isAny }
+        }
+        return isAny
+    }
 }
 
 private extension String {
