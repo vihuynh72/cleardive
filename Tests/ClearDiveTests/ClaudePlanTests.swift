@@ -27,6 +27,8 @@ import Testing
         *long*) text one; interrupted; continue ;;
         *again*) text one; event message_start; text one; interrupted; continue ;;
         *half*) text one; result false; continue ;;
+        *whole*) result false; continue ;;
+        *thinks*) say '{"type":"system","subtype":"thinking_tokens"}'; sleep 0.8; result false; continue ;;
         *login*) trouble authentication_failed; continue ;;
         *declined*) say '{"type":"result","is_error":true,"result":"API Error: The safeguards flagged this message. See more."}'; continue ;;
         *busy*) limit; continue ;;
@@ -60,6 +62,8 @@ import Testing
         ("picture junk count", ["click 1\n", "lo", "ok", "still here", "look 3"]),
         // It starts over after a broken connection, or gets the whole answer in another way.
         ("again count", ["one", brokeOff, "look 2"]), ("half count", ["one", brokeOff, "look 2"]),
+        // Without partial messages all of it comes at the end.
+        ("whole count", ["Too busy. See the manual.", "look 2"]),
         ("die count", ["one", hasStopped, hasStopped]),
         // It hears nothing any more. Writing to it must not end the app.
         ("closed count", ["one", hasStopped]),
@@ -146,6 +150,12 @@ import Testing
         let claude = try claude(wait: 0.1)
         #expect(await read(claude, "silent") == [Self.brokeOff])
         #expect(await read(claude) == ["look 2"])
+    }
+
+    @Test func anAnswerThatHasBegunMayTakeLong() async throws {
+        let claude = try claude(wait: 0.4)
+        #expect(await read(claude) == ["look 1"])
+        #expect(await read(claude, "thinks") == ["Too busy. See the manual."])
     }
 
     /// The title of a window can be cut in the middle of an emoji.
