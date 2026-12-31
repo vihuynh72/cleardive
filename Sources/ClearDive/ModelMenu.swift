@@ -4,7 +4,6 @@ import DiveCore
 /// The "Model" submenu: who can do the work, in groups by what it costs, and the keys.
 @MainActor
 final class ModelMenu: NSObject, NSMenuDelegate {
-    private typealias Action = @MainActor (ModelMenu) -> Void
     let item = NSMenuItem(title: "Model", action: nil, keyEquivalent: "")
     private let engines: Engines
 
@@ -28,23 +27,16 @@ final class ModelMenu: NSObject, NSMenuDelegate {
         }
         for title in ["Your Claude plan", "With a key", "On this Mac"] where groups[title] != nil {
             menu.addItem(.sectionHeader(title: title))
-            for engine in groups[title]! { add(engine.name, isOn: engine == chosen, to: menu) { try? $0.engines.choose(engine) } }
+            for engine in groups[title]! { menu.add(engine.name, isOn: engine == chosen) { [engines] in try? engines.choose(engine) } }
         }
         menu.addItem(.separator())
         if chosen.kind == .server, !chosen.isOnThisMac {
-            add("May see pictures of my screen", isOn: engines.maySeeScreen, to: menu) { $0.engines.toggleSight() }
+            menu.add("May see pictures of my screen", isOn: engines.maySeeScreen) { [engines] in engines.toggleSight() }
         }
-        for provider in ["Claude API", "OpenAI"] { add("Add a key for \(provider)…", to: menu) { $0.askForKey(provider) } }
-        add("Add another server…", to: menu) { $0.askForKey(nil) }
-        for provider in engines.providers { add("Remove key for \(provider)", to: menu) { $0.engines.removeKey(for: provider) } }
+        for provider in ["Claude API", "OpenAI"] { menu.add("Add a key for \(provider)…") { [weak self] in self?.askForKey(provider) } }
+        menu.add("Add another server…") { [weak self] in self?.askForKey(nil) }
+        for provider in engines.providers { menu.add("Remove key for \(provider)") { [engines] in engines.removeKey(for: provider) } }
     }
-
-    private func add(_ title: String, isOn: Bool = false, to menu: NSMenu, _ action: @escaping Action) {
-        let item = menu.addItem(withTitle: title, action: #selector(run), keyEquivalent: "")
-        (item.target, item.representedObject, item.state) = (self, action, isOn ? .on : .off)
-    }
-
-    @objc private func run(_ item: NSMenuItem) { (item.representedObject as? Action)?(self) }
 
     /// Without a provider it is for another server, which also needs an address and a model.
     private func askForKey(_ provider: String?) {

@@ -1,27 +1,30 @@
 import AppKit
 import DiveCore
 
-/// The "Jobs" submenu: each piece of work that goes on by itself or is over, with its checks.
+/// The lines about the work that goes on by itself or is over, each with its checks.
 @MainActor
-final class JobMenu: NSObject, NSMenuDelegate {
-    let item = NSMenuItem(title: "Jobs", action: nil, keyEquivalent: "")
-    private let jobs: Jobs
+struct JobMenu {
+    let jobs: Jobs
 
-    init(jobs: Jobs) {
-        self.jobs = jobs
-        super.init()
-        item.submenu = NSMenu()
-        item.submenu?.delegate = self
-    }
-
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        menu.removeAllItems()
+    func fill(_ menu: NSMenu) {
         if jobs.runners.isEmpty {
-            text("Say: work on, the name of a project, and what you want", in: menu)
+            text("Say “work on”, the project and your wish", in: menu)
         }
         for runner in jobs.runners.suffix(8).reversed() {
-            let item = menu.addItem(withTitle: runner.news, action: nil, keyEquivalent: "")
+            let item = menu.addItem(withTitle: runner.name, action: nil, keyEquivalent: "")
+            item.badge = NSMenuItemBadge(string: value(of: runner.record))
             item.submenu = about(runner)
+        }
+    }
+
+    private func value(of record: JobRunner.Record) -> String {
+        if record.pausedUntil != nil { return "paused" }
+        return switch record.job.state {
+        case .planning: "planning"
+        case .working: "\(record.job.passing) of \(record.job.checks.count)"
+        case .done: "done"
+        case .stuck: "stuck"
+        case .stopped: "stopped"
         }
     }
 
@@ -30,24 +33,25 @@ final class JobMenu: NSObject, NSMenuDelegate {
         // Without this, everything that cannot be clicked is grey.
         menu.autoenablesItems = false
         text("“\(job.words)”", in: menu)
+        if let end = runner.record.pausedUntil { text("Paused until \(end.formatted(.dateTime.weekday().hour().minute()))", in: menu) }
         if case .stuck(let why) = job.state { text(why, in: menu) }
         if runner.record.isAway { text("You are looking at its branch. The last commits come as soon as you switch to another one.", in: menu) }
         if !runner.doing.isEmpty { text("Now: \(runner.doing)", in: menu) }
         if !job.checks.isEmpty { menu.addItem(.sectionHeader(title: "What has to be true")) }
         for check in job.checks { text(check.claim, in: menu).state = check.passes ? .on : check.isGivenUp ? .mixed : .off }
-        if !job.assumed.isEmpty { menu.addItem(.sectionHeader(title: "What I assumed")) }
+        if !job.assumed.isEmpty { menu.addItem(.sectionHeader(title: "What was assumed")) }
         for sentence in job.assumed { text(sentence, in: menu) }
         menu.addItem(.separator())
         if runner.record.commits > 0 {
-            add("Copy the name of the branch", to: menu) {
+            menu.add("Copy the name of the branch") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(runner.record.branch, forType: .string)
             }
         }
         if runner.isOver {
-            add("Remove from the list", to: menu) { [jobs] in jobs.remove(runner) }
+            menu.add("Remove from the list") { jobs.remove(runner) }
         } else {
-            add("Stop", to: menu) { Task { await runner.stop() } }
+            menu.add("Stop") { Task { await runner.stop() } }
         }
         return menu
     }
@@ -68,11 +72,4 @@ final class JobMenu: NSObject, NSMenuDelegate {
         }
         return lines.count > 6 ? lines.prefix(6).joined(separator: "\n") + "…" : lines.joined(separator: "\n")
     }
-
-    private func add(_ title: String, to menu: NSMenu, _ act: @escaping @MainActor () -> Void) {
-        let item = menu.addItem(withTitle: title, action: #selector(run), keyEquivalent: "")
-        (item.target, item.representedObject) = (self, act)
-    }
-
-    @objc private func run(_ item: NSMenuItem) { (item.representedObject as? @MainActor () -> Void)?() }
 }
