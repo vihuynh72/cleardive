@@ -1,10 +1,15 @@
-import AppKit
 @testable import DiveCore
 import Testing
 
 @MainActor struct SoundAlikesTests {
+    /// The words in here that the dictionary of macOS does not know. It is a program of its own, and on a busy machine it does not always
+    /// answer.
+    private static let unknown: Set = [
+        "Cognee", "Cogney", "Cogni", "Hine", "Ngayan", "Quynh", "Supabase", "Superbase", "Vihine", "cognee", "cogney", "cogni", "friday", "hine",
+        "huynh", "kevin", "marisol", "ngayan", "paradef", "paradev", "quinn", "quynh", "supabase", "superbase", "thursday", "vexo", "vihine"
+    ]
     private let names = SoundAlikes(["Cognee", "Paradev", "Clear Dive", "Granola", "Nguyen", "Vi Huynh", "Supabase", "Quynh", "Marisol", "Svelte", "Vexo", "Notion"]) {
-        NSSpellChecker.shared.checkSpelling(of: $0, startingAt: 0, language: "en", wrap: false, inSpellDocumentWithTag: 0, wordCount: nil).location == NSNotFound
+        !unknown.contains($0)
     }
 
     /// All of them are what the speech models have written for a voice that said the name.
