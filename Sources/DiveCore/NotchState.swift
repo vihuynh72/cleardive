@@ -35,10 +35,14 @@ public enum NotchState: Equatable, Sendable {
     /// Whether the pointer may open and close the notch. Nothing else changes these.
     public var isResting: Bool { self == .asleep || self == .peek || self == .halfway }
 
-    public var isMicrophoneOpen: Bool {
+    /// Whether a voice may be heard now, and has to show.
+    public var mayHear: Bool {
         switch self {
-        case .asleep, .peek, .halfway, .setup, .typing, .loading, .trouble: false
-        case .listening, .did, .stopped, .missed, .working, .steppedBack, .asking, .reading: true
+        case .asleep, .peek, .halfway, .setup, .typing, .loading: false
+        default: true
         }
     }
+
+    /// A request is worked on, so its corner is ready to leave.
+    public var isUnderway: Bool { if case .working = self { true } else { false } }
 }

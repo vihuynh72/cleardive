@@ -9,8 +9,6 @@ enum Ink {
     static let hairline = color(0x2E2D29)
     static let lime = color(0xC5F24A)
     static let onLime = color(0x111110)
-    /// The cells of the voice meter, from silent to loud.
-    static let cells = [color(0x1E1E1B), color(0x34362C), color(0x525C2E), color(0x7F9A34)]
 
     static func sans(_ size: CGFloat, _ weight: NSFont.Weight = .medium) -> NSFont { font("Geist", size, weight) }
     static func mono(_ size: CGFloat, _ weight: NSFont.Weight = .medium) -> NSFont { font("Geist Mono", size, weight) }

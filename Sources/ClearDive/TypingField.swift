@@ -17,7 +17,7 @@ final class TypingField: NSObject, NSTextViewDelegate, NSWindowDelegate {
         let lines = NSMutableParagraphStyle()
         (lines.minimumLineHeight, lines.maximumLineHeight) = (22, 22)
         (text.isRichText, text.drawsBackground, text.allowsUndo) = (false, false, true)
-        (text.font, text.textColor, text.insertionPointColor) = (NotchFace.font, NSColor(Ink.ink), NSColor(Ink.lime))
+        (text.font, text.textColor, text.insertionPointColor) = (NotchFace.font, NSColor(Ink.ink), NSColor(Ink.ink))
         text.defaultParagraphStyle = lines
         text.typingAttributes = [.font: NotchFace.font, .foregroundColor: NSColor(Ink.ink), .paragraphStyle: lines]
         text.textContainer?.lineFragmentPadding = 0
