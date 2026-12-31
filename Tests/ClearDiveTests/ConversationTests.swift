@@ -1,0 +1,272 @@
+import DiveCore
+import Foundation
+import Synchronization
+import Testing
+@testable import ClearDive
+
+/// Sound that can be read again. Every word is a quarter of a second at a level of its own, after a mark.
+private enum Voice {
+    private static let words = Mutex<[Substring]>([])
+
+    static func say(_ text: String) -> [Float] {
+        text.split(separator: " ").flatMap { word -> [Float] in
+            let number = words.withLock { all in all.firstIndex(of: word) ?? { all.append(word); return all.count - 1 }() }
+            return [Float](repeating: 0.5, count: 40) + [Float](repeating: 0.1 + Float(number) * 0.001, count: 3960)
+        }
+    }
+
+    static func silence(_ seconds: Double) -> [Float] { [Float](repeating: 0.0005, count: Int(seconds * 16_000)) }
+    /// Loud and long enough for a voice, but no word.
+    static let noise = [Float](repeating: 0.03, count: 3200)
+
+    static func read(_ sound: [Float]) -> String {
+        var found: [Substring] = [], lengths: [Int: Int] = [:]
+        for level in sound {
+            guard level < 0.4 else { lengths = [:]; continue }
+            guard level > 0.09 else { continue }
+            let number = Int(((level - 0.1) / 0.001).rounded())
+            lengths[number, default: 0] += 1
+            if lengths[number] == 2000 { words.withLock { if $0.indices.contains(number) { found.append($0[number]) } } }
+        }
+        return found.joined(separator: " ")
+    }
+}
+
+private struct PretendEars: Hearing {
+    func areThere(in folder: URL) -> Bool { true }
+    func load(from folder: URL, progress: @escaping @Sendable (Double) -> Void) async throws {}
+    func glance(_ sound: [Float]) async throws -> String { Voice.read(sound) }
+    func read(_ sound: [Float]) async throws -> Heard { Heard(text: Voice.read(sound), other: "") }
+    func rest() async {}
+}
+
+/// A microphone that hears what the test plays.
+private final class Tape: SoundSource {
+    /// A function that lies in a lock by itself gets another wrapper with every look at it, thousands in the end.
+    struct Ear { let hear: @Sendable ([Float], Double) -> Void }
+    let ear = Mutex<(ear: Ear?, isOpen: Bool)>((nil, false))
+    var isOpen: Bool { ear.withLock { $0.isOpen } }
+
+    func start() { ear.withLock { $0.isOpen = true } }
+    func stop() { ear.withLock { $0 = (nil, false) } }
+
+    /// Ten times as fast as it was said. The pauses between words are counted in sound, so nothing depends on it.
+    func play(_ sound: [Float]) async {
+        for start in stride(from: 0, to: sound.count, by: 160) {
+            let ear = ear.withLock { $0.isOpen ? $0.ear : nil }
+            ear?.hear(Array(sound[start..<min(start + 160, sound.count)]), 16_000)
+            if start % 1600 == 0 { try? await Task.sleep(for: .milliseconds(1)) }
+        }
+    }
+}
+
+/// Answers according to what was said last.
+private final class PretendModel: DriverSource, Driver {
+    let answer: @Sendable (String) -> String, thinking: Duration
+    let asked = Mutex<[String]>([])
+
+    init(thinking: Duration = .milliseconds(20), _ answer: @escaping @Sendable (String) -> String) {
+        (self.thinking, self.answer) = (thinking, answer)
+    }
+
+    func warmUp() async {}
+    func next() async throws -> any Driver { self }
+    func end() {}
+    func look(_ message: String, picture: Data?) -> AsyncThrowingStream<String, Error> {
+        let said = message.split(separator: "\n").last { $0.hasPrefix("The person said: ") }.map { String($0.dropFirst(17)) } ?? ""
+        asked.withLock { $0.append(said) }
+        return AsyncThrowingStream { stream in
+            let writing = Task { [answer, thinking] in
+                try? await Task.sleep(for: thinking)
+                if !Task.isCancelled { stream.yield(answer(said)) }
+                stream.finish()
+            }
+            stream.onTermination = { _ in writing.cancel() }
+        }
+    }
+}
+
+/// Everything real between the microphone and the mouse, which are both pretend.
+@MainActor private final class Stage {
+    private final class PretendDesk: WorkingDesk {
+        let runner: Runner
+        var ticket: Gate.Ticket, isWatching = false, done: [Step] = []
+        init(_ runner: Runner) { (self.runner, ticket) = (runner, runner.ticket()) }
+        func getReady() async { isWatching = true }
+        func begin() { runner.stop(); ticket = runner.ticket() }
+        func end() { isWatching = false }
+        func see() async throws -> Scene {
+            try Task.checkCancellation()
+            isWatching = true
+            ticket = runner.ticket()
+            return Scene(app: "Pretend", title: "\(done.count)", controls: [Control(kind: "button", name: "One", frame: .zero)], picture: nil)
+        }
+        func carryOut(_ step: Step, in scene: Scene) async throws {
+            do { try await runner.run([.move(to: CGPoint(x: done.count + 5, y: 5))], ticket: ticket, givingPointerBack: true) }
+            catch ActionError.stopped { throw DeskError.stopped }
+            done.append(step)
+        }
+        func hasReacted() async -> Bool { true }
+        func waitForPerson() async {}
+    }
+
+    private final class Memory: UserDefaults {
+        private var kept: [String: Data] = [:]
+        override func data(forKey key: String) -> Data? { kept[key] }
+        override func set(_ value: Any?, forKey key: String) { kept[key] = value as? Data }
+    }
+
+    private final class PretendEngines: Engines {
+        var models: [PretendModel] = []
+        /// The first model is the default, and the last one stands for all others.
+        override func makeSource(_ engine: Engine) -> any DriverSource { engine.name == "Sonnet 5.6" ? models[0] : models.last! }
+        override func refresh() async -> Bool { false }
+    }
+
+    let tape = Tape(), notch = NotchModel(), recorder = HandsTests.Recorder()
+    private(set) var conversation: Conversation!
+    private var desk: PretendDesk!, escape: (@MainActor () -> Void)?
+
+    init(_ models: PretendModel...) {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "conversation-\(UUID())")
+        let engines = PretendEngines(defaults: Memory(), keychain: Keychain(service: "app.cleardive.tests.none"))
+        engines.models = models
+        let gate = recorder.gate, hands = Hands(gate: gate, output: recorder.take, pointerPlace: { .zero }, isHeld: { false })
+        let hearing = Listener.Parts(ears: PretendEars(), judge: { _ in 0 }, models: folder, mayListen: { true }) { [tape] hear, _ in
+            tape.ear.withLock { $0.ear = Tape.Ear(hear: hear) }
+            return tape
+        }
+        conversation = Conversation(notch: notch, setup: SetupGuide(notch: notch), engines: engines, parts: .init(
+            hearing: hearing, second: nil,
+            runner: { [weak self] in self?.escape = $0; return Runner(gate: gate, hands: hands, watch: nil) },
+            desk: { [weak self] in let desk = PretendDesk($0); self?.desk = desk; return desk },
+            isAllowed: { true }, log: WorkLog(folder: folder), vocabulary: Words(file: folder.appending(path: "words.txt"))))
+    }
+
+    var done: Int { desk.done.count }
+    var isWatching: Bool { desk.isWatching }
+
+    func open() async {
+        conversation.toggle()
+        #expect(await soon { self.tape.isOpen })
+        await say("", 0.5)
+    }
+
+    func say(_ words: String, _ silence: Double = 2) async { await tape.play(Voice.say(words) + Voice.silence(silence)) }
+
+    func pressEscape() {
+        recorder.gate.stop()
+        escape?()
+    }
+
+    /// Whether it becomes true within three seconds.
+    func soon(_ isTrue: () -> Bool) async -> Bool {
+        for _ in 0..<600 where !isTrue() { try? await Task.sleep(for: .milliseconds(5)) }
+        return isTrue()
+    }
+
+    /// Long enough for anything that is on its way.
+    func wait() async { try? await Task.sleep(for: .milliseconds(150)) }
+}
+
+/// How hearing, thinking and doing work together.
+@MainActor @Suite(.serialized, .timeLimit(.minutes(1))) struct ConversationTests {
+    private let click = PretendModel { _ in "click #1\ndone Ok" }
+
+    @Test func aRequestIsDoneOnceWhateverNoiseFollows() async {
+        let stage = Stage(click)
+        await stage.open()
+        await stage.say("open the comments")
+        #expect(await stage.soon { stage.done == 1 && stage.notch.state == .did("Ok") })
+        await stage.tape.play(Voice.noise + Voice.silence(3))
+        await stage.wait()
+        #expect(stage.done == 1 && !stage.isWatching)
+    }
+
+    /// The next sentence comes before anybody would call it a new one.
+    @Test func theNextSentenceDoesNotRepeatTheFirst() async {
+        let stage = Stage(click)
+        await stage.open()
+        await stage.say("like this post", 1.8)
+        #expect(await stage.soon { stage.done == 1 })
+        await stage.say("scroll down")
+        await stage.wait()
+        #expect(stage.done == 1 && click.asked.withLock { $0 } == ["like this post"])
+    }
+
+    @Test(arguments: [true, false]) func aStopShowsAndLasts(byClick: Bool) async {
+        let slow = PretendModel(thinking: .milliseconds(400)) { _ in "click #1\ndone Ok" }, stage = Stage(slow)
+        await stage.open()
+        await stage.say("open the comments", 1.7)
+        #expect(await stage.soon { stage.notch.state == .working(request: "", step: "") })
+        byClick ? stage.conversation.toggle() : stage.pressEscape()
+        #expect(await stage.soon { stage.notch.state == .stopped })
+        // The click and the key can be heard as well.
+        await stage.tape.play(Voice.noise + Voice.silence(3))
+        try? await Task.sleep(for: .milliseconds(500))
+        #expect(stage.done == 0)
+    }
+
+    @Test func aRequestEndsTheScrolling() async {
+        let stage = Stage(click)
+        await stage.open()
+        await stage.say("keep scrolling down")
+        // It goes on for longer than the microphone waits for a word.
+        await stage.say("", 31)
+        #expect(stage.tape.isOpen)
+        await stage.say("open the comments")
+        #expect(await stage.soon { stage.done == 1 })
+    }
+
+    @Test func aQuestionTakesAWordThatIsACommandOtherwise() async {
+        let model = PretendModel { $0 == "top" ? "click #1\ndone Ok" : "ask The top one or the bottom one?" }, stage = Stage(model)
+        await stage.open()
+        await stage.say("open the story")
+        #expect(await stage.soon { stage.notch.state == .asking("The top one or the bottom one?") })
+        await stage.say("", 1)
+        await stage.say("top")
+        #expect(await stage.soon { stage.done == 1 })
+    }
+
+    @Test func theMicrophoneDoesNotWaitForEverForAnAnswer() async {
+        let stage = Stage(PretendModel { _ in "ask Which Sam?" })
+        await stage.open()
+        await stage.say("text sam")
+        #expect(await stage.soon { stage.notch.state == .asking("Which Sam?") })
+        await stage.say("", 31)
+        #expect(await stage.soon { !stage.tape.isOpen && !stage.isWatching && stage.notch.state == .asleep })
+    }
+
+    @Test func theNextRequestGoesToTheNewModel() async {
+        let old = PretendModel { _ in "done Old" }, stage = Stage(old, click)
+        await stage.open()
+        // The pause makes the old model think about the beginning.
+        await stage.say("switch to", 0.6)
+        await stage.say("haiku")
+        #expect(await stage.soon { stage.notch.state == .did("Switched to haiku") || stage.notch.state == .did("Switched to Haiku 5.5") })
+        await stage.say("open the comments")
+        #expect(await stage.soon { stage.done == 1 })
+    }
+
+    @Test func theFirstSentenceAfterReopeningCounts() async {
+        let stage = Stage(click)
+        await stage.open()
+        await stage.say("next tab", 0.1)
+        await stage.wait()
+        stage.conversation.toggle()
+        #expect(await stage.soon { !stage.tape.isOpen })
+        await stage.open()
+        await stage.say("open the comments")
+        #expect(await stage.soon { stage.done == 1 })
+    }
+
+    @Test func aStopRightAfterARequestEndsIt() async {
+        let slow = PretendModel(thinking: .milliseconds(400)) { _ in "click #1\ndone Ok" }, stage = Stage(slow)
+        await stage.open()
+        await stage.say("open the comments", 1.7)
+        await stage.say("stop")
+        #expect(await stage.soon { stage.notch.state == .stopped })
+        try? await Task.sleep(for: .milliseconds(500))
+        #expect(stage.done == 0)
+    }
+}

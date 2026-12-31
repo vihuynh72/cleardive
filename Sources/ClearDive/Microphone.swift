@@ -3,7 +3,7 @@ import DiveCore
 
 /// The Mac's current input device. It is open only between `start` and `stop`, and it
 /// opens again by itself when the device changes.
-final class Microphone: @unchecked Sendable {
+final class Microphone: SoundSource, @unchecked Sendable {
     // Opening a device blocks for a while, so it happens here and not on the main thread.
     // Everything that changes is touched only on this queue.
     private let queue = DispatchQueue(label: "app.cleardive.microphone", qos: .userInteractive)
