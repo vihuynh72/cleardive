@@ -82,23 +82,8 @@ final class ClaudePlan: DriverSource {
     }
 
     /// Asked only once, because a shell can take a second to start.
-    private static let fromShell = find(with: ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh")
+    private static let fromShell = find(with: Shell.ofThisPerson)
 
-    static func find(with shell: String) -> URL? {
-        let answer = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: answer) }
-        let process = Process()
-        process.executableURL = URL(filePath: shell)
-        // `which` is a program of its own and knows no aliases. It answers into a file, because a pipe stays open for as
-        // long as anything runs that the person's start-up files have started.
-        process.arguments = ["-l", "-i", "-c", "/usr/bin/which claude > '\(answer.path)'"]
-        process.standardInput = FileHandle.nullDevice
-        guard (try? process.run()) != nil else { return nil }
-        // Those files can hang, and an interactive shell ignores a polite request to end.
-        DispatchQueue.global().asyncAfter(deadline: .now() + 5) {
-            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
-        }
-        process.waitUntilExit()
-        return (try? String(contentsOf: answer, encoding: .utf8))?.split(separator: "\n").first.map { URL(filePath: String($0)) }
-    }
+    /// `which` is a program of its own and knows no aliases.
+    static func find(with shell: String) -> URL? { Shell.ask("/usr/bin/which claude", of: shell).map { URL(filePath: $0) } }
 }
