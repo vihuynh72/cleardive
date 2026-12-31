@@ -1,0 +1,204 @@
+import AppKit
+import Carbon.HIToolbox
+import DiveCore
+
+/// The real Mac for the loop. It sees through the live picture and the list of controls, acts with the same hands as
+/// spoken commands, and shows with the AI's own cursor where it is about to act.
+@MainActor
+final class MacDesk: Desk {
+    private let runner: Runner
+    private let apps: Apps
+    private let eyes = Eyes()
+    private let reader = ControlReader()
+    private let cursor = AgentCursor()
+    /// Whether the model in use may see the screen.
+    var showsScreen = true
+
+    // From the last look.
+    private var ticket: Gate.Ticket
+    private var app: NSRunningApplication?
+    private var window = CGRect.zero
+    /// When the last step was done, in seconds since the Mac started, and how long its effect may take to show.
+    private var lastStep: (at: TimeInterval, patience: TimeInterval)?
+    /// The field that was clicked, as long as nothing was typed into it.
+    private var freshField: Int?
+    /// False while the model only thinks ahead about something that may not be meant yet.
+    private var isWorking = false
+
+    init(runner: Runner, apps: Apps) {
+        self.runner = runner
+        self.apps = apps
+        ticket = runner.ticket()
+    }
+
+    /// Starts what takes a moment, before a request may come.
+    func getReady() async {
+        if showsScreen { try? await eyes.start() }
+        if let app = NSWorkspace.shared.frontmostApplication { await reader.wake(app.processIdentifier) }
+    }
+
+    /// Before a request. From here to `end` the person's clicks and keys count, and Escape stops the work.
+    func begin() {
+        guard !isWorking else { return }
+        _ = runner.watch?.start()
+        runner.watch?.begin(usesPointer: false)
+        isWorking = true
+        cursor.think(true)
+    }
+
+    func end() {
+        eyes.stop()
+        guard isWorking else { return }
+        runner.watch?.end(usesPointer: false)
+        isWorking = false
+        lastStep = nil
+        cursor.hide()
+    }
+
+    // MARK: - Seeing
+
+    func see() async throws -> Scene {
+        if isWorking { cursor.think(true) }
+        if showsScreen { try await eyes.start() }
+        guard let app = NSWorkspace.shared.frontmostApplication else { throw DeskError.refused("No app is in front.") }
+        guard !Capture.staysOut(app.processIdentifier, app.bundleIdentifier ?? "") else {
+            throw DeskError.refused("\(app.localizedName ?? "This app") holds passwords, so I do not look at it.")
+        }
+        self.app = app
+        freshField = nil
+        window = frontWindow(of: app.processIdentifier) ?? NSScreen.main?.frame ?? .zero
+        await reader.wake(app.processIdentifier)
+        _ = await hasReacted()
+        await eyes.settled(in: window, within: .seconds(1.5))
+        // Whatever the person does from here on makes this look out of date.
+        ticket = runner.ticket()
+        try Task.checkCancellation()
+        let reading = await reader.read(app.processIdentifier)
+        return Scene(app: app.localizedName ?? "", title: reading?.title ?? "", controls: reading?.controls ?? [],
+                     picture: showsScreen ? eyes.picture() : nil)
+    }
+
+    func hasReacted() async -> Bool {
+        guard let (start, patience) = lastStep, showsScreen else { return true }
+        lastStep = nil
+        while !eyes.hasChanged(in: window, since: start) {
+            // A tick in a box is too small to be noticed.
+            guard ProcessInfo.processInfo.systemUptime < start + patience, !Task.isCancelled else { return patience <= Self.little }
+            try? await Task.sleep(for: .milliseconds(10), tolerance: .zero)
+        }
+        return true
+    }
+
+    private static let little: TimeInterval = 0.1
+
+    /// In seconds. When a new page was asked for, the old one stays until the new one has arrived.
+    private static func patience(after step: Step, in scene: Scene) -> TimeInterval {
+        switch step {
+        case .open: 3
+        case .key(let chord) where chord.key == .code(UInt16(kVK_Return)): 2
+        case .click(.control(let number), _, _) where scene.controls.indices.contains(number - 1):
+            switch scene.controls[number - 1].kind {
+            case "link": 2
+            case "field", "search", "password", "checkbox", "radio", "switch": little
+            default: 0.6
+            }
+        case .click: 0.6
+        default: 0.2
+        }
+    }
+
+    func waitForPerson() async {
+        cursor.stepBack()
+        while let watch = runner.watch, watch.stillness < .milliseconds(800) || Hands.personHoldsAButton(), !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
+    // MARK: - Acting
+
+    func carryOut(_ step: Step, in scene: Scene) async throws {
+        guard let front = NSWorkspace.shared.frontmostApplication, front == app else {
+            throw DeskError.changed("Another app has come to the front.")
+        }
+        cursor.think(false)
+        defer { lastStep = (ProcessInfo.processInfo.systemUptime, Self.patience(after: step, in: scene)) }
+        switch step {
+        case .click(let target, let button, let count):
+            let point = try await place(of: target, in: scene)
+            try await cursor.glide(to: point)
+            try await act(.click(at: point, button: button, count: count))
+            freshField = if case .control(let number) = target, scene.controls[number - 1].text != nil { number } else { nil }
+            // Only now, or it would show a click that was called off.
+            cursor.press()
+        case .drag(let start, let end):
+            let from = try await place(of: start, in: scene), to = try await place(of: end, in: scene)
+            try await cursor.glide(to: from)
+            async let arrival: Void = cursor.glide(to: to)
+            try await act(.drag(from: from, to: to))
+            cursor.press()
+            try? await arrival
+        case .scroll(let direction, let amount, let target):
+            let point = if let target { try await place(of: target, in: scene) } else { CGPoint(x: window.midX, y: window.midY) }
+            try await cursor.glide(to: point)
+            // In one go, because the person's pointer is away for every action.
+            let length = Int32((Double(amount) * window.height / 5).rounded())
+            let (dx, dy): (Int32, Int32) = switch direction {
+            case .up: (0, -length)
+            case .down: (0, length)
+            case .left: (-length, 0)
+            case .right: (length, 0)
+            }
+            try await act(.scroll(dx: dx, dy: dy, at: point))
+        case .type(let text):
+            freshField = nil
+            try await act(.type(text))
+        case .key(.selectAll): try await selectAll(in: front)
+        case .key(let chord): try await act(.press(chord))
+        case .open(let name): try await open(name)
+        // Those are words for the person, which the loop passes on itself.
+        case .careful, .look, .say, .ask, .done, .ignore, .heard: break
+        }
+    }
+
+    /// Looks the control up again, because the page may have moved since the model saw it.
+    private func place(of target: Step.Target, in scene: Scene) async throws -> CGPoint {
+        guard let seen = scene.point(of: target) else { throw DeskError.refused("There is no such control or place: \(target).") }
+        guard case .control(let number) = target else { return seen }
+        // A window can reach over the edge of the screen, where nobody can click.
+        let visible = window.intersection(CGDisplayBounds(CGMainDisplayID()))
+        guard let frame = await reader.frame(of: number)?.intersection(visible.isEmpty ? window : visible), !frame.isEmpty else {
+            throw DeskError.changed("Control \(number) is no longer there.")
+        }
+        return CGPoint(x: frame.midX, y: frame.midY)
+    }
+
+    /// Browsers carry this one out late. Text that is typed meanwhile would be selected too, and then replaced.
+    private func selectAll(in app: NSRunningApplication) async throws {
+        if let freshField, await reader.isEmpty(freshField) { return }
+        try await act(.press(.selectAll))
+        for _ in 0..<30 where await !reader.hasSelection(app.processIdentifier) {
+            try await Task.sleep(for: .milliseconds(10), tolerance: .zero)
+        }
+    }
+
+    private func act(_ action: Action) async throws {
+        do {
+            try await runner.run([action], ticket: ticket, givingPointerBack: true)
+        } catch ActionError.stopped {
+            throw Task.isCancelled ? DeskError.stopped : .person
+        } catch ActionError.refused(let reason) {
+            throw DeskError.refused(reason)
+        }
+    }
+
+    private func open(_ name: String) async throws {
+        let address = name.contains("://") ? name : "https://" + name
+        if apps.has(name) {
+            try await apps.open(name)
+        } else if name.contains("."), !name.contains(" "), let url = URL(string: address), ["http", "https"].contains(url.scheme) {
+            NSWorkspace.shared.open(url)
+        } else {
+            throw DeskError.refused("There is no app and no address called \"\(name)\".")
+        }
+    }
+}
