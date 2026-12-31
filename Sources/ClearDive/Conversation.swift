@@ -61,7 +61,9 @@ final class Conversation {
         let mac = MacDesk(runner: runner, apps: commands.apps, notch: notch)
         mac.work = { try jobs.work(on: $0, $1) }
         assistant = Assistant(desk: parts.desk?(runner) ?? mac, log: parts.log, vocabulary: parts.vocabulary,
-                              names: { [apps = commands.apps] in apps.all }, work: { jobs.runners.suffix(5).map { "\($0.news), in \($0.record.project.path)" } }, source: {
+                              names: { [apps = commands.apps] in apps.all },
+                              work: { jobs.runners.suffix(5).map { "\($0.news), in \($0.record.project.path)" } },
+                              model: { engines.chosen.name }, source: {
             mac.showsScreen = engines.maySeeScreen
             return engines.source
         }, adviser: { engines.makeAdviser() }, finder: { engines.makeFinder() }, about: parts.about) { [weak self] in self?.show($0) }
@@ -147,14 +149,15 @@ final class Conversation {
         unloading?.cancel()
         commands.apps.refresh()
         Task { await engines.refresh() }
-        show(.loading(1))
+        show(resting)
         getReady()
         // Whoever reads one command after the other aloud does not go on with the last one.
         Task { [joins = check == nil] in await listener.start(joins: joins) }
         // A headset can need a while.
         Task {
             try? await Task.sleep(for: .seconds(1))
-            if isOpen, notch.state == .loading(1) { show(.loading(0.99)) }
+            guard isOpen, !isHearing, case .listening = notch.state else { return }
+            show(.listening("Almost ready", such: "The microphone is switching on", isReady: false))
         }
     }
 
@@ -321,6 +324,7 @@ final class Conversation {
         // Without work this ends a guess at what turned out to be a command. And the AI could do nothing while it keeps
         // scrolling.
         let isInstead = switch command { case .stop, .keepScrolling: true; default: !assistant.isWorking }
+        let time = assistant.elapsed
         if isInstead { assistant.stop() }
         latest += 1
         switch command {
@@ -332,7 +336,7 @@ final class Conversation {
         default: break
         }
         let mine = latest, wasOpen = isOpen
-        command == .stop ? show(.stopped) : show(.did(commands.summary(of: command)), for: .seconds(1.5))
+        command == .stop ? show(.stopped(after: time)) : show(.did(commands.summary(of: command)), for: .seconds(1.5))
         Task {
             running += 1
             defer { running -= 1 }
@@ -341,7 +345,7 @@ final class Conversation {
             } catch {
                 // Unless it was closed meanwhile, or opened.
                 guard mine == latest, isOpen == wasOpen else { return }
-                show(error as? ActionError == .stopped ? .stopped : .trouble(error.localizedDescription))
+                show(error as? ActionError == .stopped ? .stopped() : .trouble(error.localizedDescription))
             }
         }
     }
@@ -365,7 +369,11 @@ final class Conversation {
     }
 
     /// What the notch shows while nothing is going on.
-    private var resting: NotchState { check?.state() ?? assistant.state ?? (isOpen ? .listening : .asleep) }
+    private var resting: NotchState {
+        guard isOpen else { return assistant.state ?? .asleep }
+        guard isHearing else { return .listening(isReady: false) }
+        return check?.state() ?? assistant.state ?? .listening()
+    }
 
     /// Some states make room again after a while, unless something newer is on show.
     private func show(_ state: NotchState, for time: Duration? = nil) {
@@ -374,7 +382,7 @@ final class Conversation {
         guard notch.state != .setup, !isTyping else { return }
         // Nobody listens for the answer, so it has to be typed too.
         if case .asking(let question) = state, !isOpen { return askForWords(below: question) }
-        if state == .listening, !isOpen { return show(resting) }
+        if case .listening = state, !isOpen { return show(resting) }
         notch.state = state
         guard let stay = time ?? state.stay else { return }
         fading = Task {

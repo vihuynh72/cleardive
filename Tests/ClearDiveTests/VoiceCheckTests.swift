@@ -14,7 +14,7 @@ import Testing
                                sound: [Float](repeating: 0.1, count: 16_000)))
         #expect(try !check.hear("Scroll.", again: nil, command: nil, sound: []))
         while !check.isOver { _ = try check.hear("No.", again: "No", command: nil, sound: []) }
-        guard case .did(let score) = check.state() else { Issue.record("no score"); return }
+        guard case .did(let score, _, _) = check.state() else { Issue.record("no score"); return }
         #expect(score.hasPrefix("1 of "))
 
         let saved = try FileManager.default.subpathsOfDirectory(atPath: folder.path)

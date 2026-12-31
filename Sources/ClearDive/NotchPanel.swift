@@ -22,7 +22,7 @@ final class NotchModel: ObservableObject {
     private lazy var events = [NotchMoment.Event(at: 0, state: .asleep, copy: copy, isCornerOut: false)]
     /// Whether something moves. Only then it is drawn with every frame of the screen.
     @Published private(set) var isMoving = false
-    /// When it was drawn once because something had come to rest.
+    /// When it was drawn once because something had come to rest or the clock went on.
     @Published private var still = 0.0
     private var watching: Task<Void, Error>?, waiting: Task<Void, Error>?
 
@@ -73,13 +73,18 @@ final class NotchModel: ObservableObject {
         watching = Task { try await watch(until: now + (state.isUnderway && !isCornerOut ? 1.6 : 0.3)) }
     }
 
-    /// Nothing is drawn while nothing moves. So this looks out for the voice.
+    /// Nothing is drawn while nothing moves. So this looks out for the voice, and for the next second of the clock.
     private func watch(until rest: Double) async throws {
+        var clock = ""
         while true {
             try await Task.sleep(for: .milliseconds(33))
             let now = Date.timeIntervalSinceReferenceDate
             let moves = now < rest || state.mayHear && stride(from: 0, through: 0.2, by: 0.01).contains { level(now - $0) > 0.1 }
-            if moves != isMoving { (still, isMoving) = (now, moves) }
+            let time = if case .clock(let since) = copy.figure { NotchCopy.clock(now - since) } else { "" }
+            if moves != isMoving || !moves && time != clock { still = now }
+            if moves != isMoving { isMoving = moves }
+            clock = time
+            if case .clock = copy.figure { continue }
             guard moves || state.mayHear else { return }
         }
     }

@@ -163,7 +163,14 @@ struct NotchDrawing {
 
     /// Beside the camera, in the middle of its height.
     private func figure(_ c: GraphicsContext) {
-        draw(Ink.figure(current.copy.figure), Ink.muted, at: left, closed.height / 2 + 4.5, c)
+        let y = closed.height / 2 + 4.5
+        switch current.copy.figure {
+        case .clock(let since): draw(Ink.figure(NotchCopy.clock(m.now - since)), Ink.muted, at: left, y, c)
+        case .number(let number):
+            let isDone = if case .did = current.state { true } else { false }
+            draw(Ink.figure(number), isDone ? Ink.ink : Ink.muted, at: left, y, c)
+        case nil: break
+        }
     }
 
     /// New lines are written over the old ones from left to right.
@@ -205,8 +212,8 @@ struct NotchDrawing {
     private func look(_ event: NotchMoment.Event) -> (color: Color, sign: Sign?)? {
         switch event.state {
         case .asleep, .setup: nil
-        case .peek, .halfway, .loading: (Ink.hairline, nil)
-        case .listening, .working, .steppedBack, .reading: (Ink.lime, nil)
+        case .peek, .halfway, .loading, .listening(_, _, isReady: false): (Ink.hairline, nil)
+        case .listening, .thinking, .working, .paused, .reading: (Ink.lime, nil)
         case .typing: (Ink.lime, .send)
         case .asking: (Ink.lime, .question)
         case .did: (Ink.lime, .check)

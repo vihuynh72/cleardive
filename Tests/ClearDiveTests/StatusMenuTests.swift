@@ -43,14 +43,17 @@ import Testing
     }
 
     @Test func saysWhatIsGoingOnAndStopsIt() throws {
-        notch.state = .working(request: "Fill it in", step: "Clicking Name")
-        #expect(titles().starts(with: ["Fill it in, Clicking Name", "Stop", "-", "Talk"]))
-        #expect(menu.menu.items[0].badge?.stringValue?.hasSuffix(" s") == true)
+        notch.layout = NotchLayout(screenWidth: 1512, left: 663.5, right: 663.5, inset: 32, menuBar: 33)
+        notch.state = .thinking(since: Date.timeIntervalSinceReferenceDate)
+        #expect(titles().starts(with: ["Thinking", "Stop", "-", "Talk"]))
+        notch.state = .working("Filling it in", since: Date.timeIntervalSinceReferenceDate - 64.5)
+        #expect(titles().starts(with: ["Filling it in", "Stop", "-", "Talk"]))
+        #expect(menu.menu.items[0].badge?.stringValue == "1:04")
         // A click on the notch would end the work.
         #expect(menu.menu.item(withTitle: "Talk")?.action == nil)
         // It goes on being the same work while the person has the mouse, which they need for the menu.
-        notch.state = .steppedBack
-        #expect(titles().contains("Stop"))
+        notch.state = .paused("Filling it in", after: 12)
+        #expect(titles().starts(with: ["Filling it in", "Stop"]) && menu.menu.items[0].badge?.stringValue == "12 s")
         try press("Stop")
         #expect(called == ["click"])
         // The work is over, and the menu is still open.
