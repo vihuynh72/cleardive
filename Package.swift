@@ -6,7 +6,7 @@ let package = Package(
     platforms: [.macOS(.v26)],
     dependencies: [
         // No traits: only speech recognition and voice detection are linked.
-        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.8", traits: []),
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.8", traits: ["TTS", "NemoTextProcessing"]),
     ],
     targets: [
         .target(name: "DiveCore"),

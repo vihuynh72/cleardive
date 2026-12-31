@@ -56,6 +56,9 @@ actor Listener {
     /// How loud it is, a few hundredths of a second after it was heard and long before the words are known.
     nonisolated let meter = VoiceMeter()
 
+    /// While the app itself speaks, it hears nothing, or it would take its own words for a request.
+    nonisolated let isDeaf = OSAllocatedUnfairLock(initialState: false)
+
     private let report: AsyncStream<ListenerEvent>.Continuation
     private let parts: Parts
     private var judge: (@Sendable ([Float]) -> Float)?
@@ -122,8 +125,9 @@ actor Listener {
         let (audio, feed) = AsyncStream<[Float]>.makeStream()
         let converter = SpeechConverter()
         let microphone = parts.source(
-            { [meter] sound, rate in
-                let samples = converter.convert(sound, from: rate)
+            { [meter, isDeaf] sound, rate in
+                var samples = converter.convert(sound, from: rate)
+                if isDeaf.withLock({ $0 }) { samples = Array(repeating: 0, count: samples.count) }
                 meter.hear(samples, at: Date.timeIntervalSinceReferenceDate)
                 feed.yield(samples)
             },

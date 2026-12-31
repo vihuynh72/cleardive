@@ -184,4 +184,11 @@ private let spoken: [(Command?, [String])] = [
         #expect(Command.agreed(.press("cmd+3"), nil) == .press("cmd+3"))
         #expect(Command.agreed(.press("return"), nil) == .press("return"))
     }
+
+    @Test func knowsAQuestion() {
+        for text in ["How long does it take to Santa Cruz", "Okay, what's the newest comment about?", "Is it raining", "Tell me who wrote it", "The price of the second one?"] {
+            #expect(CommandMatcher.isQuestion(text), "\(text)")
+        }
+        for text in ["Open the comments", "Can you open the comments", "Whatever, close it", "", "Island hopping deals"] { #expect(!CommandMatcher.isQuestion(text), "\(text)") }
+    }
 }

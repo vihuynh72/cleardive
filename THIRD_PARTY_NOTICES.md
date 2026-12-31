@@ -34,6 +34,18 @@ The second speech model. The app downloads it at the first start too.
 
 By Moondream, trained further from Parakeet TDT 0.6B v3 by NVIDIA, and turned into Core ML by Fluid Inference. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). <https://huggingface.co/FluidInference/parakeet-ultra-coreml>
 
+## Kokoro
+
+Says answers aloud. The app downloads it once somebody has switched on "Listen for “Clear Dive”".
+
+By hexgrad (<https://huggingface.co/hexgrad/Kokoro-82M>), turned into Core ML by Matt Mireles (<https://github.com/mattmireles/kokoro-coreml>) and Fluid Inference. [Apache License 2.0](LICENSES/Apache-2.0.txt). <https://huggingface.co/FluidInference/kokoro-82m-coreml>
+
+## NeMo Text Processing
+
+Turns "$60" and "9:30" into words before they are said. It is built into the app as part of FluidAudio.
+
+By NVIDIA, carried over to Rust by Fluid Inference. [Apache License 2.0](LICENSES/Apache-2.0.txt). <https://github.com/FluidInference/text-processing-rs>
+
 ## turn-1-mini
 
 Tells from the sound of a voice whether a sentence is over. It is part of this repository and of the app: `Sources/ClearDive/TurnJudge.mlmodelc`.

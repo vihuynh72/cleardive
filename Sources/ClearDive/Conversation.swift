@@ -18,6 +18,8 @@ final class Conversation {
         /// Whether "Clear Dive" opens the microphone, and whether a film or music goes on that could be heard as a request.
         var wakes: @MainActor () -> Bool = { UserDefaults.standard.bool(forKey: Listener.setting) }
         var isLoud: @MainActor () -> Bool = { InputDevice.isDrownedOut }
+        /// Says answers to whoever has called from afar. Nil for somebody who does not want that.
+        var mouth: @MainActor () -> (any Speaking)? = { Mouth.isWanted ? Mouth.own : nil }
         /// Whether something happens for one of the first five times, so that the notch says more about it.
         var isNew: @MainActor (_ what: String) -> Bool = { what in
             let count = UserDefaults.standard.integer(forKey: what)
@@ -46,6 +48,8 @@ final class Conversation {
     private var hint = ("", "")
     /// Whether the last session began with "Clear Dive", and whether the screen is locked.
     private var isWoken = false, isLocked = false
+    /// What was said aloud last.
+    private var spoken = ""
     private var isMidSentence = false
     /// Nothing covers the field while the person types.
     private var isTyping = false
@@ -81,7 +85,10 @@ final class Conversation {
                               model: { engines.chosen.name }, tip: { [weak self] in self?.tip ?? "" }, source: {
             mac.showsScreen = engines.maySeeScreen
             return engines.source
-        }, adviser: { engines.makeAdviser() }, finder: { engines.makeFinder() }, about: parts.about) { [weak self] in self?.show($0) }
+        }, adviser: { engines.makeAdviser() }, finder: { engines.makeFinder() }, about: parts.about) { [weak self] in
+            self?.show($0)
+            self?.speak($0)
+        }
         assistant.onEnd = { [weak self] in self?.hush() }
         escape.act = { [weak self] in
             guard let self else { return }
@@ -115,6 +122,7 @@ final class Conversation {
     func doze() {
         guard !isOpen else { return }
         let waits = parts.wakes() && !isLocked && parts.isAllowed()
+        if waits { parts.mouth()?.fetch() }
         Task { waits ? await listener.doze() : await listener.stop() }
     }
 
@@ -123,12 +131,38 @@ final class Conversation {
         if isWoken, isOpen, !assistant.isWorking, running == 0, parts.isLoud() { stopListening() }
     }
 
+    /// Whoever has called from afar does not see the notch. So they hear a question, what went wrong, and the answer when they
+    /// wanted to know something. That something is done, they can see or do not need to know.
+    private func speak(_ state: NotchState) {
+        let text: String? = switch state {
+        case .did(let text, _, _) where CommandMatcher.isQuestion(assistant.said.last ?? ""): text
+        case .asking(let question, let answers, nil): answers.isEmpty ? question : "\(question) \(answers.formatted(.list(type: .or)))?"
+        case .trouble(let reason, _): reason
+        default: nil
+        }
+        if let text { say(text) }
+    }
+
+    private func say(_ text: String) {
+        guard isWoken, text != spoken, let mouth = parts.mouth() else { return }
+        spoken = text
+        mouth.hush()
+        Task {
+            listener.isDeaf.withLock { $0 = true }
+            await mouth.say(text)
+            // The room takes a moment too.
+            try? await Task.sleep(for: .milliseconds(250))
+            if spoken == text { listener.isDeaf.withLock { $0 = false } }
+        }
+    }
+
     /// Somebody has called. What they want comes in the same breath or in the next.
     private func wake() {
         // They have the keyboard, or the setup needs the notch.
         guard !isOpen, !isTyping, !setup.isUnderway, notch.state != .setup else { return doze() }
         begin()
-        (isHearing, isWoken) = (true, true)
+        (isHearing, isWoken, spoken) = (true, true, "")
+        parts.mouth()?.getReady()
         show(resting)
     }
 
@@ -223,6 +257,7 @@ final class Conversation {
     func close() { close(showing: .asleep) }
 
     private func close(showing last: NotchState) {
+        parts.mouth()?.hush()
         stopListening()
         assistant.stop()
         commands.stop()
@@ -244,7 +279,9 @@ final class Conversation {
         unloading?.cancel()
         unloading = Task {
             try? await Task.sleep(for: .seconds(300))
-            if !Task.isCancelled, !isOpen { await listener.rest() }
+            guard !Task.isCancelled, !isOpen else { return }
+            await listener.rest()
+            parts.mouth()?.rest()
         }
     }
 
@@ -383,6 +420,7 @@ final class Conversation {
         let isInstead = switch command { case .stop, .keepScrolling: true; default: !assistant.isWorking }
         let time = assistant.elapsed
         if isInstead { assistant.stop() }
+        if command == .stop { parts.mouth()?.hush() }
         latest += 1
         switch command {
         case .model(let name): return switchModel(to: name)
@@ -408,7 +446,10 @@ final class Conversation {
         }
     }
 
-    private func tell(_ text: String) { show(.did(text)) }
+    private func tell(_ text: String) {
+        show(.did(text))
+        say(text)
+    }
 
     /// News that nobody has asked for. They wait while something else is going on, and until somebody is there to read them.
     private func announce(_ job: JobRunner) {
