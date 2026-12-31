@@ -12,6 +12,8 @@ actor Recall {
     /// Everything that was read, only in memory, and the database of claude-mem.
     private var index: OpaquePointer?, other: OpaquePointer?
     private var read: [String: Date] = [:]
+    /// What was finished in the last week. Nil until that is known.
+    private var days: [Traces.Day]?
 
     init(home: URL = .homeDirectory) { self.home = home }
 
@@ -21,7 +23,12 @@ actor Recall {
     }
 
     /// Reads what is new since the last time. The first time takes a tenth of a second.
-    func refresh() {
+    func refresh() async {
+        readFiles()
+        days = await Traces.days(home: home)
+    }
+
+    private func readFiles() {
         if index == nil {
             sqlite3_open(":memory:", &index)
             _ = rows("CREATE VIRTUAL TABLE passages USING fts5(text, place, day UNINDEXED, file UNINDEXED)", in: index)
@@ -57,6 +64,11 @@ actor Recall {
     /// The passages that have to do with what somebody said, the best ones first, half of them from claude-mem at most.
     /// With `isSure` only those with several of its words, because most requests have nothing to do with any note.
     func passages(about said: String, most: Int = 8, isSure: Bool = true) -> [String] {
+        // "What did I finish yesterday?" is about days and not about words.
+        if isSure, let days, let span = Traces.span(of: said) {
+            let days = days.filter { span.contains($0.day) }, one = max(6, 60 / max(days.count, 1))
+            return days.isEmpty ? ["Nothing was finished in their projects then"] : days.map { "Finished \($0.line(most: one))" }
+        }
         // A rare word says more than a common one. The rarest are enough, and more would take too long.
         let count = Double(rows("SELECT count(*) FROM passages", in: index).first?[0] ?? "") ?? 0
         let words = KeyWords.of(said).map { word in
