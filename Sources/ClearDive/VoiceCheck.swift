@@ -7,6 +7,8 @@ import Synchronization
 final class VoiceCheck {
     struct Result: Codable {
         let say, heard: String
+        /// What the second recognizer heard.
+        let again: String?
         let isRight: Bool
     }
 
@@ -43,11 +45,11 @@ final class VoiceCheck {
 
     var isOver: Bool { results.count == commands.count }
 
-    /// Takes a finished sentence and moves on to the next command. True when it was understood.
-    func hear(_ sentence: String) throws -> Bool {
+    /// Takes a finished sentence and what it was taken for, and moves on to the next one. True when that was right.
+    func hear(_ sentence: String, again: String?, command: Command?) throws -> Bool {
         let (say, means) = commands[results.count]
-        let isRight = isSame(CommandMatcher.match(sentence, isApp: apps.has), means)
-        results.append(Result(say: say, heard: sentence, isRight: isRight))
+        let isRight = isSame(command, means)
+        results.append(Result(say: say, heard: sentence, again: again, isRight: isRight))
         let name = String(format: "%02d %@.wav", results.count, say)
         try write(tape.cut(), to: folder.appending(path: name))
         // After every command, so that a check given up half way still counts.

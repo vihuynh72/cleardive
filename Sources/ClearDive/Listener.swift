@@ -10,8 +10,8 @@ enum ListenerEvent: Equatable, Sendable {
     case open
     /// The words so far in a sentence that is not over.
     case hearing(String)
-    /// A finished sentence.
-    case said(String)
+    /// A finished sentence, and how it sounded at 16 kHz.
+    case said(String, [Float])
     /// Nobody has spoken for 30 seconds.
     case quiet
     /// Why it stopped or could not start, in words for the person.
@@ -118,6 +118,7 @@ actor Listener {
         var text = ""
         // The recognizer misses a short first word unless it hears the moment before it.
         var recent: [Float] = []
+        var sound: [Float] = []
         var wasSpeaking = false
         do {
             try await recognizer.reset()
@@ -128,23 +129,28 @@ actor Listener {
                 case .waiting:
                     break
                 case .quiet:
+                    sound = []
                     try await recognizer.reset()
                     report.yield(.quiet)
                 case .speaking:
-                    let newText = try await recognize(wasSpeaking ? samples : recent)
+                    let new = wasSpeaking ? samples : recent
+                    sound += new
+                    let newText = try await recognize(new)
                     guard !Task.isCancelled else { return }
                     if newText != text { report.yield(.hearing(newText)) }
                     text = newText
                 case .ended(let silence):
+                    sound += samples
                     _ = try await recognize(samples)
                     let sentence = try await recognizer.finish()
                     guard !Task.isCancelled else { return }
                     if !sentence.isEmpty {
                         turns.heardWords()
-                        report.yield(.said(sentence))
+                        report.yield(.said(sentence, sound))
                     }
                     try await recognizer.reset()
                     text = ""
+                    sound = []
                     recent = recent.suffix(silence)
                 }
                 wasSpeaking = step == .speaking
