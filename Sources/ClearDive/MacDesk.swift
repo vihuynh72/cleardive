@@ -26,6 +26,9 @@ final class MacDesk: WorkingDesk {
     private var freshField: Int?
     /// False while the model only thinks ahead about something that may not be meant yet.
     private var isWorking = false
+    /// An app that draws everything itself, such as Blender, sends keys to what is under the pointer, and closes a menu that the
+    /// pointer has left. So there the pointer stays where the work is until the end, and this is where the person had it.
+    private var drawsItself = false, home: CGPoint?
 
     init(runner: Runner, apps: Apps) {
         self.runner = runner
@@ -58,6 +61,8 @@ final class MacDesk: WorkingDesk {
         isWorking = false
         lastStep = nil
         cursor.hide()
+        if let home { Task { try? await runner.run([.move(to: home)], ticket: ticket) } }
+        home = nil
     }
 
     // MARK: - Seeing
@@ -81,6 +86,8 @@ final class MacDesk: WorkingDesk {
         ticket = runner.ticket()
         try Task.checkCancellation()
         let reading = await reader.read(app.processIdentifier)
+        // Those in the title bar come from macOS.
+        drawsItself = (reading?.controls ?? []).allSatisfy { $0.frame.maxY < window.minY + 40 }
         return Scene(app: app.localizedName ?? "", title: reading?.title ?? "", controls: reading?.controls ?? [],
                      picture: showsScreen ? eyes.picture() : nil)
     }
@@ -116,6 +123,8 @@ final class MacDesk: WorkingDesk {
 
     func waitForPerson() async {
         cursor.stepBack()
+        // Now the pointer is where they want it.
+        home = nil
         while let watch = runner.watch, watch.stillness < .milliseconds(800) || Hands.personHoldsAButton(), !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(50))
         }
@@ -159,6 +168,9 @@ final class MacDesk: WorkingDesk {
         case .type(let text):
             freshField = nil
             try await act(.type(text))
+        case .paste(let text):
+            freshField = nil
+            if let text { try await act(.paste(text)) }
         case .key(.selectAll): try await selectAll(in: front)
         case .key(let chord): try await act(.press(chord))
         case .open(let name):
@@ -168,7 +180,7 @@ final class MacDesk: WorkingDesk {
             app = opened
         case .work(let project, let wish): try work(project, wish)
         // Those are words for the person, which the loop passes on itself.
-        case .careful, .look, .say, .ask, .done, .ignore, .heard, .learn: break
+        case .careful, .look, .say, .ask, .done, .ignore, .heard, .learn, .consult: break
         }
     }
 
@@ -194,8 +206,9 @@ final class MacDesk: WorkingDesk {
     }
 
     private func act(_ action: Action) async throws {
+        if drawsItself, home == nil { home = CGEvent(source: nil)?.location }
         do {
-            try await runner.run([action], ticket: ticket, givingPointerBack: true)
+            try await runner.run([action], ticket: ticket, givingPointerBack: !drawsItself)
         } catch ActionError.stopped {
             throw Task.isCancelled ? DeskError.stopped : .person
         } catch ActionError.refused(let reason) {

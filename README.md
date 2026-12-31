@@ -44,6 +44,8 @@ The menu bar icon has a "Model" menu, and you can also just say it: "switch to H
 - **With a key:** the same models through the Claude API, three from OpenAI, and any other server that speaks OpenAI's chat completions. These cost what the provider asks. The key stays in the keychain of your Mac.
 - **On this Mac:** what Ollama and LM Studio have, as long as it can see pictures.
 
+On your Claude plan, it asks Opus 5.6 in the background when something takes thought, such as a scene in Blender or a page of writing, and goes on meanwhile with what is clear.
+
 ## What leaves your Mac
 
 - Your Mac turns speech into text itself. No sound leaves it, and none is kept, unless you turn on "Keep recordings for 3 days" in the menu. Then your sentences stay in a folder on this Mac for that long, so that you can check what was misheard.

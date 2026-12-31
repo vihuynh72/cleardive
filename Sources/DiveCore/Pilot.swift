@@ -31,6 +31,9 @@ public actor Pilot {
     private let names: [String]
     /// How the work stands that goes on by itself.
     private let work: [String]
+    /// Puts a question to a helper, with a picture of the screen, and returns its answer while it is being written.
+    public typealias Ask = @Sendable (Step.Helper, _ question: String, _ picture: Data?) async throws -> AsyncThrowingStream<String, Error>
+    private let ask: Ask
     /// How long a careful step is on show first.
     private let notice: Duration
     private let tell: @Sendable (Event) -> Void
@@ -43,6 +46,10 @@ public actor Pilot {
     private var question: String?
     /// What the model has to be told with the next look.
     private var news: [Prompt.Event] = []
+    /// Everything that the person has said, for the helpers.
+    private var said: [String] = []
+    /// Questions to helpers that have no answer yet, the answers since the last look, and the text that came with the newest.
+    private var asked: [(question: Step, work: Task<Void, Never>)] = [], answers: [Prompt.Event] = [], text: Answer.Text?
     /// Said by the person since the last look.
     private var words: Prompt.Event?
     /// The plan that is being carried out. New words cut it short.
@@ -50,8 +57,9 @@ public actor Pilot {
     private var waiting: CheckedContinuation<Void, Never>?
 
     public init(desk: any Desk, source: any DriverSource, names: [String] = [], work: [String] = [], notice: Duration = .milliseconds(600),
+                ask: @escaping Ask = { _, _, _ in throw DriverError.missing("There is nobody to ask.") },
                 tell: @escaping @Sendable (Event) -> Void) {
-        (self.desk, self.source, self.names, self.work, self.notice, self.tell) = (desk, source, names, work, notice, tell)
+        (self.desk, self.source, self.names, self.work, self.notice, self.ask, self.tell) = (desk, source, names, work, notice, ask, tell)
     }
 
     /// An answer to a question, or a new instruction while the work goes on. False when the work is over already.
@@ -59,6 +67,8 @@ public actor Pilot {
     public func hear(_ words: String, or other: String? = nil) -> Bool {
         guard !isOver else { return false }
         self.words = .said(words, or: other)
+        if !isMeant { said = [] }
+        said.append(words)
         if isMeant { isAtTheRequest = false }
         plan?.cancel()
         wake()
@@ -70,7 +80,11 @@ public actor Pilot {
     public func run(_ request: String, or other: String? = nil, isMeant: Bool = true) async {
         self.isMeant = isMeant
         news = [.said(request, or: other)]
-        defer { isOver = true }
+        said = [request]
+        defer {
+            isOver = true
+            for question in asked { question.work.cancel() }
+        }
         do {
             let driver = try await source.next()
             defer { driver.end() }
@@ -108,11 +122,18 @@ public actor Pilot {
                 idle = 0
             }
             words = nil
+            news += answers + asked.compactMap { if case .consult(_, let question) = $0.question { .asked(question) } else { nil } }
+            answers = []
             let message = (number == 1 ? Prompt.start(names: names, work: work) : "") + Prompt.look(at: scene, after: news)
             news = []
             switch try await follow(driver.look(message, picture: scene.picture?.jpeg), in: scene) {
             case .over:
                 return
+            case .look where news.isEmpty && !asked.isEmpty:
+                // It has nothing left to do before the answer comes.
+                tell(.doing(asked[0].question.summary(in: scene), careful: false))
+                await wait(orAnswer: true)
+                idle = 0
             case .look:
                 let isStuck = !news.contains { if case .carriedOut = $0 { true } else { false } }
                 idle = isStuck ? idle + 1 : 0
@@ -124,7 +145,7 @@ public actor Pilot {
             case .question(let question):
                 self.question = question
                 tell(.asking(question))
-                await waitForWords()
+                await wait()
             }
         }
         tell(.failed("This took too many steps, so I stopped."))
@@ -187,6 +208,15 @@ public actor Pilot {
         }
         if step != .ignore { question = nil }
         switch step {
+        case .consult where asked.contains { $0.question.isSameHelper(as: step) }:
+            news.append(.failed(line.text, why: "One question at a time, and the first answer is still on its way. Write look, and you get it."))
+            return .look
+        case .consult(let helper, let question):
+            tell(.doing(step.summary(in: plan.scene), careful: false))
+            consult(helper, question, step, at: plan.scene)
+        case .paste where text == nil:
+            news.append(.failed(line.text, why: asked.isEmpty ? "No answer has brought a text." : "The answer is still on its way. Write look, and you get it."))
+            return .look
         case .look: return .look
         case .careful: plan.isCareful = true
         case .say(let text): tell(.saying(text))
@@ -213,6 +243,7 @@ public actor Pilot {
                 news.append(.failed(line.text, why: "Something else is in front now."))
                 return .look
             }
+            let step = step == .paste() ? .paste(text) : step
             tell(.doing(step.summary(in: plan.scene), careful: plan.isCareful))
             if plan.isCareful {
                 try await Task.sleep(for: notice)
@@ -235,12 +266,43 @@ public actor Pilot {
         return nil
     }
 
-    private func waitForWords() async {
-        guard words == nil, !Task.isCancelled else { return }
-        await withTaskCancellationHandler {
-            await withCheckedContinuation { waiting = $0 }
-        } onCancel: {
-            Task { await self.wake() }
+    /// The answer comes with the next look after it has arrived. Meanwhile the work goes on.
+    private func consult(_ helper: Step.Helper, _ question: String, _ step: Step, at scene: Scene) {
+        let message = Prompt.question(question, said: said, at: scene)
+        asked.append((step, Task {
+            var written = "", answer: Answer
+            do {
+                for try await piece in try await ask(helper, message, scene.picture?.jpeg) {
+                    let hadText = written.contains("\n<<<")
+                    written += piece
+                    guard !hadText, let mark = written.range(of: "\n<<<") else { continue }
+                    // The way to go comes first, and a long text takes a while. So the hands can begin.
+                    arrived(Answer(beginning: written[..<mark.lowerBound]), to: question)
+                }
+                answer = Answer(written)
+            } catch {
+                answer = Answer("There is none. \(error.localizedDescription) Go on without it.")
+            }
+            guard !Task.isCancelled else { return }
+            asked.removeAll { $0.question == step }
+            text = answer.text ?? text
+            arrived(answer, to: question)
+        }))
+    }
+
+    private func arrived(_ answer: Answer, to question: String) {
+        answers.append(.answered(question, answer))
+        wake()
+    }
+
+    /// Until the person says something, or, with `orAnswer`, a helper does.
+    private func wait(orAnswer: Bool = false) async {
+        while words == nil, !(orAnswer && !answers.isEmpty), !Task.isCancelled {
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { waiting = $0 }
+            } onCancel: {
+                Task { await self.wake() }
+            }
         }
     }
 
@@ -251,6 +313,10 @@ public actor Pilot {
 }
 
 private extension Step {
+    func isSameHelper(as other: Step) -> Bool {
+        if case .consult(let mine, _) = self, case .consult(let theirs, _) = other { mine == theirs } else { false }
+    }
+
     /// Whether it means something in the picture or in the list of controls.
     var hasTarget: Bool {
         switch self {

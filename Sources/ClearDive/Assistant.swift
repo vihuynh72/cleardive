@@ -24,7 +24,7 @@ final class Assistant {
 
     private let desk: any WorkingDesk
     private let names: () -> [String], work: () -> [String]
-    private let source: () -> any DriverSource
+    private let source: () -> any DriverSource, adviser: () -> (any DriverSource)?
     private let tell: (NotchState, Duration?) -> Void
     private let log: WorkLog
     private let vocabulary: Words
@@ -35,13 +35,14 @@ final class Assistant {
     /// What was heard last, what was understood, and what is being done for it.
     private var words = "", request = "", step = ""
 
-    /// `source` is asked for every request, so that a switch to another model counts from the next one on. `names` are
-    /// those of the apps, and `work` is how the work stands that goes on by itself.
+    /// `source` is asked for every request, so that a switch to another model counts from the next one on, and so is
+    /// `adviser`. `names` are those of the apps, and `work` is how the work stands that goes on by itself.
     init(desk: any WorkingDesk, log: WorkLog = WorkLog(), vocabulary: Words = Words(), names: @escaping () -> [String],
-         work: @escaping () -> [String] = { [] }, source: @escaping () -> any DriverSource, show: @escaping (NotchState, Duration?) -> Void) {
+         work: @escaping () -> [String] = { [] }, source: @escaping () -> any DriverSource,
+         adviser: @escaping () -> (any DriverSource)? = { nil }, show: @escaping (NotchState, Duration?) -> Void) {
         (self.desk, self.log, self.vocabulary) = (desk, log, vocabulary)
         (self.names, self.work) = (names, work)
-        self.source = source
+        (self.source, self.adviser) = (source, adviser)
         tell = show
     }
 
@@ -124,8 +125,9 @@ final class Assistant {
     }
 
     private func start(on heard: Heard) -> Job {
-        let (events, tell) = AsyncStream<Pilot.Event>.makeStream()
-        let job = Job(words: heard.text, pilot: Pilot(desk: desk, source: source(), names: names() + vocabulary.all, work: work()) {
+        let (events, tell) = AsyncStream<Pilot.Event>.makeStream(), advice = Advice(adviser())
+        let ask: Pilot.Ask = { try await advice.answer($1, $2) }
+        let job = Job(words: heard.text, pilot: Pilot(desk: desk, source: source(), names: names() + vocabulary.all, work: work(), ask: ask) {
             tell.yield($0)
         })
         job.work = Task {
