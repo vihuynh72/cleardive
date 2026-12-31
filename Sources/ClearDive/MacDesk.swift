@@ -266,8 +266,8 @@ final class MacDesk: WorkingDesk {
         guard action.places.contains(where: notch.covers) else { return try await run(action) }
         notch.letsClicksThrough = true
         defer { notch.letsClicksThrough = false }
-        // macOS needs a moment to know that, and another one to hand the click over.
-        try await Task.sleep(for: .milliseconds(30))
+        // The windows need a moment for that, and macOS another one to hand the click over.
+        try await Task.sleep(for: .milliseconds(50))
         try await run(action)
         try await Task.sleep(for: .milliseconds(30))
     }

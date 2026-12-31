@@ -141,21 +141,26 @@ final class NotchPanel {
     /// Everything else. The menu bar can be too full to show it, so the notch leads there too: its corner, and the second button.
     var menu: NSMenu?
     let field = TypingField()
-    private let panel = NonKeyPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
-                                    backing: .buffered, defer: false)
+    private let panel = NotchPanel.window()
+    /// macOS lets clicks through the clear parts of a window, but never again once `ignoresMouseEvents` was set on it, to whatever
+    /// value. So nobody sets it on the notch. While the AI clicks on something that lies below, this one takes its place: it looks the
+    /// same, and everything goes through.
+    private lazy var ghost = {
+        let ghost = Self.window()
+        ghost.ignoresMouseEvents = true
+        ghost.contentView = NSHostingView(rootView: NotchView(model: model, setup: setup, click: {}, type: {}, send: {}, more: {}))
+        return ghost
+    }()
+    private var swap: Task<Void, Error>?
     private var screenWatch: NSObjectProtocol?
     private var stateWatch: AnyCancellable?, typingWatch: AnyCancellable?, clickWatch: AnyCancellable?
 
     init() {
         setup = SetupGuide(notch: model)
-        panel.backgroundColor = .clear
-        panel.isOpaque = false
-        panel.hasShadow = false
         // Above the menu bar, open menus and full-screen apps. While the setup card is open it sits
         // lower, so that the questions macOS asks appear on top of it.
         stateWatch = model.$state.sink { [panel] state in panel.level = state == .setup ? .floating : .screenSaver }
-        clickWatch = model.$letsClicksThrough.sink { [panel] in panel.ignoresMouseEvents = $0 }
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        clickWatch = model.$letsClicksThrough.removeDuplicates().dropFirst().sink { [weak self] in self?.swap(for: $0) }
         // Before the view exists, or it would slide in from the corner at launch.
         place()
         let view = FirstClickHostingView(rootView: NotchView(model: model, setup: setup, click: { [weak self] in self?.onClick() },
@@ -183,6 +188,26 @@ final class NotchPanel {
         menu.delegate?.menuNeedsUpdate?(menu)
         menu.popUp(positioning: nil, at: CGPoint(x: panel.frame.midX + model.size.width / 2 - menu.size.width,
                                                  y: panel.frame.maxY - model.size.height - 6), in: nil)
+    }
+
+    private static func window() -> NonKeyPanel {
+        let panel = NonKeyPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        (panel.backgroundColor, panel.isOpaque, panel.hasShadow) = (.clear, false, false)
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        return panel
+    }
+
+    private func swap(for clicksThrough: Bool) {
+        let (new, old) = clicksThrough ? (ghost, panel) : (panel, ghost)
+        new.level = old.level
+        new.setFrame(old.frame, display: true)
+        new.orderFrontRegardless()
+        swap?.cancel()
+        // The new one has to be on the screen first, or the notch would flash.
+        swap = Task {
+            try await Task.sleep(for: .milliseconds(20))
+            old.orderOut(nil)
+        }
     }
 
     private func openField() {
