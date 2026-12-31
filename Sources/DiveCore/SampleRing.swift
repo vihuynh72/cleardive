@@ -18,10 +18,14 @@ public final class SampleRing: @unchecked Sendable {
 
     deinit { samples.deallocate() }
 
-    /// Adds all channels up, because an audio interface has many, with a voice on only one of them.
+    /// Adds all channels up, because an audio interface has many, with a voice on only one of them. They come one after the
+    /// other, or a sample of each in turn.
     /// What does not fit is lost. The audio thread calls this, where nothing may lock or take memory, so there are
     /// only plain loops and C functions here: even a `for` loop can take memory.
-    public func write(_ sound: UnsafePointer<AudioBufferList>, frames: Int) {
+    public func write(_ sound: UnsafePointer<AudioBufferList>) {
+        let buffers = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: sound))
+        guard buffers.count > 0, buffers[0].mNumberChannels > 0 else { return }
+        let frames = Int(buffers[0].mDataByteSize) / MemoryLayout<Float>.size / Int(buffers[0].mNumberChannels)
         let start = written.load(ordering: .relaxed)
         let count = min(frames, taken.load(ordering: .acquiring) + size - start)
         let place = start % size
@@ -29,14 +33,16 @@ public final class SampleRing: @unchecked Sendable {
         let first = min(count, size - place)
         vDSP_vclr(samples + place, 1, vDSP_Length(first))
         vDSP_vclr(samples, 1, vDSP_Length(count - first))
-        let channels = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: sound))
-        var channel = 0
-        while channel < channels.count {
-            if let source = channels[channel].mData?.assumingMemoryBound(to: Float.self) {
-                vDSP_vadd(source, 1, samples + place, 1, samples + place, 1, vDSP_Length(first))
-                vDSP_vadd(source + first, 1, samples, 1, samples, 1, vDSP_Length(count - first))
+        var buffer = 0
+        while buffer < buffers.count {
+            let channels = Int(buffers[buffer].mNumberChannels)
+            var channel = 0
+            while channel < channels, let source = buffers[buffer].mData?.assumingMemoryBound(to: Float.self) {
+                vDSP_vadd(source + channel, channels, samples + place, 1, samples + place, 1, vDSP_Length(first))
+                vDSP_vadd(source + channel + first * channels, channels, samples, 1, samples, 1, vDSP_Length(count - first))
+                channel += 1
             }
-            channel += 1
+            buffer += 1
         }
         written.store(start + count, ordering: .releasing)
     }

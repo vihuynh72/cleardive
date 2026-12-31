@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private let engines = Engines()
     private lazy var models = ModelMenu(engines: engines)
+    private let microphones = MicrophoneMenu()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let notch = NotchPanel()
@@ -20,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                      accessibilityDescription: "Clear Dive")
         let menu = NSMenu()
         menu.addItem(models.item)
+        menu.addItem(microphones.item)
         menu.addItem(withTitle: "Set up…", action: #selector(openSetup), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Check my voice…", action: #selector(checkVoice), keyEquivalent: "").target = self
         menu.addItem(withTitle: "My words…", action: #selector(openWords), keyEquivalent: "").target = self

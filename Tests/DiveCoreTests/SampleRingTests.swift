@@ -13,7 +13,7 @@ import Testing
             samples.initialize(from: channel == voice ? sound : sound.map { _ in 0 }, count: sound.count)
             list[channel] = AudioBuffer(mNumberChannels: 1, mDataByteSize: UInt32(size), mData: samples)
         }
-        ring.write(list.unsafePointer, frames: sound.count)
+        ring.write(list.unsafePointer)
         list.forEach { $0.mData?.deallocate() }
         free(list.unsafeMutablePointer)
     }
@@ -25,6 +25,18 @@ import Testing
         write([0.1, -0.2, 0.3], on: voice, of: channels, to: ring)
         #expect(ring.take() == [0.1, -0.2, 0.3])
         #expect(ring.take().isEmpty)
+    }
+
+    /// Some devices send a sample of each channel in turn.
+    @Test func hearsChannelsThatComeInTurn() {
+        let ring = SampleRing()
+        var sound: [Float] = [0, 0.1, 0, 0, -0.2, 0, 0, 0.3, 0]
+        sound.withUnsafeMutableBytes { bytes in
+            var list = AudioBufferList(mNumberBuffers: 1, mBuffers: AudioBuffer(
+                mNumberChannels: 3, mDataByteSize: UInt32(bytes.count), mData: bytes.baseAddress))
+            ring.write(&list)
+        }
+        #expect(ring.take() == [0.1, -0.2, 0.3])
     }
 
     @Test func whatDoesNotFitIsLostAndTheRestStaysInOrder() {

@@ -22,6 +22,8 @@ It asks for no confirmation. "Stop", Escape or a click on the notch ends it at a
 
 It learns your words. Spell a name once, or correct it, and it is understood from then on. "My words…" in the menu opens the list, and you can change it as you like.
 
+With a Bluetooth headset on, it listens with the microphone of your Mac. That one is ready at once, and the headset keeps its full sound. The "Microphone" menu lets you choose another one.
+
 ## Which model does it
 
 The menu bar icon has a "Model" menu, and you can also just say it: "switch to Haiku", "use Opus". The next request goes to the new one.
