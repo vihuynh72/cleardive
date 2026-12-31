@@ -1,4 +1,4 @@
-/// The permissions the app needs, in the order the setup card asks for them.
+/// The permissions the app needs, in the order the setup asks for them.
 /// Screen recording comes last, because the app has to reopen after it is given.
 public enum Permission: String, CaseIterable, Sendable {
     case control, microphone, screen
@@ -9,6 +9,15 @@ public enum Permission: String, CaseIterable, Sendable {
         case .control: overrideList ? "System & App Protection Override" : "Accessibility"
         case .microphone: "Microphone"
         case .screen: "Screen & System Audio Recording"
+        }
+    }
+
+    /// What it is for.
+    public var reason: String {
+        switch self {
+        case .control: "To click, scroll and type"
+        case .microphone: "To hear what you want"
+        case .screen: "To see what it is working on"
         }
     }
 }
@@ -44,16 +53,16 @@ public struct PermissionReport: Equatable, Sendable {
     /// The first permission that is still missing.
     public var next: Permission? { Permission.allCases.first { !allowed.contains($0) } }
 
-    /// One line on how to give a permission.
-    public func advice(for permission: Permission, overrideList: Bool) -> String {
+    /// How to give a permission in System Settings, in at most two short lines with the aside. With `isAsked`, macOS asks by
+    /// itself instead.
+    public func advice(for permission: Permission, overrideList: Bool, isAsked: Bool) -> (words: String, aside: String) {
         switch permission {
-        case .control where choseApps:
-            "\"Choose Apps\" was picked. Select Clear Dive in the list, then turn on "
-                + "\"Control Your Entire Mac and All Apps\""
-        case .control where overrideList: "Press +, choose Clear Dive, then \"Override System Protections\""
-        case .control: "Turn on the switch for Clear Dive"
-        case .microphone: "Press Allow, or turn on the switch for Clear Dive"
-        case .screen: "Turn on the switch for Clear Dive. The app then reopens"
+        case .control where choseApps: ("Press ⓘ beside Clear Dive, turn on\nControl Your Entire Mac and All Apps", "")
+        case .control where overrideList: ("Press + and choose Clear Dive,\nthen Override System Protections", "")
+        case .control: ("Turn on the switch for Clear Dive", "Not in the list? Drag the icon into it")
+        case .microphone where isAsked: ("Press Allow when macOS asks", "")
+        case .microphone: ("Turn on the switch for Clear Dive", "")
+        case .screen: ("Turn on the switch for Clear Dive", "It then reopens by itself")
         }
     }
 }

@@ -4,7 +4,9 @@ public enum NotchState: Equatable, Sendable {
     case asleep
     /// The pointer is on the notch, so it says what it is.
     case peek
-    /// The card that asks for the missing permissions.
+    /// The same while the setup is not finished: it says how to go on.
+    case halfway
+    /// The card that leads to the missing permissions.
     case setup
     /// The person types what they want, below this question or a hint when it is empty.
     case typing(String)
@@ -30,12 +32,12 @@ public enum NotchState: Equatable, Sendable {
     /// Something did not work, in words for the person.
     case trouble(String)
 
-    /// Whether the pointer may open and close the notch. Nothing else changes these two.
-    public var isResting: Bool { self == .asleep || self == .peek }
+    /// Whether the pointer may open and close the notch. Nothing else changes these.
+    public var isResting: Bool { self == .asleep || self == .peek || self == .halfway }
 
     public var isMicrophoneOpen: Bool {
         switch self {
-        case .asleep, .peek, .setup, .typing, .loading, .trouble: false
+        case .asleep, .peek, .halfway, .setup, .typing, .loading, .trouble: false
         case .listening, .did, .stopped, .missed, .working, .steppedBack, .asking, .reading: true
         }
     }
