@@ -18,6 +18,8 @@ final class Conversation {
         /// Whether "Clear Dive" opens the microphone, and whether a film or music goes on that could be heard as a request.
         var wakes: @MainActor () -> Bool = { UserDefaults.standard.bool(forKey: Listener.setting) }
         var isLoud: @MainActor () -> Bool = { InputDevice.isDrownedOut }
+        /// Whether the person is in a call, or records something.
+        var isInACall: @MainActor () -> Bool = { InputDevice.isUsedElsewhere }
         /// Says answers to whoever has called from afar. Nil for somebody who does not want that.
         var mouth: @MainActor () -> (any Speaking)? = { Mouth.isWanted ? Mouth.own : nil }
         /// The field that has the keyboard, and who carries out what somebody corrects while they dictate.
@@ -53,6 +55,8 @@ final class Conversation {
     private var hint = ("", "")
     /// Whether the last session began with "Clear Dive", and whether the screen is locked.
     private var isWoken = false, isLocked = false
+    /// Whether a call was going on already when the microphone was opened.
+    private var wasInACall = false
     /// What was said aloud last.
     private var spoken = ""
     private var isMidSentence = false
@@ -99,7 +103,9 @@ final class Conversation {
                               names: { [apps = commands.apps] in apps.all },
                               work: { jobs.runners.suffix(5).map(\.brief) },
                               status: { [apps = commands.apps] in
-                                  Power.status + (engines.maySeeScreen ? ". Open apps: \(apps.open.joined(separator: ", "))" : "")
+                                  let callers = InputDevice.usersElsewhere
+                                  return Power.status + (engines.maySeeScreen ? ". Open apps: \(apps.open.joined(separator: ", "))" : "")
+                                      + (callers.isEmpty ? "" : ". \(callers.formatted()) \(callers.count == 1 ? "uses" : "use") the microphone, so they may be in a call: mute, camera and leave mean the call then")
                               },
                               model: { engines.chosen.name }, tip: { [weak self] in self?.tip ?? "" }, source: {
             mac.showsScreen = engines.maySeeScreen
@@ -157,9 +163,11 @@ final class Conversation {
         Task { waits ? await listener.doze() : await listener.stop() }
     }
 
-    /// While a film goes on, whatever it says could pass for a request. So each one has to begin with "Clear Dive" then.
+    /// While a film goes on, whatever it says could pass for a request, and in a call the person talks to others. So the microphone
+    /// closes after each request then, and the next one begins with "Clear Dive", or with a click.
     private func hush() {
-        if isWoken, isOpen, scribe == nil, !assistant.isWorking, running == 0, parts.isLoud() { stopListening() }
+        guard isOpen, scribe == nil, !assistant.isWorking, running == 0 else { return }
+        if parts.isInACall() || isWoken && parts.isLoud() { stopListening() }
     }
 
     /// Whoever has called from afar does not see the notch. So they hear a question, what went wrong, and the answer when they
@@ -175,7 +183,8 @@ final class Conversation {
     }
 
     private func say(_ text: String) {
-        guard isWoken, text != spoken, let mouth = parts.mouth() else { return }
+        // In a call the others would hear it.
+        guard isWoken, text != spoken, !parts.isInACall(), let mouth = parts.mouth() else { return }
         spoken = text
         mouth.hush()
         Task {
@@ -274,7 +283,7 @@ final class Conversation {
     }
 
     private func begin(with hint: (String, String)? = nil) {
-        (isOpen, isWoken) = (true, false)
+        (isOpen, isWoken, wasInACall) = (true, false, parts.isInACall())
         unloading?.cancel()
         commands.apps.refresh()
         Task { await engines.refresh() }
@@ -332,7 +341,11 @@ final class Conversation {
             pauses = 0
             if let check { return show(check.state(heard: words)) }
             if dictates { return }
-            if !isMidSentence { assistant.getReady() }
+            if !isMidSentence {
+                // A call has begun since the microphone was opened, so this is said to somebody else.
+                if !wasInACall, !assistant.isWorking, parts.isInACall() { return close() }
+                assistant.getReady()
+            }
             isMidSentence = true
             if case .command(let command) = sentence.hear(words, isOver: false, isApp: commands.apps.has), !holdsText || command == .stop { carryOut(command) }
         case .goesOn:
@@ -434,7 +447,9 @@ final class Conversation {
     }
 
     private func match(_ text: String) -> Command? {
-        CommandMatcher.match(text, isApp: commands.apps.has) { engines.named($0) != nil }
+        let command = CommandMatcher.match(text, isApp: commands.apps.has) { engines.named($0) != nil }
+        // In a call they mean their microphone, and only the AI finds the button for that.
+        return [.mute, .unmute].contains(command) && parts.isInACall() ? nil : command
     }
 
     private func understand(_ heard: Heard, _ sound: [Float]) async -> Meaning {

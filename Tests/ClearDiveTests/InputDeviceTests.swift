@@ -21,4 +21,9 @@ import Testing
         #expect(InputDevice.pick(from: [desk, mac], chosen: "headset", isLidClosed: false) == desk)
         #expect(InputDevice.pick(from: [], chosen: nil, isLidClosed: false) == nil)
     }
+
+    /// Siri listens all day on many Macs. FaceTime and Safari listen through a part of macOS.
+    @Test(arguments: [("com.google.Chrome.helper", true), ("us.zoom.xos", true), ("com.apple.avconferenced", true), ("com.apple.WebKit.GPU", true),
+                      ("com.apple.CoreSpeech", false), ("com.apple.corespeechd_system", false), ("", false)])
+    func tellsACallFromTheMacItself(id: String, isCall: Bool) { #expect(InputDevice.isApp(id) == isCall) }
 }
