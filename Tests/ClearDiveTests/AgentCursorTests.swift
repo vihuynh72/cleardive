@@ -118,9 +118,11 @@ import Testing
         late.cancel()
         await #expect(throws: CancellationError.self) { try await late.value }
         #expect(!notch.isCornerOut)
-        let glide = await send(agent, to: CGPoint(x: 900, y: 300))
-        glide.cancel()
+        let glide = Task { try await agent.glide(to: CGPoint(x: 900, y: 300)) }
+        // In the turn after it has set out. On a busy Mac it could have arrived by the time this test gets on.
+        Task { glide.cancel() }
         await #expect(throws: CancellationError.self) { try await glide.value }
+        #expect(notch.isCornerOut)
     }
 
     @Test func aStopMakesItVanishAtOnce() async throws {

@@ -45,7 +45,7 @@ struct NotchFace: View {
 
     static func size(of state: NotchState, lines: Int, in layout: NotchLayout) -> CGSize {
         let below: CGFloat = switch state {
-        case .setup: 216
+        case .setup: 90
         case .typing: CGFloat(lines + TypingField.rows) * 22 + 16
         default: lines == 0 ? 0 : CGFloat(lines) * 22 + 16
         }
