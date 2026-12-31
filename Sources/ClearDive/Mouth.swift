@@ -27,6 +27,8 @@ final class Mouth: Speaking {
     private let folder: URL
     private var loading: Task<KokoroAneManager, Error>?
     private var player: AVAudioPlayer?
+    /// How often it was told to be quiet.
+    private var hushes = 0
 
     init(folder: URL = .applicationSupportDirectory.appending(path: "Clear Dive/models")) { self.folder = folder }
 
@@ -56,6 +58,7 @@ final class Mouth: Speaking {
     }
 
     func say(_ text: String) async {
+        let before = hushes
         getReady()
         // An answer that comes once the voice is downloaded comes a minute late.
         guard isThere, let mine = loading else { return }
@@ -65,7 +68,7 @@ final class Mouth: Speaking {
             if mine == loading { loading = nil }
             return
         }
-        guard let sound = try? await kokoro.synthesize(text: text, voice: Self.voice), mine == loading,
+        guard let sound = try? await kokoro.synthesize(text: text, voice: Self.voice), mine == loading, before == hushes,
               let player = try? AVAudioPlayer(data: sound) else { return }
         self.player = player
         player.play()
@@ -73,6 +76,8 @@ final class Mouth: Speaking {
     }
 
     func hush() {
+        // Also what is still being made.
+        hushes += 1
         player?.stop()
         player = nil
     }

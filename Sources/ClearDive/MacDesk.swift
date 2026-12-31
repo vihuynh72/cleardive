@@ -95,7 +95,8 @@ final class MacDesk: WorkingDesk {
         // Those in the title bar come from macOS.
         drawsItself = (reading?.controls ?? []).allSatisfy { $0.frame.maxY < window.minY + 40 }
         return Scene(app: app.localizedName ?? "", title: reading?.title ?? "", controls: reading?.controls ?? [],
-                     picture: showsScreen ? eyes.picture() : nil, selection: showsScreen ? reading?.selection ?? "" : "")
+                     picture: showsScreen ? eyes.picture() : nil, selection: showsScreen ? reading?.selection ?? "" : "",
+                     isWhole: reading?.isComplete ?? true)
     }
 
     func text() async -> String? {
@@ -104,25 +105,29 @@ final class MacDesk: WorkingDesk {
         return title.contains("- Google Docs") ? await copyAll() : await reader.wholeText(app.processIdentifier)
     }
 
-    /// As a person would do it. The caret is at the end afterwards, where most people go on.
+    /// As a person would do it. What is selected already is what they mean, and it stays selected. Otherwise it is all of the
+    /// document, and the caret is at its end afterwards, where most people go on.
     private func copyAll() async -> String? {
         // Nothing is pressed for words that may not be meant yet.
         while !isWorking, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
         guard !Task.isCancelled, let clipboard = Clipboard(Answer.Text(""), on: .general) else { return nil }
         defer { clipboard.putBack() }
-        do {
-            try await act(.press(.selectAll))
-            try await act(.press(KeyChord("cmd+c")))
-            let text = await clipboard.copied()
-            try await act(.press(KeyChord("right")))
-            // With the keyboard in the address bar it is only that.
-            return text.flatMap { $0.contains("docs.google.com/") && !$0.contains(where: \.isWhitespace) ? nil : $0 }
-        } catch { return nil }
+        // With the keyboard in the address bar it is only that.
+        func text(_ copied: String?) -> String? { copied.flatMap { $0.isEmpty || $0.contains("docs.google.com/") && !$0.contains(where: \.isWhitespace) ? nil : $0 } }
+        guard let copy = try? KeyChord("cmd+c"), let end = try? KeyChord("right"), (try? await act(.press(copy))) != nil else { return nil }
+        if let selected = text(await clipboard.copied(within: 0.3)) { return selected }
+        guard (try? await act(.press(.selectAll))) != nil else { return nil }
+        let all = (try? await act(.press(copy))) == nil ? nil : text(await clipboard.copied())
+        // Also after a stop, or the next key would take the place of the whole document.
+        try? await runner.run([.press(end)], ticket: runner.ticket())
+        return all
     }
 
     func hasReacted() async -> Bool {
         guard let (start, patience) = lastStep, showsScreen else { return true }
         lastStep = nil
+        // For whoever looks next, when new words have cut this short.
+        defer { if Task.isCancelled, lastStep == nil { lastStep = (start, patience) } }
         while !eyes.hasChanged(in: window, since: start) {
             // A tick in a box is too small to be noticed.
             guard ProcessInfo.processInfo.systemUptime < start + patience, !Task.isCancelled else { return patience <= Self.little }

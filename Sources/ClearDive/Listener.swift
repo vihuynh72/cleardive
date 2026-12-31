@@ -201,6 +201,8 @@ actor Listener {
         var isComplete = false
         /// How much of the sound was there when it turned out to hold "Clear Dive". 0 without that.
         var woken = 0
+        /// Whether somebody has called the app with it, or just before it.
+        var isCall = false
     }
 
     /// Whoever goes on so soon has not finished before, however much it sounded like it. That is true for four in five
@@ -227,9 +229,7 @@ actor Listener {
         /// What it remembers while it is asleep, and how much of that it has not looked at.
         var dream: [Float] = [], unseen = 0
         /// The last sentence, unless it was complete, and how much was heard since.
-        var last: (sound: [Float], age: Int, woken: Int)?
-        /// Whether the last sentence was no more than "Clear Dive".
-        var isCalled = false
+        var last: (sound: [Float], age: Int, woken: Int, isCall: Bool)?
         do {
             for await samples in audio where !samples.isEmpty {
                 if isAsleep {
@@ -274,27 +274,26 @@ actor Listener {
                     report.yield(.quiet)
                 case .speaking:
                     if sentence.sound.isEmpty, let last, last.age < Self.stillTheSame, await isUnderway() {
-                        (sentence.sound, sentence.start, sentence.woken) = (last.sound + recent, last.sound.count, last.woken)
+                        (sentence.sound, sentence.start, sentence.woken, sentence.isCall) = (last.sound + recent, last.sound.count, last.woken, last.isCall)
                     } else {
                         sentence.sound += sentence.sound.isEmpty ? recent : samples
                     }
                     if sentence.text.isEmpty, sentence.heard == nil, sentence.sound.count - max(sentence.start, sentence.woken) >= Self.longestNoise {
-                        sentence = Sentence(sound: recent)
+                        sentence = Sentence(sound: recent, isCall: sentence.isCall)
                     }
                     try await follow(&sentence, &turns)
                     guard !Task.isCancelled else { return }
                     guard try await isFinished(&sentence, turns) else { break }
                     guard !Task.isCancelled else { return }
-                    if var heard = sentence.heard, !heard.text.isEmpty {
-                        heard.isCall = heard.isCall || isCalled
+                    if let heard = sentence.heard, !heard.text.isEmpty {
                         report.yield(.said(heard, sentence.sound, isMore: sentence.start > 0))
                         // In a text one sentence follows the other, so only one that does not sound finished goes on.
                         let isWhole = sentence.isComplete || isDictating.withLock { $0 } && (judge?(sentence.sound) ?? 0) >= 0.5
-                        last = self.joins && !isWhole ? (sentence.sound, 0, sentence.woken) : nil
+                        last = self.joins && !isWhole ? (sentence.sound, 0, sentence.woken, heard.isCall) : nil
                     }
-                    if let heard = sentence.heard { isCalled = heard.isCall && heard.text.isEmpty }
                     recent = recent.suffix(turns.end())
-                    sentence = Sentence()
+                    // After no more than "Clear Dive" the next sentence is what they want.
+                    sentence = Sentence(isCall: sentence.heard.map { $0.isCall && $0.text.isEmpty } ?? false)
                 }
             }
         } catch is CancellationError {
@@ -351,7 +350,9 @@ actor Listener {
     }
 
     private func read(_ sentence: Sentence) async throws -> Heard {
-        try await asked(parts.ears.read(sentence.sound, asText: isDictating.withLock { $0 }), isWoken: sentence.woken > 0)
+        var heard = try await asked(parts.ears.read(sentence.sound, asText: isDictating.withLock { $0 }), isWoken: sentence.woken > 0)
+        heard.isCall = heard.isCall || sentence.isCall
+        return heard
     }
 
     /// Without the phrase that somebody has called the app with. After `isWoken` it is in there somewhere.

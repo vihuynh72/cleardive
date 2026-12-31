@@ -41,6 +41,8 @@ public struct SoundAlikes {
         // The first word of a sentence has a capital letter anyway.
         let isAtTheStart = before.map { ".?!".contains($0.last!) } ?? true
         var isUnusual: Bool { parts.enumerated().contains { ($0 > 0 || !isAtTheStart) && $1.first!.isUppercase || !isKnown($1.lowercased()) } }
+        // "I will call you" has nothing to do with somebody called Will.
+        guard isUnusual || !(parts.count == 1 && KeyWords.isCommon(heard.lowercased())) else { return nil }
         let found = names.first { name in
             // The same letters: "in notion" is meant to be Notion, and "a notion" is not.
             if name.letters == letters { return isUnusual || !Dictation.articles.contains(before?.lowercased() ?? "") }

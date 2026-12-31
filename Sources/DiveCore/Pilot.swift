@@ -45,8 +45,8 @@ public actor Pilot {
     /// Finds what the person's notes say about some words. `isWide` for whoever has the time to read more, and to look into a file.
     public typealias Recall = @Sendable (_ words: String, _ isWide: Bool) async -> [String]
     private let recall: Recall
-    /// How long a careful step is on show first.
-    private let notice: Duration
+    /// How long a careful step is on show first, and how long a look waits for notes.
+    private let notice: Duration, patience: Duration
     private let tell: @Sendable (Event) -> Void
     /// False while the person may still go on speaking. Until then the model only thinks ahead.
     private var isMeant = true
@@ -65,19 +65,21 @@ public actor Pilot {
     private var found: [(question: String, answer: Answer)] = []
     /// What is written on the page or in the document in front, and whether it goes along with the next look.
     private var page: (String, words: Int)?, isReading = false
-    /// Said by the person since the last look, and what is noted about that.
-    private var words: Prompt.Event?, noted: Task<[String], Never>?, known: Set<String> = []
+    /// Said by the person since the last look.
+    private var words: Prompt.Event?
+    /// What is noted about it and not told yet, all that was told, and how many searches go on.
+    private var noted: [String] = [], known: Set<String> = [], searches = 0
     /// The plan that is being carried out. New words cut it short.
     private var plan: Task<Turn, Error>?
     private var waiting: CheckedContinuation<Void, Never>?
 
     public init(desk: any Desk, source: any DriverSource, background: String = Prompt.start(names: []),
-                notice: Duration = .milliseconds(600),
+                notice: Duration = .milliseconds(600), patience: Duration = .milliseconds(150),
                 ask: @escaping Ask = { _, _, _ in throw DriverError.missing("There is nobody to ask.") },
                 recall: @escaping Recall = { _, _ in [] },
                 tell: @escaping @Sendable (Event) -> Void) {
         (self.desk, self.source, self.background) = (desk, source, background)
-        (self.notice, self.ask, self.recall, self.tell) = (notice, ask, recall, tell)
+        (self.notice, self.patience, self.ask, self.recall, self.tell) = (notice, patience, ask, recall, tell)
     }
 
     /// An answer to a question, or a new instruction while the work goes on. False when the work is over already.
@@ -85,7 +87,8 @@ public actor Pilot {
     public func hear(_ words: String, or other: String? = nil) -> Bool {
         guard !isOver else { return false }
         self.words = .said(words, or: other)
-        if !isMeant { said = [] }
+        // It takes the place of what was heard of it so far, and the page was cut for that.
+        if !isMeant { (_, page) = (said.popLast(), nil) }
         said.append(words)
         clear = nil
         lookUp(words)
@@ -121,7 +124,13 @@ public actor Pilot {
     }
 
     /// It happens while the screen is being read, so that nobody waits for it.
-    private func lookUp(_ words: String) { noted = Task { [recall] in await recall(words, false) } }
+    private func lookUp(_ words: String) {
+        searches += 1
+        Task {
+            noted += await recall(words, false)
+            searches -= 1
+        }
+    }
 
     /// Whether these words name exactly one thing in view, so that nobody has to wait for more of them. That takes one look.
     public func isClear(_ words: String) async -> Bool {
@@ -151,28 +160,28 @@ public actor Pilot {
             tell(.looking(number))
             let scene = try await see()
             if page == nil, isAtTheRequest, scene.picture != nil, WholeText.isNeeded(for: said.last ?? "") { isReading = true }
-            if isReading { await read() }
             if scene == before { sayThatNothingChanged() }
+            if isReading { await read() }
             before = scene
-            // Somebody can go on speaking meanwhile, and then there is a new one.
-            var lines: [String] = []
-            while let task = noted {
-                noted = nil
-                lines += await task.value
+            // The first search after a launch can take seconds. What comes too late goes along with the next look.
+            let limit = ContinuousClock.now + patience
+            while searches > 0, .now < limit, !(isAtTheRequest && ByName.isPossible(said.last ?? "")) {
+                try await Task.sleep(for: .milliseconds(3), tolerance: .zero)
             }
             if let words {
                 news.append(words)
                 idle = 0
             }
             words = nil
-            lines = lines.filter { known.insert($0).inserted }
+            let lines = noted.filter { known.insert($0).inserted }
+            noted = []
             if !lines.isEmpty { news.append(.noted(lines)) }
             news += answers + asked.compactMap { if case .consult(_, let question) = $0.question { .asked(question) } else { nil } }
             answers = []
             switch try await follow(answer(to: scene), in: scene) {
             case .over:
                 return
-            case .look where news.isEmpty && !asked.isEmpty:
+            case .look where news.isEmpty && !asked.isEmpty && !isReading:
                 // It has nothing left to do before the answer comes.
                 tell(.doing(asked[0].isWriting ? Step.writing : asked[0].question.summary(in: scene), careful: false))
                 await wait(orAnswer: true)
@@ -318,7 +327,10 @@ public actor Pilot {
         case .ask(let question, let answers): return .question(question, answers)
         case .done(let text):
             // The model expects its last click to work, but some links are dead.
-            if hasJustClicked, await !desk.hasReacted() {
+            let hasReacted = hasJustClicked ? await desk.hasReacted() : true
+            // Somebody can have said something new meanwhile, and that must not get lost.
+            try Task.checkCancellation()
+            if !hasReacted {
                 sayThatNothingChanged()
                 return .look
             }

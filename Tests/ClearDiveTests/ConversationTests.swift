@@ -412,6 +412,52 @@ private final class PretendModel: DriverSource, Driver {
         #expect(await stage.soon { model.asked.withLock { $0.last } == "send it" })
     }
 
+    /// First only the name, and then the wish in two halves. All of it is for the AI, and the text stays as it is.
+    @Test func aCallIsACallToItsEnd() async {
+        let model = PretendModel { "done \($0)" }, stage = Stage(model)
+        await stage.open()
+        await stage.say("start dictating.")
+        #expect(await stage.soon { stage.says == "Dictating" })
+        stage.tape.sure.withLock { $0 = 1 }
+        await stage.say("It rains.")
+        #expect(await stage.soon { stage.field.text == "It rains." })
+        await stage.say("Clear Dive.", 1)
+        stage.tape.sure.withLock { $0 = 0 }
+        await stage.say("Make the title bold", 1.8)
+        await stage.say("and center it")
+        #expect(await stage.soon { model.asked.withLock { $0.last } == "Make the title bold and center it" })
+        #expect(await stage.soon { stage.says == "Dictating" } && stage.field.text == "It rains.")
+    }
+
+    /// Whoever stops the AI has not said that their text should go.
+    @Test func aStopKeepsWhatWasDictatedMeanwhile() async {
+        let stage = Stage(PretendModel(thinking: .seconds(5)) { _ in "done" })
+        await stage.open()
+        await stage.say("start dictating.")
+        #expect(await stage.soon { stage.says == "Dictating" })
+        stage.tape.sure.withLock { $0 = 1 }
+        await stage.say("Clear Dive, make it bold.")
+        #expect(await stage.soon { stage.isThinking })
+        await stage.say("See you on Friday.", 1)
+        await stage.wait()
+        #expect(stage.field.text == "")
+        await stage.say("stop")
+        #expect(await stage.soon { stage.field.text == "See you on Friday." })
+    }
+
+    /// The AI was stopped on its way to the field, so nothing that is said later is typed there.
+    @Test func aStoppedWishToDictateIsGone() async {
+        let model = PretendModel(thinking: .milliseconds(100)) { $0.hasPrefix("reply") ? "dictate\nlook" : "done Ok" }, stage = Stage(model)
+        await stage.open()
+        await stage.say("reply to Sam and let me dictate")
+        #expect(await stage.soon { model.asked.withLock { $0.count } > 1 })
+        await stage.say("stop")
+        #expect(await stage.soon { stage.notch.state == .listening() })
+        await stage.say("open the comments")
+        #expect(await stage.soon { stage.says == "Ok" })
+        #expect(await stage.soon { stage.notch.state == .listening() } && stage.says != "Dictating")
+    }
+
     /// "Reply to Sam, I'll dictate": the AI brings the caret there, and the words after that are text.
     @Test func dictatesWhereTheAIHasBroughtTheCaret() async {
         let stage = Stage(PretendModel { _ in "click #1\ndictate\ndone Go ahead" })

@@ -70,6 +70,8 @@ final class Conversation {
     private var way = "", dictated = 0, pauses = 0
     /// What was dictated while the AI was at work.
     private var held: [String] = []
+    /// The sentence that is being said has stopped the AI already, so it must not end the dictation too.
+    private var hasStoppedTheAI = false
     /// The AI has brought the caret to where they want to dictate.
     private var dictatesNext = false
     /// How many commands are going on.
@@ -121,12 +123,12 @@ final class Conversation {
             self?.hush()
             // It may have clicked somewhere else.
             self?.scribe?.forget()
-            for text in self?.held ?? [] { self?.scribe?.hear(text) }
-            self?.held = []
+            self?.typeWhatWaited()
             if self?.dictatesNext == true { self?.dictate() }
         }
         escape.act = { [weak self] in
             guard let self else { return }
+            parts.mouth()?.hush()
             take(typed: nil)
             if assistant.isWorking { return carryOut(.stop) }
             assistant.stop()
@@ -209,6 +211,7 @@ final class Conversation {
     /// Loads what takes a moment, so that a click finds it ready.
     private func getReady() {
         Task { await parts.second?.prepare(hints: hints) }
+        Task(priority: .utility) { await parts.recall?.refresh() }
         Task {
             await listener.load()
             if !isOpen { restLater() }
@@ -299,6 +302,7 @@ final class Conversation {
 
     private func close(showing last: NotchState) {
         parts.mouth()?.hush()
+        dictatesNext = false
         stopListening()
         assistant.stop()
         commands.stop()
@@ -347,12 +351,16 @@ final class Conversation {
                 assistant.getReady()
             }
             isMidSentence = true
-            if case .command(let command) = sentence.hear(words, isOver: false, isApp: commands.apps.has), !holdsText || command == .stop { carryOut(command) }
+            let holds = holdsText
+            guard case .command(let command) = sentence.hear(words, isOver: false, isApp: commands.apps.has), !holds || command == .stop else { return }
+            hasStoppedTheAI = holds
+            carryOut(command)
         case .goesOn:
             // What was said before it comes again with the rest, so an answer to it that is still on its way is too late.
             sentences += 1
             sentence.goOn()
             assistant.hold()
+        case .said where hasStoppedTheAI: (hasStoppedTheAI, isMidSentence, sentence) = (false, false, SentenceReader())
         case .said(let heard, let sound, let isMore) where holdsText && !heard.isCall && match(heard.text) != .stop:
             keep(sound, [heard.text], "dictated")
             if isMore, !held.isEmpty { held.removeLast() }
@@ -398,6 +406,11 @@ final class Conversation {
     /// waits until the AI is done.
     private var holdsText: Bool { scribe != nil && assistant.isWorking && !assistant.isAsking }
 
+    private func typeWhatWaited() {
+        for text in held { scribe?.hear(text) }
+        held = []
+    }
+
     /// Types what is said from here on into the field that has the keyboard, beginning with what came in the same breath.
     func dictate(_ first: String = "") {
         dictatesNext = false
@@ -427,7 +440,7 @@ final class Conversation {
 
     private func endDictation() {
         guard let old = scribe else { return }
-        (scribe, held) = (nil, [])
+        (scribe, held, hasStoppedTheAI) = (nil, [], false)
         listener.isDictating.withLock { $0 = false }
         old.stop()
     }
@@ -549,6 +562,8 @@ final class Conversation {
             if !assistant.isWorking { endDictation() }
         }
         if isInstead { assistant.stop() }
+        // The AI cannot have brought the caret anywhere, if it was stopped on the way there.
+        dictatesNext = false
         // The caret can be somewhere else after it, or another app in front.
         scribe?.forget()
         latest += 1
@@ -571,6 +586,8 @@ final class Conversation {
             defer { running -= 1 }
             do {
                 try await commands.run(command)
+                // Only now, because the stop would end this too.
+                if command == .stop { typeWhatWaited() }
             } catch {
                 // Unless it was closed meanwhile, or opened.
                 guard mine == latest, isOpen == wasOpen else { return }
