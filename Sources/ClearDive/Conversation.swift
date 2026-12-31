@@ -5,12 +5,24 @@ import DiveCore
 /// Joins hearing, doing and the notch: what the person says is carried out, and the notch shows it.
 @MainActor
 final class Conversation {
+    /// What it works with. Tests bring their own, so that they never touch the person's Mac.
+    struct Parts {
+        var hearing = Listener.Parts()
+        var second: SecondOpinion? = SecondOpinion()
+        var runner: @MainActor (_ onEscape: @escaping @MainActor @Sendable () -> Void) -> Runner = { Runner(onEscape: $0) }
+        /// Nil for the real Mac.
+        var desk: (@MainActor (Runner) -> any WorkingDesk)?
+        var isAllowed: @MainActor () -> Bool = { Permissions.here().allowed.isSuperset(of: [.control, .microphone]) }
+        var log = WorkLog()
+        var vocabulary = Words()
+    }
+
+    private let parts: Parts
     private let notch: NotchModel
     private let setup: SetupGuide
-    private lazy var listener = Listener(isUnderway: { [weak self] in self?.isUnderway ?? false }) { [weak self] in
+    private lazy var listener = Listener(parts: parts.hearing, isUnderway: { [weak self] in self?.isUnderway ?? false }) { [weak self] in
         await self?.isOver($0, $1) ?? false
     }
-    private let second = SecondOpinion()
     private let commands: CommandRunner
     private let engines: Engines
     private var assistant: Assistant!
@@ -35,16 +47,18 @@ final class Conversation {
     private var unloading: Task<Void, Never>?
     private var pointer: AnyCancellable?
 
-    init(notch: NotchModel, setup: SetupGuide, engines: Engines) {
+    init(notch: NotchModel, setup: SetupGuide, engines: Engines, parts: Parts = Parts()) {
+        self.parts = parts
         self.notch = notch
         self.setup = setup
         self.engines = engines
         let escape = Relay()
-        let runner = Runner(onEscape: { escape.act() })
+        let runner = parts.runner { escape.act() }
         commands = CommandRunner(runner: runner)
-        let desk = MacDesk(runner: runner, apps: commands.apps)
-        assistant = Assistant(desk: desk, names: { [apps = commands.apps] in apps.all }, source: {
-            desk.showsScreen = engines.maySeeScreen
+        let mac = MacDesk(runner: runner, apps: commands.apps)
+        assistant = Assistant(desk: parts.desk?(runner) ?? mac, log: parts.log, vocabulary: parts.vocabulary,
+                              names: { [apps = commands.apps] in apps.all }, source: {
+            mac.showsScreen = engines.maySeeScreen
             return engines.source
         }) { [weak self] in self?.show($0, for: $1) }
         escape.act = { [weak self] in
@@ -60,7 +74,7 @@ final class Conversation {
 
     /// Loads what takes a moment, so that a click finds it ready.
     private func getReady() {
-        Task { await second.prepare(hints: hints) }
+        Task { await parts.second?.prepare(hints: hints) }
         Task {
             await listener.load()
             if !isOpen { restLater() }
@@ -87,7 +101,7 @@ final class Conversation {
     }
 
     private func open() {
-        guard Permissions.here().allowed.isSuperset(of: [.control, .microphone]) else { return setup.open() }
+        guard parts.isAllowed() else { return setup.open() }
         isOpen = true
         unloading?.cancel()
         commands.apps.refresh()
@@ -103,7 +117,7 @@ final class Conversation {
     }
 
     private var hints: [String] {
-        ReadAloud.commands.map(\.say) + commands.apps.all + Words().all + engines.all.map { "Switch to \($0.name)" }
+        ReadAloud.commands.map(\.say) + commands.apps.all + parts.vocabulary.all + engines.all.map { "Switch to \($0.name)" }
     }
 
     func close() { close(showing: .asleep) }
@@ -186,8 +200,8 @@ final class Conversation {
 
     /// Nobody is heard while this is awaited, not even a stop, and macOS may have to fetch its model first.
     private func secondOpinion(on sound: [Float]) async -> String? {
-        await withTaskGroup(of: String?.self) { [second] group in
-            group.addTask { await second.text(of: sound) }
+        await withTaskGroup(of: String?.self) { [second = parts.second] group in
+            group.addTask { await second?.text(of: sound) }
             group.addTask { try? await Task.sleep(for: .milliseconds(700)); return nil }
             defer { group.cancelAll() }
             return await group.next() ?? nil

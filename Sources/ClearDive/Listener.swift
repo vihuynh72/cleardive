@@ -19,30 +19,49 @@ enum ListenerEvent: Equatable, Sendable {
     case failed(String)
 }
 
+/// Something that delivers sound, as `Microphone` does.
+protocol SoundSource: Sendable {
+    func start()
+    func stop()
+}
+
 /// Turns what the microphone hears into text, on this Mac.
 actor Listener {
+    /// What it works with. Tests bring their own.
+    struct Parts: Sendable {
+        var ears: any Hearing = Ears()
+        /// Nil for the model that comes with the app.
+        var judge: (@Sendable ([Float]) -> Float)?
+        var models = URL.applicationSupportDirectory.appending(path: "Clear Dive/models")
+        var mayListen: @Sendable () async -> Bool = { await AVCaptureDevice.requestAccess(for: .audio) }
+        var source: @Sendable (_ onAudio: @escaping @Sendable ([Float], Double) -> Void,
+                               _ onFailure: @escaping @Sendable (String) -> Void) -> any SoundSource = {
+            Microphone(onAudio: $0, onFailure: $1)
+        }
+    }
+
     /// Everything that happens, in order, for one reader.
     nonisolated let events: AsyncStream<ListenerEvent>
     /// How loud it is, a few hundredths of a second after it was heard and long before the words are known.
     nonisolated let meter = VoiceMeter()
 
     private let report: AsyncStream<ListenerEvent>.Continuation
-    private let ears: any Hearing
-    private var judge: TurnJudge?
+    private let parts: Parts
+    private var judge: (@Sendable ([Float]) -> Float)?
     /// Asked at a pause, with the sentence so far and its sound, whether that was all. If not, the person gets more time.
     private let isOver: @MainActor @Sendable (Heard, [Float]) async -> Bool
     /// Whether what was said last can still be changed. Once it is done, whoever speaks begins a new sentence.
     private let isUnderway: @MainActor @Sendable () -> Bool
     private var loading: Task<Bool, Never>?
-    private var microphone: Microphone?
+    private var microphone: (any SoundSource)?
     private var listening: Task<Void, Never>?
     private var wanted = false
     /// Counts the sessions, so that a late failure of an earlier microphone does not close the one in use.
     private var session = 0
 
-    init(ears: any Hearing = Ears(), isUnderway: @escaping @MainActor @Sendable () -> Bool = { true },
+    init(parts: Parts = Parts(), isUnderway: @escaping @MainActor @Sendable () -> Bool = { true },
          isOver: @escaping @MainActor @Sendable (Heard, [Float]) async -> Bool) {
-        self.ears = ears
+        self.parts = parts
         self.isUnderway = isUnderway
         self.isOver = isOver
         (events, report) = AsyncStream.makeStream()
@@ -63,8 +82,8 @@ actor Listener {
     func start(tape: (@Sendable ([Float]) -> Void)? = nil) async {
         wanted = true
         // The first time ever they have to be downloaded, and that takes minutes.
-        if !ears.areThere(in: Self.folder) { guard await load(), wanted else { return } }
-        guard await AVCaptureDevice.requestAccess(for: .audio) else {
+        if !parts.ears.areThere(in: parts.models) { guard await load(), wanted else { return } }
+        guard await parts.mayListen() else {
             report.yield(.failed("Clear Dive may not use the microphone. Allow it in System Settings, under Privacy & Security."))
             return
         }
@@ -75,14 +94,14 @@ actor Listener {
         session += 1
         let (audio, feed) = AsyncStream<[Float]>.makeStream()
         let converter = SpeechConverter()
-        let microphone = Microphone(
-            onAudio: { [meter] sound, rate in
+        let microphone = parts.source(
+            { [meter] sound, rate in
                 let samples = converter.convert(sound, from: rate)
                 meter.hear(samples, at: Date.timeIntervalSinceReferenceDate)
                 tape?(samples)
                 feed.yield(samples)
             },
-            onFailure: { [session] reason in Task { await self.fail(reason, in: session) } })
+            { [session] reason in Task { await self.fail(reason, in: session) } })
         self.microphone = microphone
         // Whoever reads one command after the other aloud does not go on with the last one.
         listening = Task(priority: .userInitiated) { [session] in
@@ -109,15 +128,13 @@ actor Listener {
     func rest() async {
         guard !wanted, loading != nil else { return }
         loading = nil
-        await ears.rest()
+        await parts.ears.rest()
     }
-
-    private static let folder = URL.applicationSupportDirectory.appending(path: "Clear Dive/models")
 
     private func loadModels() async -> Bool {
         do {
             let reported = OSAllocatedUnfairLock(initialState: 0)
-            try await ears.load(from: Self.folder) { [report] progress in
+            try await parts.ears.load(from: parts.models) { [report] progress in
                 let percent = min(Int(progress * 100), 99)
                 reported.withLock { last in
                     guard percent > last else { return }
@@ -125,10 +142,10 @@ actor Listener {
                     report.yield(.loading(Double(percent) / 100))
                 }
             }
-            judge = try judge ?? TurnJudge()
+            judge = try judge ?? parts.judge ?? TurnJudge().sure
             if reported.withLock({ $0 }) > 0 { report.yield(.loading(1)) }
             // What earlier versions of the app used.
-            try? FileManager.default.removeItem(at: Self.folder.appending(path: "parakeet-unified-en-0.6b"))
+            try? FileManager.default.removeItem(at: parts.models.appending(path: "parakeet-unified-en-0.6b"))
             return true
         } catch {
             report.yield(.failed("The speech models could not be loaded. \(error.localizedDescription)"))
@@ -220,7 +237,7 @@ actor Listener {
             let new = sentence.sound[sentence.start...]
             guard new.count >= Self.leadIn, sentence.sound.count - sentence.glanced >= Self.glance else { return }
             sentence.glanced = sentence.sound.count
-            let text = try await ears.glance(Array(new))
+            let text = try await parts.ears.glance(Array(new))
             guard !text.isEmpty, text != sentence.text, !Task.isCancelled else { return }
             if sentence.start > 0, sentence.text.isEmpty { report.yield(.goesOn) }
             (sentence.text, sentence.heard, sentence.isComplete) = (text, nil, false)
@@ -230,7 +247,7 @@ actor Listener {
         // In a loud room it never gets silent, but a second without a new word means the same.
         if sentence.heard == nil, turns.silence >= 0.3 || turns.sameWords >= 1 {
             let isNoise = sentence.start > 0 && sentence.text.isEmpty
-            let heard = isNoise ? Heard(text: "", other: "") : try await ears.read(sentence.sound)
+            let heard = isNoise ? Heard(text: "", other: "") : try await parts.ears.read(sentence.sound)
             sentence.heard = heard
             guard !heard.text.isEmpty, !Task.isCancelled else { return }
             turns.read(sentence.text.isEmpty ? heard.text : sentence.text)
@@ -248,8 +265,8 @@ actor Listener {
         let text = sentence.heard?.text ?? sentence.text
         guard TurnEnd.isOver(silence: turns.silence, sameWords: turns.sameWords, sinceWord: turns.sinceWord, text: text,
                              isCommand: sentence.isComplete,
-                             sure: { judge?.sure(sentence.sound) ?? 0 }) else { return false }
-        if sentence.heard == nil { sentence.heard = try await ears.read(sentence.sound) }
+                             sure: { judge?(sentence.sound) ?? 0 }) else { return false }
+        if sentence.heard == nil { sentence.heard = try await parts.ears.read(sentence.sound) }
         return true
     }
 }

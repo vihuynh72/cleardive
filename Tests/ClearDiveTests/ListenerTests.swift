@@ -26,7 +26,7 @@ import Testing
     private func play(_ words: String, list seconds: [Double], joins: Bool = true, isUnderway: Bool = true,
                       isOver: @escaping @MainActor (String) -> Bool = { _ in false }) async -> (events: [ListenerEvent], asked: [String]) {
         var asked: [String] = []
-        let listener = Listener(ears: FourWordsASecond(words: words.split(separator: " ")), isUnderway: { isUnderway }) { heard, _ in
+        let listener = Listener(parts: .init(ears: FourWordsASecond(words: words.split(separator: " "))), isUnderway: { isUnderway }) { heard, _ in
             asked.append(heard.text)
             return isOver(heard.text)
         }
@@ -106,7 +106,7 @@ import Testing
     }
 
     @Test func whatIsSaidWhileTheModelsLoadIsNotLost() async {
-        let listener = Listener(ears: FourWordsASecond(words: ["Scroll", "down"])) { _, _ in true }
+        let listener = Listener(parts: .init(ears: FourWordsASecond(words: ["Scroll", "down"]))) { _, _ in true }
         let (audio, feed) = AsyncStream<[Float]>.makeStream()
         for part in [[Float]](repeating: [0.1, -0.1], count: 50) + [[Float]](repeating: [0.0005, 0.0005], count: 50) {
             feed.yield(Array(repeating: part, count: 80).flatMap(\.self))

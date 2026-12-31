@@ -2,7 +2,7 @@ import CoreML
 
 /// Hears from the sound of a voice, not from the words, whether a sentence is over. The model is turn-1-mini by
 /// p99lab, turned into Core ML; THIRD_PARTY_NOTICES.md says more. It runs on this Mac.
-struct TurnJudge {
+struct TurnJudge: @unchecked Sendable {
     /// The model looks back 8.3 seconds.
     static let window = 133_120
     private let model: MLModel

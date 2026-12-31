@@ -1,5 +1,13 @@
 import DiveCore
 
+/// A desk that gets ready before a request, and tidies up after it.
+@MainActor
+protocol WorkingDesk: Desk {
+    func getReady() async
+    func begin()
+    func end()
+}
+
 /// Hands what is not a known command to a model, and tells the notch how it goes.
 @MainActor
 final class Assistant {
@@ -14,12 +22,12 @@ final class Assistant {
         init(words: String, pilot: Pilot) { (self.words, self.pilot) = (words, pilot) }
     }
 
-    private let desk: MacDesk
+    private let desk: any WorkingDesk
     private let names: () -> [String]
     private let source: () -> any DriverSource
     private let tell: (NotchState, Duration?) -> Void
-    private let log = WorkLog()
-    private let vocabulary = Words()
+    private let log: WorkLog
+    private let vocabulary: Words
     private var job: Job?
     private var relaxing: Task<Void, Never>?
     /// What the notch shows of the work while it goes on, so that it can come back after something else.
@@ -29,9 +37,9 @@ final class Assistant {
 
     /// `source` is asked for every request, so that a switch to another model counts from the next one on. `names` are
     /// those of the apps.
-    init(desk: MacDesk, names: @escaping () -> [String], source: @escaping () -> any DriverSource,
-         show: @escaping (NotchState, Duration?) -> Void) {
-        self.desk = desk
+    init(desk: any WorkingDesk, log: WorkLog = WorkLog(), vocabulary: Words = Words(), names: @escaping () -> [String],
+         source: @escaping () -> any DriverSource, show: @escaping (NotchState, Duration?) -> Void) {
+        (self.desk, self.log, self.vocabulary) = (desk, log, vocabulary)
         self.names = names
         self.source = source
         tell = show

@@ -5,7 +5,7 @@ import DiveCore
 /// The real Mac for the loop. It sees through the live picture and the list of controls, acts with the same hands as
 /// spoken commands, and shows with the AI's own cursor where it is about to act.
 @MainActor
-final class MacDesk: Desk {
+final class MacDesk: WorkingDesk {
     private let runner: Runner
     private let apps: Apps
     private let eyes = Eyes()
