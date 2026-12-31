@@ -7,3 +7,9 @@ Clear Dive is MIT licensed. Some of its files are adapted from the projects belo
 Copyright 2026 Reactor Technologies, Inc. [Apache License 2.0](LICENSES/Apache-2.0.txt). <https://github.com/reactor-team/reactor-cookbook>
 
 - `Sources/ClearDive/Permissions.swift`: the check of permissions in a child process.
+
+## FlashCUA
+
+Copyright 2026 FlashCUA contributors. [Apache License 2.0](LICENSES/Apache-2.0.txt). <https://github.com/Pranjal2041/FlashCUA>
+
+- `Sources/ClearDive/Hands.swift`: how fast events can be posted, how modifiers are held, and typing in pieces.
