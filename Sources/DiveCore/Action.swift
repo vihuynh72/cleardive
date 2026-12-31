@@ -1,0 +1,42 @@
+import CoreGraphics
+import Foundation
+
+public enum MouseButton: Sendable {
+    case left, right, middle
+}
+
+/// One thing the hands can do. Places are global points with the origin at the top left.
+public enum Action: Equatable, Sendable {
+    case move(to: CGPoint)
+    case click(at: CGPoint, button: MouseButton = .left, count: Int = 1, holding: Modifiers = [])
+    case drag(from: CGPoint, to: CGPoint)
+    /// In pixels. A positive `dy` shows what is further down, a positive `dx` what is further right.
+    case scroll(dx: Int32, dy: Int32, at: CGPoint? = nil)
+    case press(KeyChord)
+    case type(String)
+}
+
+public enum ActionError: LocalizedError, Equatable {
+    case stopped
+    case refused(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .stopped: "Stopped."
+        case .refused(let reason): reason
+        }
+    }
+}
+
+/// Cuts text into what one key event can carry: at most 20 UTF-16 units, never half a surrogate pair.
+public func typingPieces(of text: some StringProtocol) -> [[UInt16]] {
+    var pieces: [[UInt16]] = []
+    var rest = Array(text.utf16)[...]
+    while !rest.isEmpty {
+        var piece = rest.prefix(20)
+        if piece.count < rest.count, UTF16.isLeadSurrogate(piece.last!) { piece.removeLast() }
+        pieces.append(Array(piece))
+        rest = rest.dropFirst(piece.count)
+    }
+    return pieces
+}
