@@ -21,6 +21,7 @@ final class Conversation {
     init(notch: NotchModel, setup: SetupGuide) {
         self.notch = notch
         self.setup = setup
+        notch.level = { [meter = listener.meter] in meter.level(at: $0) }
         Task { for await event in listener.events { take(event) } }
         // This takes a while, so it does not wait for the first click.
         Task {
