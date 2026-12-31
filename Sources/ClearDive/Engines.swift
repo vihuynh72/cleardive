@@ -48,6 +48,13 @@ class Engines {
                           isTrusted: { [weak self] in self?.isTrusted(engine) ?? false })
     }
 
+    /// The strongest one, for questions that take thought while the chosen one goes on with the work. Only on the plan, where
+    /// that costs nothing extra.
+    func makeAdviser() -> (any DriverSource)? {
+        guard chosen.kind == .claudePlan else { return nil }
+        return ClaudePlan(model: "claude-opus-5-6", effort: "low", system: Prompt.advice, keepsOneReady: false)
+    }
+
     var chosen: Engine { saved.chosen }
 
     /// Whether the chosen one gets pictures of the screen.

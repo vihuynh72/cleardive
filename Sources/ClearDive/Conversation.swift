@@ -64,7 +64,7 @@ final class Conversation {
                               names: { [apps = commands.apps] in apps.all }, work: { jobs.runners.suffix(5).map(\.news) }, source: {
             mac.showsScreen = engines.maySeeScreen
             return engines.source
-        }) { [weak self] in self?.show($0, for: $1) }
+        }, adviser: { engines.makeAdviser() }) { [weak self] in self?.show($0, for: $1) }
         escape.act = { [weak self] in
             guard let self else { return }
             take(typed: nil)

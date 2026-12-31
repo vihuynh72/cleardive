@@ -94,6 +94,68 @@ private final class ScriptedModel: DriverSource, Driver {
         #expect(model.ended.withLock { $0 } == 1)
     }
 
+    /// Whom the model can ask. Each piece of the answer comes once the model has been asked so many times.
+    private func helper(_ pieces: (after: Int, text: String)..., model: ScriptedModel, asked: @escaping @Sendable (String) -> Void = { _ in }) -> Pilot.Ask {
+        { _, question, _ in
+            asked(question)
+            return AsyncThrowingStream { stream in
+                _ = Task {
+                    for piece in pieces {
+                        while model.asked.withLock({ $0.count }) < piece.after { try await Task.sleep(for: .milliseconds(1)) }
+                        try await Task.sleep(for: .milliseconds(30))
+                        stream.yield(piece.text)
+                    }
+                    stream.finish()
+                }
+            }
+        }
+    }
+
+    /// The hands go on while a helper thinks, begin with the first lines of the answer, and wait only when nothing is left to do.
+    @Test func goesOnWhileAHelperThinks() async {
+        let desk = PretendDesk(), asked = Mutex<[String]>([])
+        let model = ScriptedModel("think How do I build it?\nclick #1\nlook", "look", "click #2\nlook", "look", "paste\ndone Built")
+        let ask = helper((2, "Click Two, and"), (2, " paste.\n<<"), (2, "<\nimport"), (4, " bpy\n>>>"), model: model) { question in
+            asked.withLock { $0.append(question) }
+        }
+        await Pilot(desk: desk, source: model, ask: ask) { [events] in events.add($0) }.run("build a house")
+        #expect(asked.withLock { $0 } == ["The person said: build a house\nThe quick model asks: How do I build it?\nApp: Pretend\nWindow: 0"])
+        #expect(desk.done.withLock { $0 } == [.click(.control(1)), .click(.control(2)), .paste(Answer.Text("import bpy"))])
+        // It did not look again and again meanwhile.
+        let looks = model.asked.withLock { $0 }
+        #expect(looks.count == 5 && looks[1].contains("The answer is still on its way to: How do I build it?"))
+        #expect(looks[2].hasPrefix("The answer to: How do I build it?\n| Click Two, and paste.\nIts text for paste is still being written."))
+        #expect(looks[4].contains("The text for paste, 10 characters:\n| import bpy\n") && !looks[4].contains("on its way"))
+        #expect(events.list.last == .finished("Built"))
+    }
+
+    @Test func goesOnWithoutAnAnswer() async {
+        let desk = PretendDesk(), model = ScriptedModel("think How?\nthink Really?", "paste\nclick #1", "look", "paste", "click #2\ndone Ok")
+        await Pilot(desk: desk, source: model, ask: { _, _, _ in
+            while model.asked.withLock({ $0.count }) < 3 { try await Task.sleep(for: .milliseconds(1)) }
+            throw DriverError.missing("There is nobody to ask.")
+        }) { [events] in events.add($0) }.run("go")
+        let looks = model.asked.withLock { $0 }
+        #expect(looks[1].contains("Not carried out, nor anything after it: think Really?\nReason: One question at a time"))
+        // There was nothing to put in, neither before the answer nor after it.
+        #expect(looks[2].contains("Reason: The answer is still on its way."))
+        #expect(looks[3].hasPrefix("The answer to: How?\n| There is none. There is nobody to ask. Go on without it."))
+        #expect(looks[4].contains("Reason: No answer has brought a text."))
+        #expect(desk.done.withLock { $0 } == [.click(.control(2))])
+    }
+
+    /// Whoever waits for a helper still listens to the person.
+    @Test func thePersonCanSpeakWhileAHelperThinks() async throws {
+        let model = ScriptedModel("think How?", "done Forgotten"), ask = helper((99, ""), model: model)
+        let pilot = Pilot(desk: PretendDesk(), source: model, ask: ask) { [events] in events.add($0) }
+        async let work: Void = pilot.run("go")
+        try await events.wait(for: .doing("Thinking it through", careful: false))
+        try await Task.sleep(for: .milliseconds(30))
+        await pilot.hear("never mind")
+        await work
+        #expect(model.last.hasSuffix("The person said: never mind") && events.list.last == .finished("Forgotten"))
+    }
+
     @Test func learnsANameThatWasMisheard() async {
         let desk = PretendDesk(), model = ScriptedModel("look", "heard Open Paradise\nlearn Paradise\nopen Paradise\ndone Opened")
         await Pilot(desk: desk, source: model, names: ["Notes", "Superset"]) { [events] in events.add($0) }.run("open pair of dice")

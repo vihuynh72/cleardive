@@ -9,15 +9,19 @@ final class ClaudePlan: DriverSource {
     private let arguments: [String]
     private let folder: URL
     private let patience: Duration
+    private let keepsOneReady: Bool
     /// The process that waits for the next conversation.
     private let ready = Mutex<(process: ClaudeProcess, hello: Task<Bool, Never>)?>(nil)
 
     /// `system` is what the model is told before everything else. `patience` is how long a process waits for a conversation.
+    /// One that is needed only now and then need not be ready for the next.
     init(model: String, effort: String? = nil, system: String, program: @escaping @Sendable () -> URL? = { find() },
-         folder: URL = .applicationSupportDirectory.appending(path: "Clear Dive/claude"), patience: Duration = .seconds(600)) {
+         folder: URL = .applicationSupportDirectory.appending(path: "Clear Dive/claude"), patience: Duration = .seconds(600),
+         keepsOneReady: Bool = true) {
         self.program = program
         self.folder = folder
         self.patience = patience
+        self.keepsOneReady = keepsOneReady
         // Without tools, settings or a saved history it can only read and answer. `--bare` would not use the plan.
         arguments = ["-p", "--model", model, "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
                      "--include-partial-messages", "--tools", "", "--strict-mcp-config", "--setting-sources", "",
@@ -50,7 +54,7 @@ final class ClaudePlan: DriverSource {
     }
 
     func next() async throws -> any Driver {
-        defer { Task { await warmUp() } }
+        defer { if keepsOneReady { Task { await warmUp() } } }
         let waiting = ready.withLock { waiting in
             defer { waiting = nil }
             return waiting

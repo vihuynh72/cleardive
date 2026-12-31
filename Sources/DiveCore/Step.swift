@@ -7,6 +7,12 @@ public enum Step: Equatable, Sendable {
         case place(x: Int, y: Int)
     }
 
+    /// Who answers a question while the work goes on.
+    public enum Helper: Sendable {
+        /// A stronger model that sees the screen too.
+        case thinker
+    }
+
     case click(Target, button: MouseButton = .left, count: Int = 1)
     case drag(Target, Target)
     /// Into whatever has the keyboard.
@@ -32,6 +38,9 @@ public enum Step: Equatable, Sendable {
     case heard(String)
     /// A name or a word to remember, because it was misheard and is now known.
     case learn(String)
+    case consult(Helper, String)
+    /// The text that came with the newest answer of a helper. Nil until the loop has filled it in.
+    case paste(Answer.Text? = nil)
     /// Work on one of the person's projects that goes on by itself, also when they leave. The wish "stop" ends it.
     case work(project: String, wish: String)
 }
