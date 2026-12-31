@@ -114,7 +114,7 @@ extension JobRunner {
             return "\(name) waits for \(what)" + (record.pausedUntil.map { ", until \($0.formatted(.dateTime.weekday().hour().minute()))" } ?? "")
         }
         return switch record.job.state {
-        case .planning: record.job.checks.isEmpty ? "\(name): finding out what has to be true" : "\(name): \(checks), looking at the checks"
+        case .planning: record.job.checks.isEmpty ? "\(name): finding out what has to be true" : "\(name): \(checks), looking for what is missing"
         case .working: "\(name): \(checks)"
         case .done: "\(name) is done, \(checks)" + (record.job.unchecked?.first.map { ". Not checked: \($0)" } ?? "")
         case .stuck: record.job.checks.isEmpty ? "\(name) is stuck" : "\(name) is stuck at \(checks)"

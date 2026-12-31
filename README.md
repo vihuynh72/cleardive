@@ -47,7 +47,7 @@ What you dictate stays on your Mac. The corrections are made by the model that c
 
 ## Work that goes on by itself
 
-"Work on cheerio until there is a wordCount method, with tests." Clear Dive copies the project, finds out what has to be true in the end, and keeps a session of Claude Code at it until every check passes, also while you are away. It runs the checks itself.
+"Work on cheerio until there is a wordCount method, with tests." Clear Dive copies the project, finds out what has to be true in the end, and keeps a session of Claude Code at it until every check passes, also while you are away. It runs the checks itself. Then a session that has not done any of it looks for what is missing, and for the next part of a large wish.
 
 - It finds the project by its name, among those in which you have used Claude Code.
 - It begins with your project as it is, with what you have not committed yet. The result is a branch in your project. Nothing is pushed or merged, and your files stay as they are.

@@ -27,6 +27,8 @@ import Testing
         case $line in
         *end_session*) exit ;;
         *interrupt*) trouble stopped; continue ;;
+        # Most tests are not about somebody who looks for what is missing. They find nothing.
+        *"which proves little"*) [ -e "$base/look" ] || { plan; continue; } ;;
         esac
         touch "$base/known-$id"
         n=$(($(cat "$base/n" 2>/dev/null || echo 0) + 1)); echo $n > "$base/n"
@@ -110,7 +112,7 @@ import Testing
         runner.start()
         #expect(await soon { runner.isOver })
         #expect(runner.record.job.state == .done)
-        #expect(sessions.map { $0.contains("claude-opus-5-6") } == [true, false, true])
+        #expect(sessions.map { $0.contains("claude-opus-5-6") } == [true, false, true, true])
     }
 
     @Test func goesOnAfterARestart() async throws {
@@ -129,7 +131,7 @@ import Testing
         let later = try #require(JobRunner(in: base.appending(path: "job"), parts: parts))
         later.start()
         #expect(await soon { later.isOver })
-        #expect(later.record.job.state == .done && sessions.count == 2)
+        #expect(later.record.job.state == .done && sessions.count == 3)
     }
 
     @Test func goesOnAfterACrashAndTrouble() async throws {
@@ -318,7 +320,23 @@ import Testing
         // Another copy of the app waits until the first one is through, and then goes on from there.
         second.start()
         #expect(await soon { later.isOver && second.isOver })
-        #expect(second.record.job.state == .done && sessions.count == 2)
+        #expect(second.record.job.state == .done && sessions.count == 3)
+    }
+
+    /// All checks pass, and still something is missing. Whoever finds it only looks, whatever they try out.
+    @Test func goesOnWithWhatSomebodyElseFinds() async throws {
+        FileManager.default.createFile(atPath: base.appending(path: "look").path, contents: nil)
+        let runner = try job("""
+            1) \(Self.plan) ;;
+            2) echo gallery >> a.txt; echo sun.jpg > photos.txt; git add . && git commit -q -m "Gallery and photos"; report "Added both" ;;
+            3) echo mess > a.txt; rm photos.txt; plan "$(check 'Empty albums too' 'test -e empty.txt' new)" "$(check 'It is there already' 'test -s photos.txt' new)" ;;
+            4) touch empty.txt; report "Added empty albums" ;;
+            """)
+        runner.start()
+        #expect(await soon { runner.isOver })
+        #expect(runner.record.job.state == .done && runner.record.job.checks.map(\.claim).suffix(1) == ["Empty albums too"] && runner.record.job.checks.count == 5)
+        #expect(sessions.map { $0.contains("claude-opus-5-6") } == [true, false, true, false])
+        #expect(await run("git log --format=%s main..clear-dive/gallery; git show clear-dive/gallery:a.txt") == "Added empty albums\nGallery and photos\ntext\ngallery\n")
     }
 
     /// The tests of a project can need something that is not there behind the fence. Nobody may take that for a success.
