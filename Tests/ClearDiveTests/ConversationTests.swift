@@ -167,7 +167,7 @@ private final class PretendModel: DriverSource, Driver {
             runner: { [weak self] in self?.escape = $0; return Runner(gate: gate, hands: hands, watch: nil) },
             desk: { [weak self] in let desk = PretendDesk($0); self?.desk = desk; return desk },
             isAllowed: { true }, log: WorkLog(folder: folder), vocabulary: Words(file: folder.appending(path: "words.txt")),
-            about: AboutMe(file: folder.appending(path: "about me.txt")), recall: nil, wakes: { wakes }, isLoud: { [weak self] in self?.isLoud == true },
+            about: AboutMe(file: folder.appending(path: "about me.txt"), copy: folder.appending(path: "rules/about.md")), recall: nil, wakes: { wakes }, isLoud: { [weak self] in self?.isLoud == true },
             mouth: { [mouth] in mouth },
             place: field, corrected: { $0 },
             isNew: { _ in isNew }))

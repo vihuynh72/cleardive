@@ -165,6 +165,8 @@ final class Assistant {
             let answer = try await finder.answer(question)
             return AsyncThrowingStream { $0.yield(answer); $0.finish() }
         }
+        // The person can have changed the page by hand.
+        if about.isShared { about.share() }
         let background = Prompt.start(names: names() + vocabulary.all, work: work(), about: about.facts,
                                       earlier: earlier.filter { $0.time > .now - 3600 }.map(\.what))
         let recall: Pilot.Recall = { [recall = recall()] words, isWide in

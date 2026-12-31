@@ -112,9 +112,9 @@ import Testing
     }
 
     /// Whether it becomes true within three seconds.
-    func soon(_ isTrue: () throws -> Bool) async throws -> Bool {
+    func soon(within limit: Duration = .seconds(3), _ isTrue: () throws -> Bool) async throws -> Bool {
         let start = ContinuousClock.now
-        while try !isTrue(), .now - start < .seconds(3) { try await Task.sleep(for: .milliseconds(10)) }
+        while try !isTrue(), .now - start < limit { try await Task.sleep(for: .milliseconds(10)) }
         return try isTrue()
     }
 
@@ -220,8 +220,8 @@ import Testing
         func openFiles() throws -> Int { try FileManager.default.contentsOfDirectory(atPath: "/dev/fd").count }
         let before = try openFiles()
         for _ in 0..<100 { _ = await read(try claude()) }
-        // Two for each process would be 200, and the other tests can have dozens of their own meanwhile.
-        #expect(try await soon { try openFiles() < before + 120 })
+        // Two for each process would be 200, for ever. The other tests have hundreds of their own at first, and give them back.
+        #expect(try await soon(within: .seconds(40)) { try openFiles() < before + 120 })
     }
 
     @Test func theProgramIsSearchedFor() async throws {
