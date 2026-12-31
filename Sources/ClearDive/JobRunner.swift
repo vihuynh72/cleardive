@@ -16,7 +16,7 @@ final class JobRunner {
         /// Whether an order is out and not answered yet.
         var isWaiting = false
         var isStrong = false
-        /// The Claude plan is used up, or nearly, until then.
+        /// The rest of the Claude plan is for the person until then.
         var pausedUntil: Date?
         /// Files in the project that the person has not committed, which stay out of the work.
         var leftOut = 0
@@ -41,8 +41,6 @@ final class JobRunner {
         var patience = Duration.seconds(900)
         /// After trouble with the network or the servers, twice as long every time. So often in a row it takes a whole night.
         var pause = Duration.seconds(10), mostTrouble = 100
-        /// How much of the plan it may use. The rest is for the person.
-        var mostUsed = 0.9
     }
 
     let folder: URL
@@ -271,7 +269,7 @@ final class JobRunner {
                 case .doing(let what): doing = what
                 case .used(let part, let until):
                     used = part
-                    if part >= parts.mostUsed { rest(until) }
+                    if let until { rest(until) }
                 case .usedUp(let until): rest(until)
                 case .ended(let answer):
                     guard let trouble = answer.trouble else {

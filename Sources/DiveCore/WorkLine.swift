@@ -40,14 +40,14 @@ public enum WorkLine: Equatable, Sendable {
     case began(wrong: String?)
     /// What it does now, in a few words.
     case doing(String)
-    /// How much of the plan is used, from 0 to 1, and when that starts afresh.
+    /// How much of the plan is used, from 0 to 1, and until when the rest is for the person. Nil when there is enough for both.
     case used(Double, until: Date?)
     /// Nothing more goes until then, or not without paying.
     case usedUp(until: Date?)
     case ended(WorkAnswer)
 
     /// Nil for everything else.
-    public init?(_ line: some DataProtocol) {
+    public init?(_ line: some DataProtocol, at now: Date = .now) {
         guard let line = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any] else { return nil }
         switch line["type"] as? String {
         case "system" where line["subtype"] as? String == "init":
@@ -57,7 +57,7 @@ public enum WorkLine: Equatable, Sendable {
             guard let what = content.lazy.compactMap(Self.doing).first else { return nil }
             self = .doing(what)
         case "rate_limit_event":
-            guard let info = line["rate_limit_info"] as? [String: Any], let used = Self.used(info) else { return nil }
+            guard let info = line["rate_limit_info"] as? [String: Any], let used = Self.used(info, now) else { return nil }
             self = used
         case "result":
             self = .ended(Self.answer(line))
@@ -85,14 +85,22 @@ public enum WorkLine: Equatable, Sendable {
         }
     }
 
-    private static func used(_ info: [String: Any]) -> WorkLine? {
+    private static func used(_ info: [String: Any], _ now: Date) -> WorkLine? {
         func time(_ value: Any?) -> Date? { (value as? Double).map(Date.init(timeIntervalSince1970:)) }
         if info["status"] as? String == "rejected" || info["isUsingOverage"] as? Bool == true { return .usedUp(until: time(info["resetsAt"])) }
-        // There can be a window of some hours and one of a week. The fuller one ends the work first.
+        // There can be a window of some hours and one of a week.
         let windows = (info["unifiedWindows"] as? [String: [String: Any]] ?? [:]).values.compactMap { window in
-            (window["utilization"] as? Double).map { ($0, time(window["resetsAt"])) }
+            (window["utilization"] as? Double).map { (used: $0, free: free($0, until: time(window["resetsAt"]), now)) }
         }
-        return windows.max { $0.0 < $1.0 }.map { .used($0.0, until: $0.1) }
+        return windows.map(\.used).max().map { .used($0, until: windows.compactMap(\.free).max()) }
+    }
+
+    /// For every day until it starts afresh, a tenth of the plan stays with the person, and the last tenth in any case. So what
+    /// they would not have used up is there for the work. Nil when it may go on now.
+    private static func free(_ used: Double, until end: Date?, _ now: Date) -> Date? {
+        guard let end else { return used < 0.9 ? nil : now + 1800 }
+        let day = used < 0.9 ? end - (1 - used) * 10 * 86_400 : end
+        return day > now ? day : nil
     }
 
     /// Only `is_error` says whether it went well. An order that failed can call itself a success.

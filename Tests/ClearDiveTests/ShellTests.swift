@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import ClearDive
 
-@Suite struct ShellTests {
+@Suite(.onAScreen) struct ShellTests {
     private let folder = FileManager.default.temporaryDirectory.appending(path: "shell-\(UUID())")
     init() throws { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
 
@@ -65,5 +65,29 @@ import Testing
         // A test may talk to a server that it has started itself.
         let own = "nc -l 127.0.0.1 48713 > /dev/null & sleep 0.3; nc -z -w 2 127.0.0.1 48713"
         #expect(await run(own, fence: fence).code == 0)
+    }
+
+    /// Whatever this app starts has the rights of this app. The kernel is only asked, and nothing of it is done.
+    @Test func reachesNoOtherApp() async throws {
+        let ask = """
+            import ctypes, os
+            is_closed = ctypes.CDLL(None).sandbox_check
+            is_closed.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int]
+            for what in ["appleevent-send", "lsopen", "hid-control", "device-microphone", "device-camera"]:
+                print(is_closed(os.getpid(), what.encode(), 0), end=" ")
+            for name in ["windowserver.active", "pasteboard.1", "audio.audiohald", "replayd", "tccd", "SecurityServer"]:
+                print(is_closed(os.getpid(), b"mach-lookup", 2, ctypes.c_char_p(f"com.apple.{name}".encode())), end=" ")
+            print(is_closed(os.getpid(), b"mach-lookup", 2, ctypes.c_char_p(b"org.chromium.Chromium.MachPortRendezvousServer.1")))
+            """
+        try ask.write(to: folder.appending(path: "ask.py"), atomically: true, encoding: .utf8)
+        let fence = Shell.Fence(folders: [folder]), outcome = await run("python3 ask.py", fence: fence)
+        #expect(outcome.output == String(repeating: "1 ", count: 11) + "0\n")
+
+        // One that it has not started itself goes on. A check that installs this very app would end it otherwise.
+        let other = Process()
+        (other.executableURL, other.arguments) = (URL(filePath: "/bin/sleep"), ["64"])
+        try other.run()
+        defer { other.terminate() }
+        #expect(await run("kill -9 \(other.processIdentifier)", fence: fence).code != 0 && other.isRunning)
     }
 }

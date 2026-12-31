@@ -12,20 +12,30 @@ enum Shell {
         let isLate: Bool
     }
 
-    /// What a line may not do because somebody else has written it: use the network, write outside of `folders`, or read what
-    /// is private.
+    /// What a line may not do because somebody else has written it: use the network, write outside of `folders`, read what is
+    /// private, or reach any other app. Whatever this app starts could click, listen and look at the screen like the app itself.
     struct Fence: Sendable {
         var folders: [URL]
+
+        /// All that a program without a window needs from macOS. Claude Code's own fence opens the same ones, so a script that
+        /// was tried in there does the same in here. Only the parts of a headless Chromium find each other here and not there.
+        private static let services = [
+            "FontObjectsServer", "bsd.dirhelper", "coreservices.launchservicesd", "fonts", "logd", "lsd.mapdb", "system.logger",
+            "system.notification_center", "system.opendirectoryd.libinfo", "system.opendirectoryd.membership",
+        ]
 
         /// In the language of `sandbox-exec`, where the last rule that fits counts. It wants paths without links in them.
         func rules(path: String, home: String = NSHomeDirectory()) -> String {
             func all(_ paths: [String]) -> String { paths.map { "(subpath \"\($0)\")" }.joined(separator: " ") }
-            let places = folders.map { $0.path(percentEncoded: false).real }, own = all(places + ownFolders + ["/private/tmp"])
+            let places = folders.map { $0.path(percentEncoded: false).real }, own = all(places + ownFolders)
             // Compilers are started from the folder around it, and have to find out where they are.
             let around = places.map { "(literal \"\(URL(filePath: $0).deletingLastPathComponent().path(percentEncoded: false).real)\")" }.joined(separator: " ")
             return """
-                (version 1)(allow default)(deny network*)
-                (allow network-outbound (remote ip "localhost:*") (remote unix-socket))
+                (version 1)(allow default)(deny appleevent-send lsopen hid-control device-microphone device-camera)
+                (deny signal)(allow signal (target same-sandbox))
+                (deny mach-lookup)(allow mach-lookup (global-name-prefix "org.chromium.") \(Self.services.map { "(global-name \"com.apple.\($0)\")" }.joined(separator: " ")))
+                (deny network*)
+                (allow network-outbound (remote ip "localhost:*") (literal "/private/var/run/mDNSResponder") (remote unix-socket \(own)))
                 (allow network-bind network-inbound (local ip "localhost:*"))
                 (deny file-write*)(allow file-write* (subpath "/dev") \(own))
                 (deny file-read* \(all([home, "/Users", "/Volumes"])))(allow file-read-metadata (vnode-type DIRECTORY))
@@ -100,6 +110,8 @@ enum Shell {
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = output
         process.standardError = output
+        // The person at the Mac comes first.
+        process.qualityOfService = .utility
         output.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
             guard !data.isEmpty else { return handle.readabilityHandler = nil }
@@ -111,7 +123,8 @@ enum Shell {
         // It leads a group of its own, so whatever it has started ends with it.
         let end = { @Sendable [group = process.processIdentifier] in _ = kill(-group, SIGKILL) }
         let watch = Task {
-            try await Task.sleep(for: limit)
+            // This clock stands still while the Mac sleeps.
+            try await Task.sleep(for: limit, clock: .suspending)
             isLate.withLock { $0 = true }
             end()
         }

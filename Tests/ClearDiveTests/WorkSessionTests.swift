@@ -80,7 +80,9 @@ import Testing
         #expect(arguments.contains("--session-id") && arguments.contains("0e0abe64") && arguments.contains("dontAsk"))
         #expect(arguments.last?.hasSuffix("/copy") == true)
         // With a key among them, the key would pay.
-        #expect(try text("variables") == ["CI=1", "CLAUDE_CODE_RETRY_WATCHDOG=1"])
+        #expect(try text("variables") == ["CI=1", "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1", "CLAUDE_CODE_RETRY_WATCHDOG=1"])
+        // Those of the project would run outside of the fence.
+        #expect(try String(contentsOf: session.folder.appending(path: "settings.json"), encoding: .utf8).contains(#""disableAllHooks" : true"#))
     }
 
     @Test func stopsAnOrderAndEnds() async throws {

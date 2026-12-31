@@ -3,7 +3,7 @@ import DiveCore
 import Testing
 @testable import ClearDive
 
-@MainActor @Suite struct NotchPanelTests {
+@MainActor @Suite(.onAScreen) struct NotchPanelTests {
     /// macOS pushes windows below the menu bar when they sit lower than it, as the panel does while the setup card is open.
     @Test func staysAtTheTopOfTheScreen() throws {
         let screen = try #require(NSScreen.screens.first)

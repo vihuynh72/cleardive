@@ -203,7 +203,7 @@ private final class PretendModel: DriverSource, Driver {
 }
 
 /// How hearing, thinking and doing work together.
-@MainActor @Suite(.serialized, .timeLimit(.minutes(1))) struct ConversationTests {
+@MainActor @Suite(.serialized, .timeLimit(.minutes(1)), .onAScreen) struct ConversationTests {
     private let click = PretendModel { _ in "click #1\ndone Ok" }
 
     @Test func aRequestIsDoneOnceWhateverNoiseFollows() async {

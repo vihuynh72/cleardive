@@ -4,7 +4,7 @@ import Testing
 @testable import ClearDive
 
 /// With sessions that never answer, because this is about the list and not about the work.
-@MainActor @Suite(.timeLimit(.minutes(1))) final class JobsTests {
+@MainActor @Suite(.timeLimit(.minutes(1)), .onAScreen) final class JobsTests {
     private let base = FileManager.default.temporaryDirectory.appending(path: "jobs-\(UUID())")
     private let site: Project, game: Project
 

@@ -4,7 +4,7 @@ import Testing
 @testable import ClearDive
 
 /// Runs against a small program that speaks like Claude Code. What it does with each order stands in `play`, by its number.
-@MainActor @Suite(.timeLimit(.minutes(1))) final class JobRunnerTests {
+@MainActor @Suite(.timeLimit(.minutes(1)), .onAScreen) final class JobRunnerTests {
     private static let script = #"""
     #!/bin/bash
     base=${0%/*}

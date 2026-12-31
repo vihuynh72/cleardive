@@ -30,14 +30,20 @@ import Testing
     }
 
     @Test func knowsHowMuchOfThePlanIsUsed() {
-        let end = Date(timeIntervalSince1970: 1798862400)
-        func limit(_ status: String, overage: Bool = false) -> WorkLine? {
-            read(#"{"type":"rate_limit_event","rate_limit_info":{"status":"\#(status)","resetsAt":1798862400,"isUsingOverage":\#(overage),"unifiedWindows":{"five_hour":{"utilization":0.2,"resetsAt":1798800000},"seven_day":{"utilization":0.41,"resetsAt":1798862400}}}}"#)
+        let end = Date(timeIntervalSince1970: 1798862400), day = 86_400.0
+        func limit(_ status: String = "allowed", overage: Bool = false, week: Double = 0.41, left: Double = 1) -> WorkLine? {
+            WorkLine(Data(#"{"type":"rate_limit_event","rate_limit_info":{"status":"\#(status)","resetsAt":1798862400,"isUsingOverage":\#(overage),"unifiedWindows":{"five_hour":{"utilization":0.7,"resetsAt":\#(1798862400 - left * day + 9000)},"seven_day":{"utilization":\#(week),"resetsAt":1798862400}}}}"#.utf8),
+                     at: end - left * day)
         }
-        #expect(limit("allowed") == .used(0.41, until: end))
+        #expect(limit() == .used(0.7, until: nil))
         #expect(limit("rejected") == .usedUp(until: end))
         // From here on every answer would cost money.
-        #expect(limit("allowed", overage: true) == .usedUp(until: end))
+        #expect(limit(overage: true) == .usedUp(until: end))
+        // A tenth of the week stays for each day that is left of it, so with five days left it is half.
+        #expect(limit(week: 0.49, left: 5) == .used(0.7, until: nil))
+        #expect(limit(week: 0.75, left: 5) == .used(0.75, until: end - 2.5 * day))
+        #expect(limit(week: 0.89, left: 1) == .used(0.89, until: nil))
+        #expect(limit(week: 0.9, left: 0.1) == .used(0.9, until: end))
     }
 
     @Test func readsAReport() {

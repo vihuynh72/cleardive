@@ -5,7 +5,7 @@ import Testing
 @testable import ClearDive
 
 /// Runs the hands with a recorder in place of macOS, so no event leaves the test.
-@MainActor @Suite struct HandsTests {
+@MainActor @Suite(.onAScreen) struct HandsTests {
     final class Recorder: @unchecked Sendable {
         let gate = Gate()
         private let events = Mutex<[CGEvent]>([])

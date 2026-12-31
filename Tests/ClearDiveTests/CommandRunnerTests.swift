@@ -3,7 +3,7 @@ import Foundation
 import Testing
 @testable import ClearDive
 
-@MainActor @Suite struct CommandRunnerTests {
+@MainActor @Suite(.onAScreen) struct CommandRunnerTests {
     let recorder = HandsTests.Recorder()
 
     @Test func aNewCommandEndsTheOneBefore() async throws {
