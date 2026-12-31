@@ -56,6 +56,7 @@ What you dictate stays on your Mac. The corrections are made by the model that c
 - While a job goes on, macOS opens Clear Dive again after a crash or a restart. The first time it says that an item was added to the background.
 - Say more at any time, such as "tell cheerio to count numbers too". It is added to the same work.
 - "How is it going" tells you how far it is. "Stop the job" lets it rest, and "go on with the job" takes it up again. A plain "stop" is only about what is in front of you. Under "Jobs" the menu shows its checks, what it assumed, and what nobody could check.
+- It learns for the next job in the same project: how the tests are run there, and what not to try again. The second is a text file beside the jobs that you can change. The page "About me" goes to the session that writes the checks.
 
 ## Which model does it
 

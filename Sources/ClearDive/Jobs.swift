@@ -86,7 +86,8 @@ final class Jobs {
         }
         let time = Date.now.formatted(.verbatim("\(month: .twoDigits)\(day: .twoDigits)-\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased))\(minute: .twoDigits)\(second: .twoDigits)", timeZone: .current, calendar: .current))
         let words = wish.lowercased().split { !($0.isASCII && ($0.isLetter || $0.isNumber)) }.prefix(5).joined(separator: "-").prefix(40)
-        add(JobRunner(Job(words: wish), project: project.folder, isNew: isNew, branch: "clear-dive/\(words)-\(time)", in: folder.appending(path: "\(called)-\(time)"), parts: parts))
+        let last = runners.last { $0.record.project == project.folder }?.record.job
+        add(JobRunner(Job(words: wish, after: last), project: project.folder, isNew: isNew, branch: "clear-dive/\(words)-\(time)", in: folder.appending(path: "\(called)-\(time)"), parts: parts))
     }
 
     /// Forgets one that is over. The branch with its result stays in the project.

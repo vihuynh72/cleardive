@@ -21,8 +21,12 @@ public struct WorkReport: Codable, Equatable, Sendable {
     /// Its own words: what it did, and what is left or in the way. They prove nothing, so nobody goes by them alone.
     public var did, next: String
     public var state: State
+    /// What nobody should try here again, and why.
+    public var lesson: String?
 
-    public init(did: String = "", next: String = "", state: State = .more) { (self.did, self.next, self.state) = (did, next, state) }
+    public init(did: String = "", next: String = "", state: State = .more, lesson: String? = nil) {
+        (self.did, self.next, self.state, self.lesson) = (did, next, state, lesson)
+    }
 
     /// What Claude Code is told to answer with.
     public static let schema = """
@@ -30,7 +34,9 @@ public struct WorkReport: Codable, Equatable, Sendable {
         "did":{"type":"string","description":"What you did, in at most 15 words"},\
         "state":{"type":"string","enum":["done","more","stuck"],"description":"done: the order is carried out. \
         more: work is left. stuck: a check is wrong, or you cannot go on alone"},\
-        "next":{"type":"string","description":"The next step, or what keeps you from going on. Empty when done"}}}
+        "next":{"type":"string","description":"The next step, or what keeps you from going on. Empty when done"},\
+        "lesson":{"type":"string","description":"Only when something about this project, and not about the fence, made an attempt fail: \
+        one sentence that begins with Do not, and why"}}}
         """
 }
 
