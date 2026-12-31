@@ -453,8 +453,9 @@ final class Conversation {
         if Dictation.begun(by: heard.text) == "" { return true }
         let meaning = await understand(heard, sound)
         self.meaning = meaning
-        if meaning.command == nil, check == nil, isOpen, !Self.isNothing(heard) { assistant.guess(heard) }
-        return meaning.command != nil
+        guard meaning.command == nil, check == nil, isOpen, !Self.isNothing(heard) else { return meaning.command != nil }
+        assistant.guess(heard)
+        return await assistant.isClear(heard.text)
     }
 
     /// Whether it is no more than an "okay" or a "hmm".

@@ -175,6 +175,34 @@ private final class ScriptedModel: DriverSource, Driver {
         #expect(asked.withLock { $0 }.first?.hasPrefix("\(title)\n| all about The judges? who judges\nThe person said: who judges\n") == true)
     }
 
+    /// What has a name is clicked without a model, once the person is done. When nothing happens after that, the model takes over.
+    @Test(arguments: [true, false]) func clicksByNameWithoutAModel(reacts: Bool) async throws {
+        let desk = PretendDesk(isFrozen: !reacts), model = ScriptedModel("look", "click #2\nask Which?", thinking: .milliseconds(20))
+        let pilot = pilot(desk, model)
+        let work = Task { await pilot.run("click", isMeant: false) }
+        try await model.wait()
+        await pilot.hear("click One")
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(desk.done.withLock { $0.isEmpty })
+        await pilot.confirm()
+        try await events.wait(for: reacts ? .finished("Clicked One") : .asking("Which?", []))
+        work.cancel()
+        await work.value
+        #expect(desk.done.withLock { $0 } == [.click(.control(1))] + (reacts ? [] : [.click(.control(2))]))
+        #expect(model.asked.withLock { $0.count } == (reacts ? 1 : 2))
+        // The words, and what became of the click, are not lost on it.
+        if !reacts {
+            #expect(model.last.contains("Not carried out, nor anything after it: click #1\nReason: Nothing changed on the screen."))
+            #expect(model.last.contains("The person said: click One"))
+        }
+    }
+
+    @Test func aClickByNameNeedsNoModel() async {
+        let desk = PretendDesk(), model = ScriptedModel("done No")
+        await pilot(desk, model).run("click Two")
+        #expect(desk.done.withLock { $0 } == [.click(.control(2))] && model.asked.withLock { $0.isEmpty } && model.ended.withLock { $0 } == 0)
+    }
+
     /// They come at a moment when there is no plan yet that could be cut short.
     @Test func wordsAreNotLostWhileTheNotesAreRead() async throws {
         let desk = PretendDesk(), model = ScriptedModel("click #2\ndone New"), reading = Mutex(0)
