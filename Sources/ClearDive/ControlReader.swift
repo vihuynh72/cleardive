@@ -26,6 +26,11 @@ actor ControlReader {
         kAXSecureTextFieldSubrole: "password", kAXSearchFieldSubrole: "search", "AXTabButton": "tab",
         kAXSwitchSubrole: "switch", kAXToggleSubrole: "switch",
     ]
+    /// macOS describes these in a whole sentence, or not at all.
+    private static let windowButtons = [
+        kAXCloseButtonSubrole: "close window", kAXMinimizeButtonSubrole: "minimize window",
+        kAXZoomButtonSubrole: "full screen", kAXFullScreenButtonSubrole: "full screen",
+    ]
     private static let keys = [
         kAXRoleAttribute, kAXSubroleAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXChildrenAttribute,
         kAXEnabledAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXPlaceholderValueAttribute, kAXHelpAttribute,
@@ -119,6 +124,7 @@ actor ControlReader {
     }
 
     private func name(_ v: [AnyObject?], kind: String) -> String {
+        if let name = (v[1] as? String).flatMap({ Self.windowButtons[$0] }) { return name }
         let isField = ["field", "password", "search"].contains(kind)
         let own = [v[6], v[7], isField ? v[8] : nil, v[9]].lazy.compactMap { $0 as? String }.first { !$0.trimmed.isEmpty }
         // The text inside a field is what somebody typed, and no name.
