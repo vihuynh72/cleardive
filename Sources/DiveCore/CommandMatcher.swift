@@ -1,0 +1,269 @@
+import Foundation
+
+/// Turns what the speech recogniser wrote into a command. Only a whole sentence can match,
+/// and anything in doubt is nothing.
+public enum CommandMatcher {
+    /// `isApp` says whether a name, as it was heard, is an app on this Mac.
+    public static func match(_ text: String, isApp: (String) -> Bool) -> Command? {
+        read(words(in: text), isApp: isApp)?.command
+    }
+
+    /// Whether the text is already a command that can run before the sentence is over.
+    /// In doubt it is false, because a short wait costs less than a wrong action.
+    public static func isSafeEarly(_ text: String, isApp: (String) -> Bool) -> Bool {
+        read(words(in: text), isApp: isApp)?.isClosed == true
+    }
+
+    private struct Reading {
+        let command: Command
+        /// Nothing that people usually say next would turn it into something else.
+        let isClosed: Bool
+    }
+
+    private static func read(_ said: Words, isApp: (String) -> Bool) -> Reading? {
+        let words = trimmed(said, start: openers)
+        // A stop counts on its own, after another stop and after any other command.
+        if let before = beforeStop(words), before.isEmpty || read(before, isApp: isApp) != nil {
+            return Reading(command: .stop, isClosed: true)
+        }
+        let asked = onlyOnce(trimmed(words, end: closers))
+        return phrases[phrase(asked)] ?? chord(asked) ?? app(asked, isApp: isApp)
+    }
+
+    // MARK: - Tidying
+
+    private struct Word {
+        /// The word inside the original text.
+        let heard: Substring
+        /// The word as the tables spell it.
+        let plain: String
+        /// Whether a full stop, a comma or the like comes right after it.
+        var endsSentence: Bool { heard.base[heard.endIndex...].first.map { ".,?!".contains($0) } ?? false }
+    }
+    private typealias Words = ArraySlice<Word>
+
+    private static let spellings = ["scrolled": "scroll", "scrolling": "scroll", "scrolls": "scroll",
+                                    "tabs": "tab", "tap": "tab"]
+    private static let noises: Set = ["um", "uh", "erm", "hmm", "please", "okay", "ok"]
+    private static let openers: Set = ["now", "just", "hey", "so", "no", "oh", "yes", "yeah", "yep", "actually",
+                                       "alright", "all right", "can you", "could you", "would you", "will you"]
+    private static let closers: Set = ["now", "right now", "for now", "for me", "thanks", "thank you"]
+    /// What may stand around a stop. "for me" may not, because "wait for me" is not a stop.
+    private static let stopFillers = openers.union(closers).subtracting(["for me"])
+        .union(["and", "here", "there", "right here", "right there"])
+
+    private static func words(in text: String) -> Words {
+        // No command is longer than 30 words, and a long dictation must not take time.
+        let pieces = text.split(maxSplits: 30, whereSeparator: \.isWhitespace)
+        return pieces.count > 30 ? [] : pieces.flatMap(words(of:))[...]
+    }
+
+    private static func words(of piece: Substring) -> [Word] {
+        var heard = piece
+        // The sign of "-5" and the point of ".5" stay, so that neither is taken for 5.
+        while heard.first?.isPunctuation == true, heard.dropFirst().first?.isNumber != true { heard.removeFirst() }
+        while heard.last?.isPunctuation == true { heard.removeLast() }
+        var parts = heard.split(omittingEmptySubsequences: false) { $0 == "-" || $0 == "+" }
+        // "Command-S" is two words, but the plus in "Disney+" is part of the name.
+        if parts.contains(where: \.isEmpty) { parts = [heard] }
+        return parts.compactMap { part in
+            let plain = part.lowercased().filter { $0 != "'" && $0 != "’" }
+            return plain.isEmpty || noises.contains(plain) ? nil : Word(heard: part, plain: spellings[plain] ?? plain)
+        }
+    }
+
+    private static func phrase(_ words: Words) -> String {
+        words.map(\.plain).joined(separator: " ")
+    }
+
+    /// Takes fillers of one or two words off the start and the end, however many there are.
+    private static func trimmed(_ words: Words, start: Set<String> = [], end: Set<String> = []) -> Words {
+        var rest = words
+        while let n = [2, 1].first(where: { start.contains(phrase(rest.prefix($0))) }) { rest = rest.dropFirst(n) }
+        while let n = [2, 1].first(where: { end.contains(phrase(rest.suffix($0))) }) { rest = rest.dropLast(n) }
+        return rest
+    }
+
+    /// "scroll down scroll down" is one command said twice.
+    private static func onlyOnce(_ words: Words) -> Words {
+        let plain = words.map(\.plain)
+        let n = plain.indices.dropFirst().first { plain.count % $0 == 0 && plain.dropFirst($0) == plain.dropLast($0) }
+        return words.prefix(n ?? words.count)
+    }
+
+    // MARK: - Stop
+
+    /// None is longer than four words.
+    private static let stops: Set = [
+        "stop", "stop it", "stop that", "stop this", "stop everything", "stop moving", "stop going", "stop doing that",
+        "stop scroll", "stop scroll up", "stop scroll down", "stop the scroll", "stop that scroll", "stop typing",
+        "stop clicking", "stop for me", "you can stop", "halt", "whoa", "woah", "enough", "thats enough",
+        "wait", "wait a second", "wait a sec", "wait a minute", "hold on", "hold on a second", "hold on a sec",
+        "hold up", "hold it", "hang on", "hang on a second", "hang on a sec",
+    ]
+
+    /// What was said before the stop at the end, or nil when the text does not end in a stop.
+    private static func beforeStop(_ words: Words) -> Words? {
+        let said = trimmed(words, end: stopFillers)
+        guard let n = [4, 3, 2, 1].first(where: { stops.contains(phrase(said.suffix($0))) }) else { return nil }
+        return trimmed(said.dropLast(n), end: stopFillers)
+    }
+
+    // MARK: - Phrases
+
+    private static let phrases: [String: Reading] = {
+        var table: [String: Reading] = [:]
+        func add(_ command: Command, closed: Bool = false, _ spoken: String) {
+            for phrase in spoken.components(separatedBy: "|") {
+                table[phrase] = Reading(command: command, isClosed: closed)
+            }
+        }
+        let sizes: [String: Command.Distance] = [
+            "a bit": .bit, "a little": .bit, "a little bit": .bit, "a bit more": .bit, "a little more": .bit,
+            "a page": .page, "one page": .page, "1 page": .page,
+        ]
+        for way in Command.Direction.allCases {
+            let d = way.rawValue
+            // "scroll down" is sometimes heard as "school down", but "school" alone is only a word.
+            add(.scroll(way, .normal), "scroll \(d)|scroll \(d) more|school \(d)")
+            for (size, distance) in sizes {
+                add(.scroll(way, distance), closed: true, "scroll \(d) \(size)|scroll \(size) \(d)|school \(d) \(size)")
+                add(.scroll(way, distance), "\(d) \(size)|go \(d) \(size)")
+            }
+            add(.press(d), "\(d) arrow")
+        }
+        for way in [Command.Direction.up, .down] {
+            let d = way.rawValue
+            add(.scroll(way, .normal), "\(d)|go \(d)")
+            add(.scroll(way, .page), "page \(d)")
+            add(.keepScrolling(way), closed: true,
+                "keep scroll \(d)|keep on scroll \(d)|start scroll \(d)|keep going \(d)")
+        }
+        // Without a direction it is down, but only a finished sentence shows that no "up" follows.
+        add(.scroll(.down, .normal), "scroll")
+        add(.keepScrolling(.down), "keep scroll|keep on scroll|start scroll")
+        add(.faster, "faster|go faster|scroll faster|a bit faster|speed up")
+        add(.slower, "slower|go slower|scroll slower|a bit slower|slow down")
+        for lead in ["", "to ", "to the ", "go to ", "go to the ", "scroll to ", "scroll to the ", "jump to ",
+                     "jump to the ", "take me to the ", "back to the ", "go back to the "] {
+            add(.top, "\(lead)top")
+            add(.bottom, "\(lead)bottom")
+        }
+
+        for lead in ["", "go to ", "go to the ", "switch to ", "switch to the ", "open ", "open the "] {
+            add(.nextTab, closed: true, "\(lead)next tab")
+            add(.previousTab, closed: true, "\(lead)previous tab")
+            add(.lastApp, "\(lead)last app|\(lead)previous app")
+        }
+        add(.lastApp, "go back to the last app")
+        add(.newTab, "new tab|open new tab|open a new tab")
+        add(.closeTab, "close tab|close the tab|close this tab")
+        add(.reopenTab, "reopen tab|re open tab|reopen the tab|reopen closed tab|reopen the closed tab")
+        add(.reopenTab, "reopen the last tab|reopen last closed tab|open the closed tab|restore tab")
+        // Some voices' "tab" is heard as "time".
+        add(.nextTab, "next time")
+        add(.previousTab, "previous time")
+        add(.newTab, "new time")
+        add(.closeTab, "close time")
+        add(.tab(2), "go to tattoo")
+        add(.back, "back|go back")
+        add(.forward, "forward|go forward")
+
+        // "undo" is often heard as "and do".
+        add(.undo(times: 1), "undo|and do|undo that|undo it|undo once")
+        add(.undo(times: 2), "undo twice")
+        add(.redo, "redo|re do|redo that|redo it")
+        add(.press("return"), "enter|return")
+        add(.press("escape"), "escape")
+
+        add(.playPause, "play|pause|play pause|play or pause|resume|play it|pause it|stop playing")
+        for thing in ["video", "the video", "music", "the music"] {
+            add(.playPause, "play \(thing)|pause \(thing)|resume \(thing)|stop \(thing)")
+        }
+        add(.volumeUp, "volume up|turn volume up|turn the volume up|turn up the volume|turn it up")
+        add(.volumeUp, "raise the volume|louder")
+        add(.volumeDown, "volume down|turn volume down|turn the volume down|turn down the volume|turn it down")
+        add(.volumeDown, "lower the volume|quieter")
+        add(.mute, "mute|meet|mute it|mute the sound|mute the volume|mute the audio")
+        add(.unmute, "unmute|un mute|unmute it|unmute the sound|unmute the volume|unmute the audio")
+
+        for (spoken, n) in numbers {
+            // "thirty" may become "thirty five", and "one" may become "one hundred".
+            let isClosed = n == 100 || (n > 10 && n % 10 != 0)
+            for lead in ["volume", "volume to", "volume at", "set volume to", "set the volume to", "turn the volume to",
+                         "turn the volume up to", "turn the volume down to"] {
+                add(.volume(n), closed: isClosed, "\(lead) \(spoken)|\(lead) \(spoken) percent")
+            }
+            if n > 0 { add(.undo(times: n), "undo \(spoken) times|undo \(spoken) time|and do \(spoken) times") }
+            for lead in ["tab", "tab number", "open tab", "go to tab", "switch to tab"] where (1...9).contains(n) {
+                add(.tab(n), "\(lead) \(spoken)")
+            }
+        }
+        return table
+    }()
+
+    /// Every number up to a hundred, in digits and in words.
+    private static let numbers: [String: Int] = {
+        let speller = NumberFormatter()
+        speller.locale = Locale(identifier: "en_US")
+        speller.numberStyle = .spellOut
+        var table = ["a hundred": 100, "hundred": 100]
+        for n in 0...100 {
+            table["\(n)"] = n
+            table[speller.string(from: n as NSNumber)!.replacingOccurrences(of: "-", with: " ")] = n
+        }
+        return table
+    }()
+
+    // MARK: - Keys
+
+    private static let modifiers = ["command": "cmd", "cmd": "cmd", "control": "ctrl", "ctrl": "ctrl",
+                                    "option": "opt", "alt": "opt", "shift": "shift"]
+    private static let keys: [String: String] = {
+        var table = [
+            "enter": "return", "return": "return", "escape": "escape", "esc": "escape", "tab": "tab",
+            "space": "space", "space bar": "space", "spacebar": "space", "delete": "delete", "backspace": "delete",
+            "up": "up", "down": "down", "left": "left", "right": "right", "up arrow": "up", "down arrow": "down",
+            "left arrow": "left", "right arrow": "right", "page up": "pageup", "page down": "pagedown",
+            "home": "home", "end": "end",
+        ]
+        for letter in "abcdefghijklmnopqrstuvwxyz" { table["\(letter)"] = "\(letter)" }
+        for (spoken, n) in numbers where n < 10 { table[spoken] = "\(n)" }
+        return table
+    }()
+
+    private static func chord(_ words: Words) -> Reading? {
+        let isAsked = ["press", "hit"].contains(words.first?.plain)
+        let rest = isAsked ? trimmed(words.dropFirst(), start: ["the"], end: ["key"]) : words
+        let said = rest.filter { $0.plain != "+" }
+        let held = said.prefix { modifiers[$0.plain] != nil }.compactMap { modifiers[$0.plain] }
+        // "command S" is clear without "press", but "option two" may be an answer.
+        guard isAsked || held.contains("cmd"), let key = keys[phrase(said.dropFirst(held.count))] else { return nil }
+        let chord = ["cmd", "ctrl", "opt", "shift"].filter(held.contains) + [key]
+        // Never early: "command T" may be on its way to "command tab".
+        return Reading(command: .press(chord.joined(separator: "+")), isClosed: false)
+    }
+
+    // MARK: - Apps
+
+    private static let openVerbs: Set = ["open", "open up", "launch", "go to", "switch to"]
+
+    private static func app(_ words: Words, isApp: (String) -> Bool) -> Reading? {
+        guard let n = [2, 1].first(where: { openVerbs.contains(phrase(words.prefix($0))) }) else { return nil }
+        let name = words.dropFirst(n)
+        if let end = name.dropLast().lastIndex(where: \.endsSentence) {
+            // Two sentences are never a name, but the second one may be a stop.
+            let next = read(words[(end + 1)...], isApp: isApp)
+            return next?.command == .stop ? next : nil
+        }
+        let starts = name.first?.plain == "the" ? [name, name.dropFirst()] : [name]
+        let names = starts + starts.filter { $0.last?.plain == "app" }.map { $0.dropLast() }
+        return names.compactMap(heard).first(where: isApp).map { Reading(command: .open($0), isClosed: false) }
+    }
+
+    /// The words as they stand in the text.
+    private static func heard(_ words: Words) -> String? {
+        guard let first = words.first?.heard, let last = words.last?.heard else { return nil }
+        return String(first.base[first.startIndex..<last.endIndex])
+    }
+}

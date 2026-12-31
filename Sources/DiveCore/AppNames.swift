@@ -30,6 +30,8 @@ public struct AppNames<App> {
 
     /// Joined without spaces afterwards, because "Face Time" and "what's app" are heard that way.
     private static func words(_ name: String) -> [String] {
-        name.lowercased().split { !$0.isLetter && !$0.isNumber && $0 != "+" }.map(String.init)
+        name.lowercased().split { !$0.isLetter && !$0.isNumber && $0 != "+" }
+            // "VS Code" is heard as "versus code".
+            .map { $0 == "versus" ? "vs" : String($0) }
     }
 }
