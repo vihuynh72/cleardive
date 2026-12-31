@@ -47,8 +47,8 @@ With a Bluetooth headset on, it listens with the microphone of your Mac. That on
 Say "start dictating", and your words are typed into the field that has the keyboard: a mail, a chat, a document, a prompt. Or in one go: "reply to Sam, and let me dictate".
 
 - They appear half a second after you have said them, without "um" and without what you said twice. "At ten, no, eleven" becomes "at eleven".
-- "New line", "new paragraph", "scratch that", "next field" and "press enter" do what they say, and "stop dictating" ends it. A new line never sends a message.
-- What begins with "Clear Dive" is a request and no text: "Clear Dive, make the last sentence shorter".
+- "New line", "new paragraph", "scratch that", "next field" and "press enter" do what they say, and "stop dictating" ends it. A new line never sends a message. "Send it" sends when you say just that, and "can you send it?" is text.
+- What begins with "Clear Dive" is a request and no text: "Clear Dive, make the last sentence shorter". You can go on dictating meanwhile.
 - Names from "My words" are found by their sound and spelled your way. When you put a name right by hand, it learns that too.
 
 What you dictate stays on your Mac. The corrections are made by the model that comes with macOS, where Apple Intelligence is on.
@@ -58,7 +58,7 @@ What you dictate stays on your Mac. The corrections are made by the model that c
 "Work on cheerio until there is a wordCount method, with tests." Clear Dive copies the project, finds out what has to be true in the end, and keeps a session of Claude Code at it until every check passes, also while you are away. It runs the checks itself. Then a session that has not done any of it looks for what is missing, and for the next part of a large wish.
 
 - It finds the project by its name, among those in which you have used Claude Code.
-- It begins with your project as it is, with what you have not committed yet. The result is a branch in your project. Nothing is pushed, and your files stay as they are until you say "put it in". When you have changed the same meanwhile, it brings both together first.
+- It begins with your project as it is, with what you have not committed yet, apart from files that look like keys. The result is a branch in your project. Nothing is pushed, and your files stay as they are until you say "put it in". Then what you had not committed is in git as well, and the notch names the files that are new there. When you have changed the same meanwhile, it brings both together first.
 - The session and the checks work in a fence. They can read and change only the copy, and they reach no internet, no other app, no screen and no microphone.
 - It runs on your Claude plan. For each day that is left of the week, a tenth of the plan stays for you. Once that is reached, it rests until the next day. It rests too when less than 5 GB are free on your Mac, or when the battery is below 20 %.
 - While a job goes on, macOS opens Clear Dive again after a crash or a restart. The first time it says that an item was added to the background.
@@ -80,10 +80,12 @@ On your Claude plan, it asks Opus 5.6 in the background when something takes tho
 
 - Your Mac turns speech into text itself. No sound leaves it, and none is kept, unless you turn on "Keep recordings for 3 days" in the menu. Then your sentences stay in a folder on this Mac for that long, so that you can check what was misheard.
 - While it listens for "Clear Dive", the microphone is on, and macOS shows its orange dot. Only the last two seconds are kept, in memory, and nothing leaves this Mac or is written down. It stops while the screen is locked.
-- For a request that goes to a model, whoever runs that model gets your words, a picture of the screen, the names of the buttons, links and fields in the window in front with what the fields hold, the text that is selected, how full the battery and the disk are, and the names of your apps with the words from "My words". When you ask about what is written there, the text of the whole page or document goes along too. That is Anthropic to start with, and nobody when the model runs on your Mac. A server that you add gets no picture, no selected text and no page until you allow it in the menu. For a known command nobody gets anything.
+- For a request that goes to a model, whoever runs that model gets your words, a picture of the screen, the names of the buttons, links and fields in the window in front with what the fields hold, the text that is selected, how full the battery and the disk are, the names of your apps and which are open, the words from "My words", and how your last jobs stand. When you ask about what is written there, the text of the whole page or document goes along too. That is Anthropic to start with, and nobody when the model runs on your Mac. A server that you add gets no picture, no selected text, no page, no open apps and no earlier answers until you allow it in the menu. For a known command nobody gets anything.
 - For work that goes on by itself, Anthropic gets what the session reads in the copy of the project, as when you use Claude Code yourself.
-- The page "About me" goes along with every request, to whoever runs the model, and so do your requests of the last hour with how they ended, so that you can say "and two days later?". What is looked up for you is read by Claude, whatever model you have chosen, and only on your Claude plan.
-- When your words fit something in your projects, in the notes of Claude Code or in claude-mem, up to eight short passages of that go along too, only to a model that may see your screen. Whatever looks like a key is blacked out first.
+- The page "About me" goes along with every request, to whoever runs the model, and so do your requests of the last hour with how they ended, so that you can say "and two days later?".
+- What is looked up for you is read by Claude, whatever model you have chosen, and only on your Claude plan. With each such question it gets a list of your projects with their folders, what was committed there in the last week, and the titles of the notes that Claude Code has taken.
+- When your words fit something in your projects, in the notes of Claude Code or in claude-mem, up to eight short passages of that go along too, only to a model that may see your screen. What looks like a key or a password is blacked out first, as well as rules can tell.
+- What it did, with its answers, is written into a file on this Mac, so that the menu can show it, and is gone after two weeks.
 - Password managers are cut out of the picture, and what is in a password field is never read.
 - On your Claude plan it runs through the Claude Code that you have installed and signed in to. It never pays with an API key there, and it stops when the plan is used up, so it adds no cost.
 

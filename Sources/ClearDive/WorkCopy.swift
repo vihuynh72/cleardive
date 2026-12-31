@@ -16,6 +16,20 @@ struct WorkCopy: Sendable {
     /// What git does not have and the work still needs. Files with keys in them, such as `.env`, are not in this list.
     private static let needed: Set = ["node_modules", ".venv", "venv", ".build", "target", "Pods", "CLAUDE.md", "AGENTS.md"]
 
+    /// What git does not know yet comes along, but not what looks like keys, because the session can read all of it.
+    private static let withoutKeys = {
+        let names = [".env*", ".npmrc", ".netrc", ".pypirc", "id_rsa*", "id_dsa*", "id_ecdsa*", "id_ed25519*", ".aws/**", ".ssh/**", "*key*.json", "*adminsdk*.json"]
+            + ["pem", "key", "p8", "p12", "pfx", "jks", "keystore", "kdbx"].map { "*.\($0)" }
+        // A program about passwords has other endings.
+        let lists = ["secret", "credential", "password"].flatMap { word in
+            ["json", "txt", "yml", "yaml", "toml", "ini", "csv", "xml", "plist", "conf", "cfg", "md"].map { "*\(word)*.\($0)" } + ["*\(word)", "*\(word)s"]
+        }
+        return (names + lists).map { "':(exclude,glob,icase)**/\($0)'" }.joined(separator: " ")
+    }()
+
+    /// Hooks can be files of the project, and those can come from the session. So none runs while its result comes home.
+    private static let withoutHooks = ["GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.hooksPath", "GIT_CONFIG_VALUE_0": "/dev/null"]
+
     /// Without a name, git makes no commits. Somebody who has never told theirs still gets their work.
     private static let signing = "{ git config user.name >/dev/null || git config user.name 'Clear Dive'; } && "
         + "{ git config user.email >/dev/null || git config user.email clear-dive@localhost; }"
@@ -90,13 +104,14 @@ struct WorkCopy: Sendable {
     private static let unfinished = "Unfinished changes"
 
     /// The project as it is now, with what is not committed yet and without keys, as git keeps it. It is made with a list of
-    /// files of our own, so that nothing changes in theirs.
+    /// files of our own, so that nothing changes in theirs. In a new project git knows no file that could have changed, and says so.
     private func tree() async throws -> Substring {
         let list = FileManager.default.temporaryDirectory.appending(path: "clear-dive-\(UUID())")
         defer { try? FileManager.default.removeItem(at: list) }
         return try await git("""
             rev-parse --verify --quiet HEAD^{commit} > /dev/null && { cp "$(git rev-parse --git-path index)" \(list.quoted) 2> /dev/null; \
-            export GIT_INDEX_FILE=\(list.quoted) && git add --all -- . ':(exclude,glob)**/.env*' ':(exclude).claude/worktrees' && git write-tree; }
+            export GIT_INDEX_FILE=\(list.quoted) && { git add --update -- . ':(exclude,glob)**/.env*' 2> /dev/null || true; } && \
+            git add --all -- . \(Self.withoutKeys) ':(exclude).claude/worktrees' && git write-tree; }
             """, in: project).split(separator: "\n").last ?? ""
     }
 
@@ -120,6 +135,12 @@ struct WorkCopy: Sendable {
         return []
     }
 
+    /// The files that the person had not given to git yet. With the result they come into it.
+    func newToGit() async -> [String] {
+        let line = "log --reverse --format=%H --grep='^\(Self.unfinished)$' HEAD..\(branch) | head -n 1 | xargs -I {} git diff --name-only --diff-filter=A {}^ {}"
+        return ((try? await git(line, in: project)) ?? "").split(separator: "\n").map(String.init)
+    }
+
     /// Lets the session see what the project is by now. It comes in a file, because nothing that a git of ours does in the copy
     /// may start what the session has planted there.
     func fetchTheirs() async throws {
@@ -140,7 +161,8 @@ struct WorkCopy: Sendable {
     /// Puts the last state in which all was well into the project as a branch. Only a new project shows it at once, because there
     /// is nothing else in it.
     func bringHome() async -> Arrival {
-        switch await Shell.run("git fetch --quiet --no-tags \(folder.quoted) \(Job.good):refs/heads/\(branch)", in: project, limit: .seconds(120)).code {
+        switch await Shell.run("git fetch --quiet --no-tags \(folder.quoted) \(Job.good):refs/heads/\(branch)", in: project,
+                               adding: Self.withoutHooks, limit: .seconds(120)).code {
         case 0:
             // What the person has changed there meanwhile goes first.
             if isNew { _ = try? await git("merge --quiet --ff-only \(branch)", in: project) }
@@ -154,7 +176,8 @@ struct WorkCopy: Sendable {
     private func git(_ line: String, in place: URL, isFenced: Bool = false) async throws -> String {
         // In the copy nothing else is running by now. A git that was ended in the middle leaves its lock behind.
         let lock = isFenced ? "rm -f .git/index.lock; " : ""
-        let outcome = await Shell.run("\(lock)git \(line)", in: place, fence: isFenced ? .init(folders: [folder]) : nil, limit: .seconds(120))
+        let outcome = await Shell.run("\(lock)git \(line)", in: place, fence: isFenced ? .init(folders: [folder]) : nil,
+                                      adding: isFenced ? [:] : Self.withoutHooks, limit: .seconds(120))
         guard outcome.code == 0 else {
             throw Failure(errorDescription: "git: \(outcome.output.split(separator: "\n").last ?? "It took too long.")")
         }

@@ -14,7 +14,9 @@ enum Traces {
             ("What was finished in them, each day of the last week with its projects:", days(of: projects, home: home, now: now)),
             ("Notes that Claude Code has taken there, each a file with more in it:", notes(home: home)),
         ]
-        return parts.filter { !$0.1.isEmpty }.map { "\($0)\n" + $1.map { "| \($0)\n" }.joined() }.joined()
+        // Somebody else can have written a commit, and a line of it must not stand on its own.
+        func line(_ text: String) -> String { "| \(text.split(whereSeparator: \.isWhitespace).joined(separator: " "))\n" }
+        return parts.filter { !$0.1.isEmpty }.map { "\($0)\n" + $1.map(line).joined() }.joined()
     }
 
     /// One line for each day and project. A list of the newest ones alone would be all from today when a lot was done.
@@ -30,7 +32,7 @@ enum Traces {
                     let commits = outcome.output.split(separator: "\n").compactMap { line -> (day: Date, what: Substring)? in
                         let parts = line.split(separator: " ", maxSplits: 1)
                         guard parts.count == 2, let time = Double(parts[0]) else { return nil }
-                        return (Calendar.current.startOfDay(for: Date(timeIntervalSince1970: time)), parts[1].prefix(80))
+                        return (Calendar.current.startOfDay(for: Date(timeIntervalSince1970: time)), Recall.withoutKeys(String(parts[1])).prefix(80))
                     }
                     return Dictionary(grouping: commits, by: \.day).map { day, commits in
                         let more = commits.count > 40 ? " and \(commits.count - 40) more" : ""
@@ -52,7 +54,7 @@ enum Traces {
         func time(_ list: URL) -> Date { (try? list.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast }
         return lists.sorted { time($0) > time($1) }.flatMap { list in
             let notes = ((try? String(contentsOf: list, encoding: .utf8)) ?? "").matches(of: #/(?m)^\s*[-*] \[([^\]]+)\]\(([^)\s]+\.md)\)(.*)$/#).map {
-                "\($0.output.2): \($0.output.1)\($0.output.3.prefix(200))"
+                Recall.withoutKeys("\($0.output.2): \($0.output.1)\($0.output.3.prefix(200))")
             }
             return notes.isEmpty ? [] : ["In \(list.deletingLastPathComponent().path):"] + notes
         }.prefix(mostNotes).map { $0 }

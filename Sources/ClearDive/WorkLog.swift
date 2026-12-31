@@ -1,7 +1,7 @@
 import DiveCore
 import Foundation
 
-/// Writes down what the AI did, one line for each step, in a file for each day. It stays on this Mac.
+/// Writes down what the AI did, one line for each step, in a file for each day. It stays on this Mac, and is gone after two weeks.
 struct WorkLog {
     private struct Line: Encodable {
         /// With milliseconds, because a request is done within one or two seconds.
@@ -10,6 +10,13 @@ struct WorkLog {
     }
 
     var folder = URL.applicationSupportDirectory.appending(path: "Clear Dive/log")
+
+    func removeOld(before day: Date = .now - 14 * 86_400) {
+        for file in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        where file.pathExtension == "jsonl" && file.lastPathComponent < day.formatted(.iso8601.year().month().day()) {
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
 
     func write(_ event: Pilot.Event, for request: String) { write("\(event)", for: request) }
 

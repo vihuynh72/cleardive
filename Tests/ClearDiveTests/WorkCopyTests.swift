@@ -36,10 +36,13 @@ import Testing
         try write("two\n", "a.txt")
         try write("new\n", "c.txt")
         try write("KEY=2", "web/.env.local")
+        try write("def reset(): pass\n", "web/password_reset.py")
+        let keys = [".npmrc", "gcp-key.json", "web/Secrets.yaml", "server.pem", ".ssh/id_ed25519", "passwords"]
+        for key in keys { try write("KEY=3", key) }
         let before = await run("git status --short; git log --oneline", in: project)
         try await copy.make()
-        for path in ["c.txt", "node_modules/x/index.js", "web/node_modules/y.js", "CLAUDE.md"] { #expect(has(path), "\(path)") }
-        for path in [".env", "dist", "web/.env.local"] { #expect(!has(path), "\(path)") }
+        for path in ["c.txt", "node_modules/x/index.js", "web/node_modules/y.js", "CLAUDE.md", "web/password_reset.py"] { #expect(has(path), "\(path)") }
+        for path in [".env", "dist", "web/.env.local"] + keys { #expect(!has(path), "\(path)") }
         // What the person has not committed yet is a commit of its own there, by the same person, and nothing changes here.
         #expect(await run("cat a.txt; git remote; git branch --show-current; git log --format='%s by %an'", in: copy.folder)
             == "two\nclear-dive/test\nUnfinished changes by Sam\nstart by Sam\n")
@@ -133,9 +136,15 @@ import Testing
         try write("new\n", "c.txt")
         try await copy.make()
         try write("three\n", "a.txt", in: copy.folder)
+        // A hook that lies in the project would run with all rights of the app.
+        try write("#!/bin/sh\necho > \(base.path.replacing(" ", with: "\\ ").replacing("'", with: "\\'"))/trapped\n", ".husky/post-merge", in: copy.folder)
+        await run("chmod +x .husky/post-merge", in: copy.folder)
+        await run("git config core.hooksPath .husky", in: project)
         try await copy.keep("Go on")
         _ = await copy.bringHome()
+        #expect(await copy.newToGit() == ["c.txt"])
         #expect(try await copy.putIn() == [])
+        #expect(!FileManager.default.fileExists(atPath: base.appending(path: "trapped").path))
         #expect(await run("cat a.txt c.txt; git status --short; git log --format=%s", in: project) == "three\nnew\nGo on\nUnfinished changes\nstart\n")
         #expect(await copy.isIn)
     }
