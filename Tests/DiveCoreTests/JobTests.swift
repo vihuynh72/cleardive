@@ -5,8 +5,8 @@ import Testing
 @Suite struct JobTests {
     private typealias Check = Job.Check
 
-    private func plan(_ checks: [(String, String, Check.Kind)], drop: [Int] = [], unchecked: [String] = []) -> JobPlan {
-        JobPlan(checks: checks.map { .init(claim: $0.0, script: $0.1, kind: $0.2) }, assumed: [], unchecked: unchecked, drop: drop)
+    private func plan(_ checks: [(String, String, Check.Kind)], rest: String = "", drop: [Int] = [], unchecked: [String] = []) -> JobPlan {
+        JobPlan(checks: checks.map { .init(claim: $0.0, script: $0.1, kind: $0.2) }, assumed: [], unchecked: unchecked, rest: rest, drop: drop)
     }
 
     /// The project's own tests, two new things, and one that is kept back.
@@ -15,9 +15,9 @@ import Testing
         ("It has every photo", "node photos.js", .new), ("Photos open", "node secret.js", .secret),
     ]
 
-    private func job(after tries: Int = 0) -> Job {
+    private func job(after tries: Int = 0, rest: String = "") -> Job {
         var job = Job(words: "Add a gallery to my site")
-        _ = take(&job, plan(gallery), "+---")
+        _ = take(&job, plan(gallery, rest: rest), "+---")
         for _ in 0..<tries { _ = take(&job, "+---", WorkReport(did: "Something")) }
         return job
     }
@@ -70,7 +70,52 @@ import Testing
         guard case .order(let last, saves: true) = take(&job, "+++-") else { Issue.record("not saved"); return }
         // What it is about, but not how it is checked nor what that printed.
         #expect(last.contains("Photos open") && !last.contains("is wrong") && !last.contains("secret.js"))
-        #expect(take(&job, "++++") == .end(saves: true) && job.state == .done)
+    }
+
+    /// Checks that pass prove little. Whoever looks brings something that fails, or nothing.
+    @Test func isDoneOnlyAfterSomebodyElseHasLooked() {
+        var job = job()
+        guard case .ask(let question, saves: true) = take(&job, "++++") else { Issue.record("nobody looked"); return }
+        #expect(job.state == .planning && question.contains("Add a gallery") && question.contains("node secret.js") && question.contains("They all pass"))
+        guard case .order(let order, saves: false) = take(&job, plan([("Empty albums too", "e", .new), ("It is fast", "f", .new)]), "++++-+") else {
+            Issue.record("no order"); return
+        }
+        #expect(order.contains("Others have worked") && order.contains("Begin with this one: Empty albums too") && job.checks.count == 5)
+        // One look is enough, or it would go on for ever over small things.
+        #expect(take(&job, "+++++") == .end(saves: true) && job.state == .done)
+
+        // They find nothing. What nobody can check is not said a second time.
+        var other = Job(words: "Add a gallery")
+        _ = take(&other, plan(gallery, unchecked: ["How it looks"]), "+---")
+        guard case .ask(let next, _) = take(&other, "++++") else { Issue.record("nobody looked"); return }
+        #expect(next.contains("leave it out:\n- How it looks"))
+        #expect(take(&other, plan([], unchecked: ["How it looks", "The real server"]), "++++") == .end(saves: true) && other.state == .done)
+        #expect(other.unchecked == ["How it looks", "The real server"])
+    }
+
+    /// A small part of a large wish must not be the end of it.
+    @Test func goesOnWithTheNextPart() {
+        var job = job(rest: "The shop"), parts = 0
+        for rest in ["The blog", ""] {
+            guard case .ask(let question, _) = take(&job, String(repeating: "+", count: job.checks.count)) else { Issue.record("it ended"); return }
+            #expect(question.contains(parts == 0 ? "The shop" : "The blog"))
+            parts += 1
+            _ = take(&job, plan([("Part \(parts)", "", .new)], rest: rest), String(repeating: "+", count: job.checks.count) + "-")
+            #expect(job.state == .working && job.orders == 1)
+        }
+        guard case .ask = take(&job, "++++++") else { Issue.record("nobody looked at the last part"); return }
+        #expect(take(&job, plan([]), "++++++") == .end(saves: true) && job.state == .done)
+
+        // Something is said to be missing, and nobody can say how to tell.
+        var other = self.job(rest: "The shop")
+        _ = take(&other, "++++")
+        #expect(take(&other, plan([], rest: "The shop"), "++++") == .end(saves: true) && other.state == .stuck("Not done: The shop"))
+
+        // Whoever only looks at a check that seems wrong says nothing about the parts.
+        var third = self.job(rest: "The shop")
+        _ = take(&third, "+---", WorkReport(next: "Check 2 is wrong", state: .stuck))
+        _ = take(&third, plan([]), "+---")
+        #expect(third.rest == "The shop" && third.state == .working)
     }
 
     /// The session can say what it likes.
@@ -89,9 +134,11 @@ import Testing
         let stuck = WorkReport(did: "Added photos", next: "Check 3 looks for fotos.js", state: .stuck)
         guard case .ask(let question, saves: false) = take(&job, "++--", stuck) else { Issue.record("nobody looked"); return }
         #expect(question.contains("Check 3 looks for fotos.js") && question.contains("3. It has every photo (fails)\n    node photos.js"))
-        // With the better one all is well.
-        #expect(take(&job, plan([("It has every photo", "node all.js", .new)], drop: [3]), "++++") == .end(saves: true) && job.state == .done)
-        #expect(job.checks.map(\.script) == ["npm test", "curl -f localhost/gallery", "node secret.js", "node all.js"])
+        // With the better one all is well, so now somebody looks for what is missing.
+        guard case .ask(let next, saves: true) = take(&job, plan([("It has every photo", "node all.js", .new)], drop: [3]), "++++") else {
+            Issue.record("not taken over"); return
+        }
+        #expect(job.checks.map(\.script) == ["npm test", "curl -f localhost/gallery", "node secret.js", "node all.js"] && next.contains("They all pass"))
 
         // Whoever says so again and again is heard twice.
         var other = self.job(), questions = 0
@@ -122,7 +169,7 @@ import Testing
         guard case .startAfresh(let other) = take(&job, "+---") else { Issue.record("went on"); return }
         #expect(other.contains("Begin with this one: It has every photo") && job.checks[1].isGivenUp)
         // It can still come right with something else.
-        #expect(take(&job, "++++") == .end(saves: true) && job.state == .done)
+        guard case .ask = take(&job, "++++") else { Issue.record("it ended"); return }
     }
 
     @Test func givesUpInTheEnd() {
@@ -147,7 +194,7 @@ import Testing
 
     /// The app can be updated while a job goes on, so it has to read what an older one has written.
     @Test func survivesARestartAndAnUpdate() throws {
-        var job = job(after: 1)
+        var job = job(after: 1, rest: "The shop")
         job.state = .stuck("Not done: x")
         #expect(try JSONDecoder().decode(Job.self, from: JSONEncoder().encode(job)) == job)
         let old = #"{"words":"x","checks":[],"assumed":[],"state":{"planning":{}},"tries":0,"orders":0}"#

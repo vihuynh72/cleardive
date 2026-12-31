@@ -172,7 +172,7 @@ final class JobRunner {
         start()
     }
 
-    /// Takes what somebody has found out who only looked: what has to be true.
+    /// Takes what somebody has found out who only looked: what has to be true, or what is still missing.
     private func take(plan answer: WorkAnswer) async throws {
         guard let plan = answer.read(JobPlan.self) else { throw WorkCopy.Failure(errorDescription: "There is no plan.") }
         doing = "Trying the checks"

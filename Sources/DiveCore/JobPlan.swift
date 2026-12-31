@@ -1,6 +1,6 @@
 import Foundation
 
-/// What somebody answers who does not do the work: how to tell that it is done.
+/// What somebody answers who has not done the work: how to tell that it is done, and later on what is still missing.
 public struct JobPlan: Codable, Equatable, Sendable {
     public struct Check: Codable, Equatable, Sendable {
         public let claim, script: String
@@ -11,6 +11,8 @@ public struct JobPlan: Codable, Equatable, Sendable {
     public let assumed: [String]
     /// What no script can tell, such as how it looks, and what only the person can do.
     public var unchecked: [String]?
+    /// What the words still ask for when all of this is true.
+    public var rest: String?
     /// The numbers of checks that were there already and do not count any more.
     public var drop: [Int]?
 
@@ -42,22 +44,35 @@ public struct JobPlan: Codable, Equatable, Sendable {
             """
     }
 
-    /// The question when whoever does the work says that something about the checks is wrong.
-    static func order(for job: Job, because reason: String) -> String {
+    /// The question once there are checks. With a reason, somebody has said it about them. Without one they all pass.
+    static func order(for job: Job, because reason: String?) -> String {
         let list = job.checks.enumerated().map { number, check in
             "\(number + 1). \(check.claim) (\(check.passes ? "passes" : "fails"))\n\(check.script.indented)"
                 + (check.passes || check.output.isEmpty ? "" : "\n   It printed:\n\(String(check.output.suffix(1500)).indented)")
         }.joined(separator: "\n")
+        let rest = job.rest ?? "", known = (job.unchecked ?? []).map { "\n- \($0)" }.joined()
+        let ask = if let reason {
+            """
+            Whoever does the work says this about the checks:
+            \(reason.indented)
+
+            Find out whether that is right. When a check is wrong, or asks for something that cannot be had here, put its number into "drop", and give a better one for the same claim if there is one. When the checks are right, answer with an empty list.
+            """
+        } else {
+            """
+            They all pass, which proves little. Find what this person would miss, and answer with checks for it:
+            - What does not do what their words ask for, and what worked before and is broken now. Use it the way they would: with odd input, with none, and a second time. Look too whether a test of the project was weakened.
+            - What their words ask for and nobody has done.\(rest.isEmpty ? "" : " By the plan so far that is: \(rest)")
+            Nothing about style, and nothing that they did not ask for. An empty list is a good answer, and then the work is done.
+            """
+        }
         return """
             \(job.said)
 
             That is what a person wants done in this project. Somebody else is at work on it, and you have not done any of it. `git diff \(Job.start)` shows what has changed since the beginning. These checks decide when it is done:
-            \(list)
+            \(list)\(known.isEmpty ? "" : "\n\nThey know already that nobody can check this here, so leave it out:\(known)")
 
-            Whoever does the work says this about them:
-            \(reason.indented)
-
-            Find out whether that is right. When a check is wrong, or asks for something that cannot be had here, put its number into "drop", and give a better one for the same claim if there is one. When the checks are right, answer with an empty list.
+            \(ask)
 
             \(rules)
             Only "new" and "secret" ones are asked for now. Run every script before you answer.
@@ -80,10 +95,11 @@ public struct JobPlan: Codable, Equatable, Sendable {
 
         Where their words leave something open, decide what this person most likely wants, and put what you decided into "assumed", one short sentence each, the most important first. They are not there to answer.
         What no script can tell, such as how it looks, goes into "unchecked", and so does what only they can do, such as to publish it or to bring a key: a few words each, and only what matters to them.
+        When their words ask for more than one person builds in a day, take the first part of it, and say in "rest" what is still to come. Otherwise "rest" is empty.
         """
 
     public static let schema = """
-        {"type":"object","additionalProperties":false,"required":["checks","assumed","unchecked"],"properties":{\
+        {"type":"object","additionalProperties":false,"required":["checks","assumed","unchecked","rest"],"properties":{\
         "checks":{"type":"array","maxItems":16,"items":{"type":"object","additionalProperties":false,\
         "required":["claim","script","kind"],"properties":{\
         "claim":{"type":"string","description":"One short sentence for the person"},\
@@ -91,6 +107,7 @@ public struct JobPlan: Codable, Equatable, Sendable {
         "kind":{"type":"string","enum":["keep","new","secret"]}}}},\
         "assumed":{"type":"array","maxItems":5,"items":{"type":"string"}},\
         "unchecked":{"type":"array","maxItems":3,"items":{"type":"string","description":"At most 10 words"}},\
+        "rest":{"type":"string","description":"What is still to come after these checks. Empty when that is all"},\
         "drop":{"type":"array","items":{"type":"integer"},"description":"Only when you were asked about checks that are there: the numbers of those that do not count any more"}}}
         """
 }
