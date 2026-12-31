@@ -6,7 +6,8 @@ enum ByName {
     /// The steps, as a model would write them. `isClear` when nothing else in view begins with that name, so that nobody has to
     /// wait whether more of it comes.
     static func plan(for request: String, in scene: Scene) -> (steps: String, isClear: Bool)? {
-        guard let (click, name, kind) = wish(in: request), !letters(name).isEmpty else { return nil }
+        // In a list that was cut off, the only one can be one of many.
+        guard scene.isWhole, let (click, name, kind) = wish(in: request), !letters(name).isEmpty else { return nil }
         let inView = scene.controls.enumerated().filter { _, control in
             scene.picture.map { !control.frame.intersection($0.area).isEmpty } ?? true
         }

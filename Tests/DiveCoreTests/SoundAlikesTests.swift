@@ -27,6 +27,12 @@ import Testing
         ("Open clear dive. Quinn has it.", "Open Clear Dive. Quynh has it."),
     ]) func findsTheName(heard: String, meant: String) { #expect(names.corrected(heard) == meant) }
 
+    /// Some names are everyday words. Only a capital letter in the middle of a sentence means somebody.
+    @Test func leavesEverydayWordsAlone() {
+        let names = SoundAlikes(["Will", "An"]) { _ in true }
+        for text in ["I will call you, and we will talk.", "Will you come?", "It is an old house.", "Ask Will about it."] { #expect(names.corrected(text) == text) }
+    }
+
     /// Whoever puts a name right by hand need not say it again.
     @Test(arguments: [
         ("Put it into Cogni and ask Quinn about it.", "Put it into Cognee and ask Quynh about it.", ["Cognee", "Quynh"]),

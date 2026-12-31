@@ -23,9 +23,11 @@ public struct Scene: Equatable, Sendable {
     public let picture: Picture?
     /// The text that is selected.
     public let selection: String
+    /// Whether all controls of the window are in the list. A large page can take too long.
+    public let isWhole: Bool
 
-    public init(app: String, title: String, controls: [Control], picture: Picture?, selection: String = "") {
-        (self.app, self.title, self.controls, self.picture, self.selection) = (app, title, controls, picture, selection)
+    public init(app: String, title: String, controls: [Control], picture: Picture?, selection: String = "", isWhole: Bool = true) {
+        (self.app, self.title, self.controls, self.picture, self.selection, self.isWhole) = (app, title, controls, picture, selection, isWhole)
     }
 
     /// Where a target is, in global points. Nil when there is no such control, or the place is not in the picture.

@@ -4,7 +4,7 @@ import Foundation
 public enum KeyWords {
     public static func of(_ said: String) -> [String] {
         var seen = Set<String>()
-        return said.lowercased().replacing(#/['’]\w+/#, with: "").split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        return said.lowercased().replacing(#/\w+n['’]t\b|['’](?:s|re|ve|ll|d|m)\b/#, with: "").split { !$0.isLetter && !$0.isNumber }.map(String.init)
             .filter { $0.count > 1 && !common.contains($0) && seen.insert($0).inserted }
     }
 
@@ -18,17 +18,23 @@ public enum KeyWords {
         write yes yesterday yet you your
         """.split(separator: " ").map(String.init))
 
+    /// Whether it says nothing about what a sentence is about.
+    static func isCommon(_ word: String) -> Bool { common.contains(word) }
+
     /// "Judge", "judges" and "judging" begin the same. Of a short word only `all` its forms count, because "car" is not in "care".
     public static func forms(of word: String) -> (start: Substring, all: [String]) {
-        var start = word[...]
-        if let end = ["ing", "ers", "er", "ed", "es", "s"].first(where: { word.hasSuffix($0) && word.count - $0.count > 2 }) {
-            start = word.dropLast(end.count)
-            // "Running" comes from "run".
-            if end != "s", let last = start.last, start.count > 3, start.dropLast().last == last { start.removeLast() }
-        } else if word.count > 5, word.hasSuffix("e") {
-            start.removeLast()
+        guard let end = ["ing", "ers", "er", "ed", "es", "s"].first(where: { word.hasSuffix($0) && word.count - $0.count > 2 }) else {
+            let start = word.count > 5 && word.hasSuffix("e") ? word.dropLast() : word[...]
+            return (start, start.count > 3 ? [] : [word, word + "s"])
         }
-        return (start, start.count > 3 ? [] : [word, String(start), start + "s"])
+        var start = word.dropLast(end.count)
+        // "Running" comes from "run".
+        if end != "s", let last = start.last, start.count > 3, start.dropLast().last == last { start.removeLast() }
+        if start.count > 3 { return (start, []) }
+        // "Runs" and "boxes" come from it as well. But "paper", "notes" and "letter" do not come from "pap", "not" and "let".
+        if ["ing", "ed", "s"].contains(end) || end == "es" && "sxz".contains(start.last!) { return (start, [word, String(start), start + "s", start + "es"]) }
+        let one = word.hasSuffix("s") ? word.dropLast() : word[...]
+        return (one, [String(one), one + "s"])
     }
 
     /// Whether a word is in a text in one of its forms. The text has small letters.

@@ -26,7 +26,7 @@ enum Traces {
             // Looking into some folders would make macOS ask the person.
             for project in projects where !Project.isGuarded(project.folder.path, home: home) {
                 group.addTask {
-                    let line = "git log --first-parent --no-show-signature --max-count=500 --since=\(since) --format='%ct %s'"
+                    let line = "git log --first-parent --no-show-signature --max-count=500 --since=\(since) --format='%ct %s' | head -c 15000"
                     let outcome = await Shell.run(line, in: project.folder, limit: .seconds(3))
                     guard outcome.code == 0 else { return [] }
                     let commits = outcome.output.split(separator: "\n").compactMap { line -> (day: Date, what: Substring)? in

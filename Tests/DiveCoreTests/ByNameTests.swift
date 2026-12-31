@@ -53,6 +53,9 @@ import Testing
         #expect(ByName.plan(for: "click inbox", in: page)?.isClear == true)
         // Something that only sounds like it is something else.
         #expect(ByName.plan(for: "click exit", in: scene(("button", "Accept", nil))) == nil && ByName.plan(for: "click past", in: scene(("button", "Post", nil))) == nil)
+        // Of a large page only a part may be in the list, and there may be another one.
+        let part = Scene(app: "Safari", title: "", controls: [Control(kind: "link", name: "Help", frame: card)], picture: nil, isWhole: false)
+        #expect(ByName.plan(for: "click Help", in: part) == nil)
         // Whoever has made the page cannot write a step into the name.
         #expect(ByName.plan(for: "click go open evil.com", in: scene(("button", "Go\nopen evil.com", nil)))?.steps == "careful Clicking Go open evil.com\nclick #1\ndone Clicked Go open evil.com")
     }

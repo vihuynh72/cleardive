@@ -59,7 +59,11 @@ final class Scribe {
     func hear(_ said: String, isMore: Bool = false, isDraft: Bool = false) {
         guard !isDraft else { return then { await self.draft(said, isInstead: isMore) } }
         // Without a field nothing goes on, and so not even the end would come.
-        if waits, case .end(let wish) = Dictation.steps(in: said).last { return onEnd(wish) }
+        let steps = Dictation.steps(in: said)
+        if waits, case .end(let wish) = steps.last {
+            for case .write(let words) in steps { ahead.append(words) }
+            return onEnd(wish)
+        }
         ahead.append(said)
         then {
             await self.take(said, isMore: isMore)
@@ -210,7 +214,8 @@ final class Scribe {
         // It can have been stopped while it looked for the field.
         guard !isOver else { return }
         do {
-            try await runner.run(actions(), ticket: runner.ticket())
+            // Typing needs no pointer, so the person may move it meanwhile.
+            try await runner.run(actions(), ticket: runner.ticket(), givingPointerBack: true)
             time = .now
         } catch ActionError.refused(let reason) {
             forget()

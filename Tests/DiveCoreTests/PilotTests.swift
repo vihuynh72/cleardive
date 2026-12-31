@@ -16,8 +16,8 @@ private final class PretendDesk: Desk {
     let isFrozen: Bool
     /// Whether the model gets a picture.
     let isSeen: Bool
-    /// How long one step takes.
-    let pace: Duration
+    /// How long one step takes, and how long it takes to see that it has changed something.
+    let pace: Duration, patience = Mutex(Duration.zero)
 
     init(pace: Duration = .zero, isFrozen: Bool = false, isSeen: Bool = false) { (self.pace, self.isFrozen, self.isSeen) = (pace, isFrozen, isSeen) }
 
@@ -35,7 +35,10 @@ private final class PretendDesk: Desk {
         if let error = trouble.withLock({ $0.removeValue(forKey: number) }) { throw error }
     }
 
-    func hasReacted() async -> Bool { !isFrozen }
+    func hasReacted() async -> Bool {
+        try? await Task.sleep(for: patience.withLock { $0 })
+        return !isFrozen && !Task.isCancelled
+    }
     func waitForPerson() async { waits.withLock { $0 += 1 } }
 }
 
@@ -236,10 +239,67 @@ private final class ScriptedModel: DriverSource, Driver {
         #expect(events.list.last == .finished("Ok"))
     }
 
+    /// The last step was done, and it only waits for the page. The new words count, and the click was no failure.
+    @Test func wordsAreNotLostWhileAClickTakesItsTime() async throws {
+        let desk = PretendDesk(), model = ScriptedModel("click #1\ndone Old", "click #2\ndone New")
+        desk.patience.withLock { $0 = .milliseconds(200) }
+        let pilot = pilot(desk, model)
+        async let work: Void = pilot.run("open the first")
+        while desk.done.withLock({ $0.isEmpty }) { try await Task.sleep(for: .milliseconds(1)) }
+        try await Task.sleep(for: .milliseconds(20))
+        desk.patience.withLock { $0 = .zero }
+        await pilot.hear("and then the second")
+        await work
+        #expect(desk.done.withLock { $0 } == [.click(.control(1)), .click(.control(2))] && events.list.last == .finished("New"))
+        #expect(model.last.hasPrefix("Carried out: click #1\n") && model.last.hasSuffix("The person said: and then the second"))
+    }
+
+    /// The first search after a launch can take seconds. Nobody waits for it, and what it finds comes with the next look.
+    @Test func lateNotesHoldNobodyUp() async throws {
+        let model = ScriptedModel("look", "done Ok", thinking: .milliseconds(300)), isFound = Mutex(false)
+        let recall: Pilot.Recall = { _, _ in
+            while !isFound.withLock({ $0 }) { try? await Task.sleep(for: .milliseconds(1)) }
+            return ["Two judges"]
+        }
+        async let work: Void = Pilot(desk: PretendDesk(), source: model, recall: recall) { [events] in events.add($0) }.run("who judges")
+        try await model.wait()
+        isFound.withLock { $0 = true }
+        await work
+        #expect(model.asked.withLock { $0.count == 2 && !$0[0].contains("Two judges") && $0[1].contains("| Two judges") })
+    }
+
+    /// It has the page to read, so it does not sit and wait for a helper.
+    @Test func readsWhileAHelperLooksSomethingUp() async {
+        let desk = PretendDesk(isSeen: true), model = ScriptedModel("find My dates?\nread", "done Ok")
+        desk.page.withLock { $0 = "Due on Friday" }
+        await Pilot(desk: desk, source: model, ask: { _, _, _ in
+            try await Task.sleep(for: .seconds(30))
+            return AsyncThrowingStream { $0.finish() }
+        }) { [events] in events.add($0) }.run("fill it in")
+        #expect(model.last.contains("| Due on Friday") && events.list.last == .finished("Ok"))
+    }
+
+    /// An answer that comes in two halves takes the place of its first half, and not of the request.
+    @Test func aCorrectedAnswerKeepsTheRequest() async throws {
+        let asked = Mutex<[String]>([]), model = ScriptedModel("ask Which Sam?", "look", "think Write it\nlook", "done Ok")
+        let pilot = Pilot(desk: PretendDesk(), source: model, background: "", ask: { _, question, _ in
+            asked.withLock { $0.append(question) }
+            return AsyncThrowingStream { $0.yield("Dear Sam"); $0.finish() }
+        }) { [events] in events.add($0) }
+        async let work: Void = pilot.run("write Sam a letter")
+        try await events.wait(for: .asking("Which Sam?", []))
+        await pilot.hear("Ortiz")
+        await pilot.hold()
+        await pilot.hear("Ortiz, the one from school")
+        await pilot.confirm()
+        await work
+        #expect(asked.withLock { $0.first?.hasPrefix("The person said: write Sam a letter\nThe person said: Ortiz, the one from school\nThe quick model asks: Write it") } == true)
+    }
+
     /// They come at a moment when there is no plan yet that could be cut short.
     @Test func wordsAreNotLostWhileTheNotesAreRead() async throws {
         let desk = PretendDesk(), model = ScriptedModel("click #2\ndone New"), reading = Mutex(0)
-        let pilot = Pilot(desk: desk, source: model, recall: { _, _ in
+        let pilot = Pilot(desk: desk, source: model, patience: .seconds(10), recall: { _, _ in
             if reading.withLock({ $0 += 1; return $0 }) == 1 { try? await Task.sleep(for: .milliseconds(60)) }
             return []
         }) { [events] in events.add($0) }

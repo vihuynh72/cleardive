@@ -1,6 +1,19 @@
 import Testing
 @testable import DiveCore
 
+@Suite struct KeyWordsTests {
+    @Test(arguments: [("paper", "two papers"), ("papers", "a paper"), ("notes", "a note"), ("files", "one file"), ("pages", "the page"), ("letter", "letters"),
+                      ("judges", "judging"), ("running", "a run"), ("boxes", "a box"), ("cars", "a car"), ("car", "cars"), ("database", "databases"), ("planned", "a plan")])
+    func findsOtherForms(word: String, text: String) { #expect(KeyWords.has(word, in: text)) }
+
+    @Test(arguments: [("notes", "this is not it"), ("letter", "let me go"), ("car", "take care"), ("paper", "a pap"), ("names", "nam")])
+    func findsNothingElse(word: String, text: String) { #expect(!KeyWords.has(word, in: text)) }
+
+    @Test func keepsWhatASentenceIsAbout() {
+        #expect(KeyWords.of("What's in O'Brien's notes on the red car, and don't you know it?") == ["brien", "notes", "red", "car"])
+    }
+}
+
 @Suite struct WholeTextTests {
     @Test(arguments: ["Summarize this for me", "Give me a summary", "Okay, translate this please", "explain this to me", "Read me the question", "What does the article say about bees?",
                       "tl;dr", "What are the main points?", "Who wrote this essay?", "Does the email mention Friday?", "When is it due, according to the assignment?"])

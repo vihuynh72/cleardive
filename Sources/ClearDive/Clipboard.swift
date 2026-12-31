@@ -41,9 +41,9 @@ final class Clipboard: NSObject, NSPasteboardItemDataProvider, @unchecked Sendab
         return true
     }
 
-    /// What an app has copied since. Nil when nothing comes within a second and a half.
-    func copied() async -> String? {
-        for _ in 0..<150 where board.changeCount == change { try? await Task.sleep(for: .milliseconds(10)) }
+    /// What an app has copied since. Nil when nothing comes in time.
+    func copied(within seconds: Double = 1.5) async -> String? {
+        for _ in 0..<Int(seconds * 100) where board.changeCount == change { try? await Task.sleep(for: .milliseconds(10)) }
         guard board.changeCount != change else { return nil }
         // That was not the person, so it goes as well.
         change = board.changeCount
