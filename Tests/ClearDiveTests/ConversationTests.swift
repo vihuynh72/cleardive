@@ -134,7 +134,8 @@ private final class PretendModel: DriverSource, Driver {
     }
 
     private final class PretendEngines: Engines {
-        var models: [PretendModel] = []
+        var models: [PretendModel] = [], maySee = true
+        override var maySeeScreen: Bool { maySee }
         /// The first model is the default, and the last one stands for all others.
         override func makeSource(_ engine: Engine) -> any DriverSource { engine.name == "Sonnet 5.6" ? models[0] : models.last! }
         override func makeAdviser() -> (any DriverSource)? { nil }
@@ -146,6 +147,9 @@ private final class PretendModel: DriverSource, Driver {
     private(set) lazy var field = PretendField(recorder)
     let setup: SetupGuide, jobs: Jobs
     private(set) var conversation: Conversation!
+    private var engines: PretendEngines!
+    /// Whether the model may see the screen.
+    var maySee: Bool { get { engines.maySee } set { engines.maySee = newValue } }
     private var desk: PretendDesk!, escape: (@MainActor () -> Void)?
 
     /// Whether a film plays, and whether the mouse was moved lately.
@@ -155,6 +159,7 @@ private final class PretendModel: DriverSource, Driver {
         let folder = FileManager.default.temporaryDirectory.appending(path: "conversation-\(UUID())")
         let engines = PretendEngines(defaults: Memory(), keychain: Keychain(service: "app.cleardive.tests.none"))
         engines.models = models
+        self.engines = engines
         setup = SetupGuide(notch: notch)
         let gate = recorder.gate, hands = Hands(gate: gate, output: recorder.take, pointerPlace: { .zero }, isHeld: { false })
         let hearing = Listener.Parts(ears: PretendEars(), judge: { _ in 0 }, models: folder, mayListen: { true }) { [tape] hear, _ in
@@ -437,6 +442,18 @@ private final class PretendModel: DriverSource, Driver {
         await near.open()
         await near.say("how long does that take")
         #expect(await near.soon { near.says == "About an hour" } && near.mouth.said == [])
+    }
+
+    /// A model that may not see the screen does not get to know what another one has said about it.
+    @Test(arguments: [true, false]) func answersGoOnlyToWhoeverMaySeeTheScreen(maySee: Bool) async {
+        let model = PretendModel { "done \($0)" }, stage = Stage(model)
+        stage.maySee = maySee
+        await stage.open()
+        await stage.say("read my mail")
+        #expect(await stage.soon { stage.says == "read my mail" })
+        await stage.say("open the comments")
+        #expect(await stage.soon { model.earlier.withLock { $0.count } == 1 })
+        #expect(model.earlier.withLock { $0.first?.hasSuffix(maySee ? "read my mail => read my mail" : ", read my mail") } == true)
     }
 
     /// What a film says is no request, so each one needs the phrase while it plays.

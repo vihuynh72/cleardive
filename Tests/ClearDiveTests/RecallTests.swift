@@ -55,7 +55,15 @@ import Testing
         try write("The red car asks its server with sk-proj-a1B2c3D4e5F6g7H8i9J0k1L2 for the road.", to: notes.appending(path: "server.md"))
         let found = await recall().passages(about: "Which server does the car ask?")
         #expect(found.first?.contains("asks its server with … for the road") == true && !found.joined().contains("a1B2"))
-        #expect(Recall.withoutKeys("the internationalization-of-everything") == "the internationalization-of-everything")
+        for text in ["postgres://shop:hunter2@db.example.com/shop", "Password: hunter2", "the password is \"hunter2\"", "API_KEY=hunter2x", "PIN: 4711",
+                     "app password: abcd efgh ijkl mnop", "id 3f2b8c1e-9a7d-4c55-8e21-0b1c2d3e4f5a", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"] {
+            let left = Recall.withoutKeys(text)
+            #expect(left.contains("…") && !["hunter2", "4711", "efgh", "9a7d", "bPxRfi"].contains(where: left.contains), "\(left)")
+        }
+        for text in ["the internationalization-of-everything", "The key is to write less.", "Key: the thing that matters", "Password reset works again",
+                     "The code is in Sources/ClearDive/ControlReader.swift", "https://example.com/a:b", "Vercel project shop-2026, commit 3ae41b4"] {
+            #expect(Recall.withoutKeys(text) == text)
+        }
     }
 
     /// As claude-mem has it. Without it, or with other tables, the rest still works.

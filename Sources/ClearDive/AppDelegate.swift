@@ -19,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         jobs.onNeed = Power.reopensApp
         jobs.resume()
         Recordings().removeOld()
+        WorkLog().removeOld()
 
         let menu = StatusMenu(notch: notch.model, engines: engines, jobs: jobs, acts: .init(
             click: conversation.toggle, dictate: { conversation.dictate() }, type: conversation.type, checkVoice: conversation.checkVoice, doze: conversation.doze,

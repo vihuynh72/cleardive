@@ -143,9 +143,15 @@ actor Recall {
         return 1 + 0.2 * pow(2, date.timeIntervalSinceNow / 86_400 / 14)
     }
 
-    /// Whatever looks like a key stays here.
+    /// Whatever looks like a key or a password stays here.
     static func withoutKeys(_ text: String) -> String {
-        text.replacing(#/[\w\-]*[A-Za-z0-9]{20,}[\w\-]*/#) { $0.output.contains(where: \.isNumber) ? "…" : String($0.output) }
+        text.replacing(#/(:\/\/[^\s:\/@]*:)[^\s@]+@/#) { "\($0.output.1)…@" }
+            .replacing(#/(?i)((?:\b|_)(?:password|passphrase|passcode|pwd|secret|otp)s?["'`]?\s*[:=]\s*["'`]?)[^\s"'`,;]{3,}(?: [a-z]{4}\b){0,3}/#) { "\($0.output.1)…" }
+            // "Key: the thing that matters" is no key. With a number in it, it can be one.
+            .replacing(#/(?i)((?:\b|_)(?:password|passphrase|passcode|secret|token|key|pin|code)s?["'`]?(?:\s*[:=]\s*| is )["'`]?)(?=\S*\d)[^\s"'`,;]{3,}/#) { "\($0.output.1)…" }
+            .replacing(#/[\w\-]*[A-Za-z0-9]{16,}[\w\-]*|[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}|[A-Za-z0-9\/+]{36,}=*/#) {
+                $0.output.contains(where: \.isNumber) ? "…" : String($0.output)
+            }
     }
 
     // MARK: - SQLite

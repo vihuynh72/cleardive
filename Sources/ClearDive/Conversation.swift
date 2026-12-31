@@ -96,13 +96,14 @@ final class Conversation {
         assistant = Assistant(desk: parts.desk?(runner) ?? mac, log: parts.log, vocabulary: parts.vocabulary,
                               names: { [apps = commands.apps] in apps.all },
                               work: { jobs.runners.suffix(5).map(\.brief) },
-                              status: { [apps = commands.apps] in "\(Power.status). Open apps: \(apps.open.joined(separator: ", "))" },
+                              status: { [apps = commands.apps] in
+                                  Power.status + (engines.maySeeScreen ? ". Open apps: \(apps.open.joined(separator: ", "))" : "")
+                              },
                               model: { engines.chosen.name }, tip: { [weak self] in self?.tip ?? "" }, source: {
             mac.showsScreen = engines.maySeeScreen
             return engines.source
         }, adviser: { engines.makeAdviser() }, finder: { engines.makeFinder() }, about: parts.about,
-        // Notes can say more than the screen.
-        recall: { engines.maySeeScreen ? parts.recall : nil }) { [weak self] in
+        recall: parts.recall, mayKnow: { engines.maySeeScreen }) { [weak self] in
             self?.show($0)
             self?.speak($0)
         }
@@ -634,7 +635,7 @@ extension JobRunner {
     var result: NotchState {
         let job = record.job, time = record.ended?.timeIntervalSince(record.began)
         let proof = job.checks.isEmpty ? "" : "\(job.passing) of \(job.checks.count) checks pass"
-        if record.isIn == true { return .did("\(name) has it now", proof: "Nothing was pushed") }
+        if record.isIn == true { return .did("\(name) has it now", proof: record.note ?? "Nothing was pushed") }
         if let note = record.note { return .did("\(name) is done", proof: "\(proof). \(note)", took: time) }
         return switch job.state {
         case .stuck(let why): .trouble("\(name) is stuck. \(why)", after: time)

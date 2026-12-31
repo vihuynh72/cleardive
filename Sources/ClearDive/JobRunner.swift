@@ -211,8 +211,11 @@ final class JobRunner {
     /// The person wants the result in the project. Where both have changed the same, the job brings that together first.
     func putIn() async {
         do {
-            let both = try await copy.putIn()
-            guard !both.isEmpty else { return (record.isIn, record.wantsIn, record.note) = (true, nil, nil) }
+            let new = await copy.newToGit(), both = try await copy.putIn()
+            guard !both.isEmpty else {
+                let note = new.isEmpty ? nil : "New in git: \(new.prefix(3).joined(separator: ", "))\(new.count > 3 ? " and \(new.count - 3) more" : "")"
+                return (record.isIn, record.wantsIn, record.note) = (true, nil, note)
+            }
             record.wantsIn = true
             if !FileManager.default.fileExists(atPath: copy.folder.path) { try await copy.make() }
             try await copy.fetchTheirs()

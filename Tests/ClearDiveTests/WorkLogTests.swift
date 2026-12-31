@@ -18,4 +18,15 @@ import Testing
         let access = try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int
         #expect(access == 0o600)
     }
+
+    @Test func forgetsWhatIsOld() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let log = WorkLog(folder: folder)
+        log.write(.finished("Sent"), for: "send it")
+        for name in ["2026-01-02.jsonl", "2026-01-02.txt"] { try Data().write(to: folder.appending(path: name)) }
+        log.removeOld()
+        let left = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        #expect(left.count == 2 && !left.contains("2026-01-02.jsonl"))
+    }
 }

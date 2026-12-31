@@ -26,7 +26,7 @@ final class Assistant {
     private let desk: any WorkingDesk
     private let names: () -> [String], work: () -> [String], model: () -> String, tip: () -> String, status: () -> String
     private let source: () -> any DriverSource, adviser: () -> (any DriverSource)?, finder: () -> Finder?
-    private let about: AboutMe, advice = Advice(), recall: () -> Recall?
+    private let about: AboutMe, advice = Advice(), recall: Recall?, mayKnow: () -> Bool
     private let show: (NotchState) -> Void
     private let log: WorkLog
     private let vocabulary: Words
@@ -39,21 +39,22 @@ final class Assistant {
     /// Everything that was said for the job, as it was understood.
     private(set) var said: [String] = []
     /// What was asked for lately, and how it ended. "And the day after?" means nothing without it.
-    private var earlier: [(time: Date, what: String)] = []
+    private var earlier: [(time: Date, what: String, end: String)] = []
 
     /// `source` is asked for every request, so that a switch to another model counts from the next one on, and so are its name in
     /// `model`, `adviser` and `finder`. `names` are those of the apps, `status` is how this Mac is doing, and `work` how the work stands
     /// that goes on by itself.
-    /// `tip` stands below the title of a request until there is more to say.
+    /// `tip` stands below the title of a request until there is more to say. Notes and earlier answers can say more than the screen,
+    /// so `mayKnow` is false for a model that may not see that.
     init(desk: any WorkingDesk, log: WorkLog = WorkLog(), vocabulary: Words = Words(), names: @escaping () -> [String],
          work: @escaping () -> [String] = { [] }, status: @escaping () -> String = { "" }, model: @escaping () -> String = { "" }, tip: @escaping () -> String = { "" },
          source: @escaping () -> any DriverSource, adviser: @escaping () -> (any DriverSource)? = { nil },
          finder: @escaping () -> Finder? = { nil }, about: AboutMe = AboutMe(),
-         recall: @escaping () -> Recall? = { nil }, show: @escaping (NotchState) -> Void) {
+         recall: Recall? = nil, mayKnow: @escaping () -> Bool = { true }, show: @escaping (NotchState) -> Void) {
         (self.desk, self.log, self.vocabulary) = (desk, log, vocabulary)
         (self.names, self.work, self.status, self.model, self.tip) = (names, work, status, model, tip)
         (self.source, self.adviser, self.finder, self.about, self.show) = (source, adviser, finder, about, show)
-        self.recall = recall
+        (self.recall, self.mayKnow) = (recall, mayKnow)
     }
 
     var isWorking: Bool { job?.commentary != nil }
@@ -85,7 +86,7 @@ final class Assistant {
             await desk.getReady()
             await source.warmUp()
         }
-        Task { [recall = recall()] in await recall?.refresh() }
+        Task { [recall] in await recall?.refresh() }
         // Nobody needs to watch the screen when no request follows.
         relaxing?.cancel()
         relaxing = Task {
@@ -169,8 +170,9 @@ final class Assistant {
         // The person can have changed the page by hand.
         if about.isShared { about.share() }
         let background = Prompt.start(names: names() + vocabulary.all, work: work(), about: about.facts,
-                                      earlier: earlier.filter { $0.time > .now - 3600 }.map(\.what), mac: status())
-        let recall: Pilot.Recall = { [recall = recall()] words, isWide in
+                                      earlier: earlier.filter { $0.time > .now - 3600 }.map { mayKnow() ? "\($0.what) => \($0.end)" : $0.what },
+                                      mac: status())
+        let recall: Pilot.Recall = { [recall = mayKnow() ? recall : nil] words, isWide in
             await recall?.passages(about: words, most: isWide ? 24 : 8, isSure: !isWide) ?? []
         }
         let job = Job(words: heard.text, pilot: Pilot(desk: desk, source: source(), background: background, ask: ask, recall: recall) { tell.yield($0) })
@@ -219,7 +221,7 @@ final class Assistant {
 
     private func keep(_ end: String) {
         let time = Date.now
-        earlier = earlier.suffix(7) + [(time, "\(time.formatted(date: .omitted, time: .shortened)), \(said.joined(separator: ", then: ")) => \(end)")]
+        earlier = earlier.suffix(7) + [(time, "\(time.formatted(date: .omitted, time: .shortened)), \(said.joined(separator: ", then: "))", end)]
     }
 }
 
