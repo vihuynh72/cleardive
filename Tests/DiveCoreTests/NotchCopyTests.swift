@@ -4,8 +4,8 @@ import Testing
 
 @Suite struct NotchCopyTests {
     /// Every letter is one point wide, and a line has room for 20 unless it says otherwise.
-    func copy(_ state: NotchState, jobs: [NotchCopy.Job] = [], typed: Int = 0, isPointerOn: Bool = false, room: CGFloat = 20) -> NotchCopy {
-        NotchCopy(state, jobs: jobs, typed: typed, isPointerOn: isPointerOn, room: room) { text, _ in CGFloat(text.count) }
+    func copy(_ state: NotchState, jobs: [NotchCopy.Job] = [], hint: String? = nil, typed: Int = 0, isPointerOn: Bool = false, room: CGFloat = 20) -> NotchCopy {
+        NotchCopy(state, jobs: jobs, hint: hint, typed: typed, isPointerOn: isPointerOn, room: room) { text, _ in CGFloat(text.count) }
     }
 
     func text(_ copy: NotchCopy) -> [String] { copy.rows.map(\.text) }
@@ -61,7 +61,7 @@ import Testing
         #expect(text(copy(work)) == ["Opening it", "The first page"])
         #expect(text(copy(work, isPointerOn: true)) == ["Opening it", "Click to stop"])
         let jobs = [NotchCopy.Job(name: "site", now: "the contact form", done: 6, all: 14)]
-        #expect(text(copy(.peek, jobs: jobs)) == ["Click to talk", "site"] && copy(.peek).side == "Type instead")
+        #expect(text(copy(.peek, jobs: jobs)) == ["Click to talk", "site"] && text(copy(.peek, hint: "Dictate")) == ["Dictate"])
     }
 
     @Test func putsTheAnswersInTwoRowsAtMost() {

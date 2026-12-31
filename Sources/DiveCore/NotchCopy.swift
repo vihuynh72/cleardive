@@ -49,16 +49,14 @@ public struct NotchCopy: Equatable, Sendable {
 
     public private(set) var rows: [Row] = []
     public private(set) var figure: Figure?
-    /// The second thing to click, at the right.
-    public private(set) var side = ""
     /// Where the first typed line stands.
     public private(set) var field: CGFloat?
     /// How far the open notch reaches below the closed one.
     public private(set) var height: CGFloat = 0
 
-    /// `jobs` are on show under the pointer, and `typed` is how many lines have been typed. `room` is how wide a line may be, by
-    /// the measure of `width`.
-    public init(_ state: NotchState, jobs: [Job] = [], typed: Int = 0, isPointerOn: Bool = false, room: CGFloat,
+    /// `jobs` are on show under the pointer, `hint` is what a click does there when it is not to talk, and `typed` is how many lines
+    /// have been typed. `room` is how wide a line may be, by the measure of `width`.
+    public init(_ state: NotchState, jobs: [Job] = [], hint: String? = nil, typed: Int = 0, isPointerOn: Bool = false, room: CGFloat,
                 width: (String, Face) -> CGFloat) {
         var y: CGFloat = 0, below: CGFloat = 0
         func add(_ text: String, _ kind: Row.Kind = .main, most: Int = 1) {
@@ -99,8 +97,7 @@ public struct NotchCopy: Equatable, Sendable {
         // The card has its own words.
         case .setup: height = 90
         case .peek:
-            add("Click to talk")
-            side = "Type instead"
+            add(hint ?? "Click to talk")
             for job in jobs {
                 y += 19
                 below = 13
@@ -109,7 +106,7 @@ public struct NotchCopy: Equatable, Sendable {
                 let now = Self.shorten(job.now[...], room: room - taken) { width($0, .quiet) }
                 rows.append(Row(kind: .job(Job(name: job.name, now: now, done: job.done, all: job.all)), text: job.name, width: room, y: y))
             }
-        case .halfway: add("Click to finish the setup")
+        case .halfway: add(hint ?? "Click to finish the setup")
         case .typing(let question, let answers):
             add(question, most: 3)
             add(answers)

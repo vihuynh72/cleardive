@@ -27,7 +27,7 @@ It asks for no confirmation. "Stop", Escape or a click on the notch ends it at a
 
 You can also call it. Switch on "Listen for “Clear Dive”" under "Voice" in the menu, and "Clear Dive, open the top story" works from across the room, in one breath. After that the microphone stays open for what you say next. While a film or music plays, every request needs the phrase, because films talk too. When you have called it that way, it says answers aloud: "Clear Dive, how long does it take to drive to Santa Cruz?" The voice runs on your Mac as well.
 
-When you cannot talk, move the pointer onto the notch and click "Type instead". The three dots beside it open the menu, and so does a right-click on the notch.
+When you cannot talk, move the pointer onto the notch and press the keyboard beside "Click to talk". The icon next to it begins a dictation. The three dots open the menu, and so does a right-click on the notch.
 
 It looks things up while it works. "Draft a task list for my team since the last meeting, in Word": while Word opens, a second Claude reads your meeting notes, and then the list goes in. It can read what you have connected at claude.ai (Granola, Gmail, Google Calendar and Google Drive), your documents, your projects with their notes, and the web. It cannot send or change anything there.
 
