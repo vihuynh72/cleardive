@@ -7,7 +7,7 @@ import Testing
 
     @Test func coversTheNotchExactly() {
         #expect(macBook.hasNotch)
-        #expect(macBook.size(for: .asleep) == CGSize(width: 185, height: 33))
+        #expect(macBook.closed == CGSize(width: 185, height: 33))
     }
 
     @Test func standsInWhereThereIsNoNotch() {
@@ -21,16 +21,11 @@ import Testing
         #expect(hidden.closed.height == 24)
     }
 
-    @Test func panelHangsFromTheTopCentreAndHoldsEveryState() {
+    @Test func panelHangsFromTheTopCentre() {
         // A second screen can start anywhere, so the origin must not be assumed to be zero.
         let screen = CGRect(x: -1512, y: 200, width: 1512, height: 982)
         let panel = macBook.panelFrame(on: screen)
         #expect(panel.midX == screen.midX)
         #expect(panel.maxY == screen.maxY)
-        for state in [.asleep, .peek, .setup, .loading(0.5), .listening(""), .did(""), .missed(""), .trouble(""),
-                      .reading(say: "", heard: "", progress: "")] as [NotchState] {
-            let size = macBook.size(for: state)
-            #expect(size.width <= panel.width && size.height <= panel.height)
-        }
     }
 }

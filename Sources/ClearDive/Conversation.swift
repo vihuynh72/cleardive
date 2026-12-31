@@ -101,14 +101,14 @@ final class Conversation {
         case .command(let command) where !command.isOneLetter: carryOut(command)
         case .command(let command): makeSure(words, sound ?? [], first: command)
         case .unknown: makeSure(words, sound ?? [], first: nil)
-        case .unsure: show(.listening(words))
+        case .unsure: show(.listening)
         case .done: break
         }
     }
 
     private func makeSure(_ words: String, _ sound: [Float], first: Command?) {
         let mine = sentences
-        show(.listening(words))
+        show(.listening)
         Task {
             let command = await hearAgain(sound, first: first).command
             guard mine == sentences, isOpen else { return }
@@ -125,14 +125,14 @@ final class Conversation {
     private func carryOut(_ command: Command) {
         latest += 1
         let mine = latest
-        let done = NotchState.did(commands.summary(of: command))
+        let done = command == .stop ? NotchState.stopped : .did(commands.summary(of: command))
         show(done)
         Task {
             var end = done
             do {
                 try await commands.run(command)
             } catch ActionError.stopped {
-                end = .did(Command.stop.summary)
+                end = .stopped
             } catch {
                 end = .trouble(error.localizedDescription)
             }
@@ -141,7 +141,7 @@ final class Conversation {
     }
 
     /// What the notch shows while nothing is going on.
-    private var resting: NotchState { isOpen ? check?.state() ?? .listening("") : .asleep }
+    private var resting: NotchState { isOpen ? check?.state() ?? .listening : .asleep }
 
     /// With a time, the state then makes room again, unless something newer is on show.
     private func show(_ state: NotchState, for time: Duration? = nil) {

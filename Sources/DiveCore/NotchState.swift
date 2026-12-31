@@ -1,0 +1,40 @@
+/// What the notch is showing.
+public enum NotchState: Equatable, Sendable {
+    /// Nothing but the notch itself.
+    case asleep
+    /// The pointer is on the notch, so it says what it is.
+    case peek
+    /// The card that asks for the missing permissions.
+    case setup
+    /// The speech model is on its way, from 0 to 1. At 1 only the microphone still has to open.
+    case loading(Double)
+    /// The microphone is open. The words are not shown while they are spoken, only that there is a voice.
+    case listening
+    /// This was just done.
+    case did(String)
+    /// Everything was stopped.
+    case stopped
+    /// These words were not meant for the Mac, or not understood.
+    case missed(String)
+    /// The AI is at work on what it understood. `step` is what it does now. Both are empty while it is still thinking
+    /// about what was heard, because the words can be wrong until then.
+    case working(request: String, step: String)
+    /// The AI makes way for the person, and goes on when they pause.
+    case steppedBack
+    /// The AI cannot go on without an answer.
+    case asking(String)
+    /// The voice check: a command to read aloud, what was heard of it, and how far along it is.
+    case reading(say: String, heard: String, progress: String)
+    /// Something did not work, in words for the person.
+    case trouble(String)
+
+    /// Whether the pointer may open and close the notch. Nothing else changes these two.
+    public var isResting: Bool { self == .asleep || self == .peek }
+
+    public var isMicrophoneOpen: Bool {
+        switch self {
+        case .asleep, .peek, .setup, .loading, .trouble: false
+        case .listening, .did, .stopped, .missed, .working, .steppedBack, .asking, .reading: true
+        }
+    }
+}
