@@ -32,7 +32,7 @@ import Testing
         // Without its picture nobody would find the menu.
         #expect(StatusMenu.icon?.size == CGSize(width: 18, height: 18) && StatusMenu.icon?.isTemplate == true)
         #expect(titles() == ["Talk", "Dictate", "Type…", "-", "Jobs", "Say “work on”, the project and your wish", "-", "Model",
-                             "Voice", "About me…", "Permissions…", "-", "Quit Clear Dive"])
+                             "Voice", "About me…", "Claude Code knows it too", "Permissions…", "-", "Quit Clear Dive"])
         #expect(menu.menu.item(withTitle: "Model")?.badge?.stringValue == "Sonnet 5.6")
         let voice = try #require(menu.menu.item(withTitle: "Voice")?.submenu)
         #expect(titles(of: voice) == ["Listen for “Clear Dive”", "-", "Microphone", "My words…", "Check my voice…", "Keep recordings for 3 days"])

@@ -3,7 +3,12 @@ import Testing
 @testable import ClearDive
 
 @Suite final class AboutMeTests {
-    let about = AboutMe(file: FileManager.default.temporaryDirectory.appending(path: "\(UUID())/about me.txt"))
+    let about: AboutMe
+
+    init() {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        about = AboutMe(file: folder.appending(path: "about me.txt"), copy: folder.appending(path: "rules/about.md"))
+    }
     let today = "(\(Date.now.formatted(date: .abbreviated, time: .omitted)), said)"
 
     deinit { try? FileManager.default.removeItem(at: about.file.deletingLastPathComponent()) }
@@ -49,6 +54,18 @@ import Testing
         #expect(about.facts == own + ["Cat: Miso \(today)"])
         #expect(!about.remember("Dog: Bento", said: "my dog is called Bento"))
         #expect(about.facts.count == AboutMe.mostFacts)
+    }
+
+    /// Claude Code gets it only when the person wants that, and then always the newest.
+    @Test func claudeCodeKnowsItTooWhenItMay() throws {
+        about.remember("Cat: Miso", said: "my cat is called Miso")
+        #expect(!about.isShared)
+        about.share()
+        #expect(try about.isShared && String(contentsOf: about.copy, encoding: .utf8).hasSuffix("\n\n- Cat: Miso \(today)\n"))
+        about.remember("Cat: Bento", said: "no, my cat is called Bento")
+        #expect(try String(contentsOf: about.copy, encoding: .utf8).hasSuffix("\n\n- Cat: Bento \(today)\n"))
+        about.endSharing()
+        #expect(!about.isShared && about.facts == ["Cat: Bento \(today)"])
     }
 
     @Test func nothingIsWrittenOverAFileThatCannotBeRead() throws {

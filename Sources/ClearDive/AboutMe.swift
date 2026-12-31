@@ -4,6 +4,8 @@ import Foundation
 /// every request, so it is no longer than a page.
 struct AboutMe {
     var file = URL.applicationSupportDirectory.appending(path: "Clear Dive/about me.txt")
+    /// Claude Code reads what is in this folder at the beginning of every session. It follows no links, so this is a copy.
+    var copy = URL.homeDirectory.appending(path: ".claude/rules/clear-dive-about-me.md")
 
     static let mostFacts = 60, longestFact = 200
 
@@ -12,6 +14,20 @@ struct AboutMe {
             String($0.trimmingCharacters(in: .whitespaces).prefix(Self.longestFact))
         }
     }
+
+    /// Whether Claude Code knows it too, in every project. Then it is enough to tell Clear Dive.
+    var isShared: Bool { FileManager.default.fileExists(atPath: copy.path) }
+
+    /// Writes the copy, or brings it up to date.
+    func share() {
+        let text = "What is known about the person. Clear Dive keeps this up to date, so change it there, in the menu under \"About me…\".\n\n"
+            + facts.map { "- \($0)\n" }.joined()
+        guard (try? String(contentsOf: copy, encoding: .utf8)) != text else { return }
+        try? FileManager.default.createDirectory(at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? text.write(to: copy, atomically: true, encoding: .utf8)
+    }
+
+    func endSharing() { try? FileManager.default.removeItem(at: copy) }
 
     /// Adds a fact such as "Team: the hackathon crew", or puts it in the place of the one about the same thing. `said` is what
     /// the person has said. False when it was not kept.
@@ -34,7 +50,9 @@ struct AboutMe {
             lines += [new, ""]
         }
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        return (try? lines.joined(separator: "\n").write(to: file, atomically: true, encoding: .utf8)) != nil
+        guard (try? lines.joined(separator: "\n").write(to: file, atomically: true, encoding: .utf8)) != nil else { return false }
+        if isShared { share() }
+        return true
     }
 
     /// Nil when there is a file that cannot be read, so that nothing is written over it.

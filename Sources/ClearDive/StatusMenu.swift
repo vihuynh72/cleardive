@@ -70,7 +70,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         models.item.badge = NSMenuItemBadge(string: engines.chosen.name)
         menu.addItem(models.item)
         menu.addItem(voice.item)
-        menu.add("About me…") { edit(AboutMe().file) }
+        let about = AboutMe(), isShared = about.isShared
+        menu.add("About me…") { edit(about.file) }
+        menu.add("Claude Code knows it too", isOn: isShared) { isShared ? about.endSharing() : about.share() }
         menu.add("Permissions…", act: acts.setUp)
         menu.addItem(.separator())
         // Whoever quits it does not want to see it again in five minutes. Jobs go on the next time that it is opened.
