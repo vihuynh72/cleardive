@@ -16,6 +16,8 @@ final class PersonWatch: @unchecked Sendable {
     private let travelledX = Atomic<Int>(0), travelledY = Atomic<Int>(0)
     /// When the person last did something, in nanoseconds since the Mac started.
     private let lastInput = Atomic<UInt64>(0)
+    /// The same for a click or a key, which can put the caret somewhere else.
+    private let lastPress = Atomic<UInt64>(0)
     private static let escapeID = EventHotKeyID(signature: OSType(HandsMark.value), id: 1)
 
     /// `onSign` runs on the watch's own thread or the main thread, and must return at once.
@@ -60,6 +62,7 @@ final class PersonWatch: @unchecked Sendable {
         guard event.getIntegerValueField(.eventSourceUserData) != HandsMark.value else { return }
         guard let sign = sign(of: type, event) else { return }
         lastInput.store(DispatchTime.now().uptimeNanoseconds, ordering: .relaxed)
+        if [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown].contains(type) { lastPress.store(DispatchTime.now().uptimeNanoseconds, ordering: .relaxed) }
         // Between requests the person simply uses the Mac, which must not spoil the next one.
         guard sign == .stop || isWorking.load(ordering: .relaxed) else { return }
         if sign != .moved || pointerCounts.load(ordering: .relaxed) { onSign(sign) }
@@ -70,9 +73,9 @@ final class PersonWatch: @unchecked Sendable {
     }
 
     /// How long the person has left the mouse and the keyboard alone.
-    var stillness: Duration {
-        .nanoseconds(DispatchTime.now().uptimeNanoseconds - lastInput.load(ordering: .relaxed))
-    }
+    var stillness: Duration { .nanoseconds(DispatchTime.now().uptimeNanoseconds - lastInput.load(ordering: .relaxed)) }
+    /// How long they have not clicked and not pressed a key.
+    var sincePress: Duration { .nanoseconds(DispatchTime.now().uptimeNanoseconds - lastPress.load(ordering: .relaxed)) }
 
     private func sign(of type: CGEventType, _ event: CGEvent) -> PersonSigns.Sign? {
         let now = ProcessInfo.processInfo.systemUptime

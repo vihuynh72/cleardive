@@ -6,7 +6,7 @@ import ApplicationServices
 import DiveCore
 
 /// Lists what can be clicked in the window in front, and what its fields hold. What is in a password field is never read.
-actor ControlReader {
+actor ControlReader: TextPlace {
     struct Reading: Sendable {
         /// The title of the window.
         let title: String
@@ -35,10 +35,18 @@ actor ControlReader {
         kAXRoleAttribute, kAXSubroleAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXChildrenAttribute,
         kAXEnabledAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXPlaceholderValueAttribute, kAXHelpAttribute,
     ]
+    /// Letters would be shortcuts there, or choose something in a list.
+    private static let takesNoText: Set = [
+        kAXWindowRole, kAXButtonRole, kAXCheckBoxRole, kAXRadioButtonRole, kAXPopUpButtonRole, kAXMenuButtonRole, kAXMenuRole, kAXMenuItemRole,
+        kAXMenuBarRole, kAXMenuBarItemRole, kAXTableRole, kAXOutlineRole, kAXListRole, kAXBrowserRole, kAXRowRole, kAXStaticTextRole, kAXImageRole,
+        kAXSliderRole, kAXToolbarRole, kAXTabGroupRole, kAXDisclosureTriangleRole, "AXLink", "AXWebArea",
+    ]
     /// Browsers and apps built on them list their page only after they were asked once.
     private var asked: Set<pid_t> = []
     /// Those of the last reading, in the same order.
     private var elements: [AXUIElement] = []
+    /// The field that was found last.
+    private var focus: AXUIElement?
 
     /// Nil when the app has no window or does not answer.
     func read(_ pid: pid_t, within budget: Duration = .milliseconds(300)) -> Reading? {
@@ -105,11 +113,83 @@ actor ControlReader {
 
     /// Whether some text is selected where the keyboard is.
     func hasSelection(_ pid: pid_t) -> Bool {
+        element(AXUIElementCreateApplication(pid), kAXFocusedUIElementAttribute).flatMap(selection)?.length ?? 0 > 0
+    }
+
+    /// The field of the app in front that has the keyboard. Nil when there is none that takes text.
+    func field() -> Scribe.Field? {
+        focus = nil
+        guard let app = NSWorkspace.shared.frontmostApplication else { return nil }
+        wake(app.processIdentifier)
+        let element = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(element, 0.25)
+        // Some apps draw everything themselves and tell nothing.
+        guard let focus = self.element(element, kAXFocusedUIElementAttribute) else { return Scribe.Field(newLine: "shift+return") }
+        let role = copy(focus, kAXRoleAttribute) as? String ?? "", subrole = copy(focus, kAXSubroleAttribute) as? String
+        let isText = [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole].contains(role) || copy(focus, "AXEditableAncestor") != nil
+        // Word and others have another name for their page. In a browser everything has its right one.
+        guard subrole != kAXSecureTextFieldSubrole, isText || !Self.takesNoText.contains(role) && copy(focus, "AXDOMClassList") == nil else { return nil }
+        self.focus = focus
+        let title = self.element(element, kAXFocusedWindowAttribute).flatMap { copy($0, kAXTitleAttribute) as? String }
+        return Scribe.Field(before: before(focus), newLine: Dictation.newLine(in: app.bundleIdentifier ?? "", title: title ?? ""))
+    }
+
+    func select(_ text: String, before kept: String) async -> Bool {
+        guard let focus, let caret = selection(in: focus), caret.length == 0 else { return false }
+        let all = text + kept, start = caret.location - all.utf16.count
+        guard stands(all, at: start, in: focus) else { return false }
+        return await select(CFRange(location: start, length: text.utf16.count), in: focus)
+    }
+
+    func skip(_ kept: String, after text: String) async -> Bool {
+        guard let focus else { return false }
+        // An app gets to the keys when it has time.
+        for _ in 0..<60 {
+            if let caret = selection(in: focus), caret.length == 0, stands(text + kept, at: caret.location - text.utf16.count, in: focus) {
+                return await select(CFRange(location: caret.location + kept.utf16.count, length: 0), in: focus)
+            }
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        return false
+    }
+
+    private func select(_ range: CFRange, in field: AXUIElement) async -> Bool {
+        var range = range
+        guard let value = AXValueCreate(.cfRange, &range),
+              AXUIElementSetAttributeValue(field, kAXSelectedTextRangeAttribute as CFString, value) == .success else { return false }
+        for _ in 0..<40 {
+            if let now = selection(in: field), now.location == range.location, now.length == range.length { return true }
+            try? await Task.sleep(for: .milliseconds(3))
+        }
+        return false
+    }
+
+    private func stands(_ text: String, at start: Int, in field: AXUIElement) -> Bool {
+        start >= 0 && self.text(from: start, count: text.utf16.count, in: field).map { DictatedText.areSame($0, text) } == true
+    }
+
+    /// The last letters in front of the caret.
+    private func before(_ field: AXUIElement) -> String? {
+        guard let caret = selection(in: field) else { return nil }
+        let start = max(0, caret.location - 1000)
+        return text(from: start, count: caret.location - start, in: field)
+    }
+
+    private func text(from start: Int, count: Int, in field: AXUIElement) -> String? {
+        var range = CFRange(location: start, length: count), out: CFTypeRef?
+        if let wanted = AXValueCreate(.cfRange, &range),
+           AXUIElementCopyParameterizedAttributeValue(field, kAXStringForRangeParameterizedAttribute as CFString, wanted, &out) == .success,
+           let text = out as? String { return text }
+        guard let all = copy(field, kAXValueAttribute) as? NSString, start + count <= all.length else { return nil }
+        return all.substring(with: NSRange(location: start, length: count))
+    }
+
+    /// Where the caret is, or what is selected.
+    private func selection(in field: AXUIElement) -> CFRange? {
         var range = CFRange()
-        guard let focus = element(AXUIElementCreateApplication(pid), kAXFocusedUIElementAttribute),
-              let value = copy(focus, kAXSelectedTextRangeAttribute), CFGetTypeID(value) == AXValueGetTypeID(),
-              AXValueGetValue(value as! AXValue, .cfRange, &range) else { return false }
-        return range.length > 0
+        guard let value = copy(field, kAXSelectedTextRangeAttribute), CFGetTypeID(value) == AXValueGetTypeID(),
+              AXValueGetValue(value as! AXValue, .cfRange, &range) else { return nil }
+        return range
     }
 
     // MARK: - Names
