@@ -9,6 +9,10 @@ final class Jobs {
     var onChange: () -> Void = {}
     /// Called once for each job, when it is over.
     var onEnd: (JobRunner) -> Void = { _ in }
+    /// Whether anything goes on, so that the app must not stay closed.
+    var onNeed: (Bool) -> Void = { _ in }
+    /// Tests bring their own.
+    var tell: (String) async -> Void = { await Away().tell($0) }
 
     private let folder: URL
     private let projects: () -> [Project], made: URL
@@ -111,7 +115,18 @@ final class Jobs {
         runners.append(runner)
         // One that is over may still have something to bring home.
         runner.start()
-        if !runner.isOver { watch(runner) }
+        if !runner.isOver { return watch(runner) }
+        // The app was closed before they knew.
+        if runner.record.isTold != true { say(runner) }
+    }
+
+    /// Whoever is there sees it in the notch, and whoever is away gets it as a text.
+    private func say(_ runner: JobRunner) {
+        onEnd(runner)
+        Task {
+            await tell(runner.report)
+            runner.wasTold()
+        }
     }
 
     private func putIn(_ runner: JobRunner) async {
@@ -120,17 +135,23 @@ final class Jobs {
     }
 
     private func watch(_ runner: JobRunner) {
+        var isResting = false
         runner.onChange = { [weak self, weak runner] in
             guard let self, let runner else { return }
             onChange()
+            // Days can pass before the plan starts afresh, and nobody shall wonder.
+            let rests = (runner.record.pausedUntil?.timeIntervalSinceNow ?? 0) > 7200
+            if rests, !isResting { Task { await self.tell(runner.news) } }
+            isResting = rests
             guard runner.isOver else { return }
             runner.onChange = {}
+            onNeed(!going.isEmpty)
             // It has brought together what both have changed, because the person wants to have it.
             if runner.record.wantsIn == true, runner.record.job.state == .done { return _ = Task { await self.putIn(runner) } }
-            onEnd(runner)
-            Task { await Away().tell(runner.report) }
+            say(runner)
         }
         onChange()
+        onNeed(true)
     }
 
     /// What the notch says when somebody asks. Without anything going on it is about the last one.
@@ -154,7 +175,9 @@ extension JobRunner {
     var news: String {
         let checks = "\(record.job.passing) of \(record.job.checks.count)"
         if let what = record.waitsFor {
-            return "\(name) waits for \(what)" + (record.pausedUntil.map { ", until \($0.formatted(.dateTime.weekday().hour().minute()))" } ?? "")
+            // It looks every minute whether there is space or power again, which says nothing to anybody.
+            let end = record.pausedUntil.flatMap { $0.timeIntervalSinceNow > 120 ? $0 : nil }
+            return "\(name) waits for \(what)" + (end.map { ", until \($0.formatted(.dateTime.weekday().hour().minute()))" } ?? "")
         }
         if record.isIn == true { return "\(name) has it now. Nothing was pushed" }
         if let note = record.note { return "\(name) is done, \(checks). \(note)" }

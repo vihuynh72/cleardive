@@ -87,7 +87,10 @@ final class Conversation {
         runner = parts.runner { escape.act() }
         commands = CommandRunner(runner: runner)
         let mac = MacDesk(runner: runner, apps: commands.apps, notch: notch)
-        mac.work = { try jobs.work(on: $0, $1) }
+        mac.work = { [weak self] in
+            try jobs.work(on: $0, $1)
+            self?.advise()
+        }
         assistant = Assistant(desk: parts.desk?(runner) ?? mac, log: parts.log, vocabulary: parts.vocabulary,
                               names: { [apps = commands.apps] in apps.all },
                               work: { jobs.runners.suffix(5).map { "\($0.news), in \($0.record.project.path)" } },
@@ -533,6 +536,16 @@ final class Conversation {
     private func tell(_ text: String) {
         show(.did(text))
         say(text)
+    }
+
+    /// Somebody who hands over a job is about to leave.
+    private func advise() {
+        guard let advice = Power.advice() else { return }
+        Task {
+            while assistant.isWorking { try? await Task.sleep(for: .milliseconds(200)) }
+            try? await Task.sleep(for: .seconds(1.5))
+            if !jobs.going.isEmpty { tell(advice) }
+        }
     }
 
     /// News that nobody has asked for. They wait while something else is going on, and until somebody is there to read them.

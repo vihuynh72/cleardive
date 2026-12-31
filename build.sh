@@ -55,6 +55,30 @@ xcrun actool "$PWD/AppIcon.icon" --compile "$PWD/$APP/Contents/Resources" --app-
 	--errors --warnings --output-format human-readable-text
 /usr/libexec/PlistBuddy -c "Merge build/icon.plist" "$APP/Contents/Info.plist"
 
+# While a job goes on, this opens the app again after a crash or a restart, see Power.swift.
+mkdir -p "$APP/Contents/Library/LaunchAgents"
+cat > "$APP/Contents/Library/LaunchAgents/app.cleardive.keeper.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>app.cleardive.keeper</string>
+	<key>BundleProgram</key>
+	<string>Contents/MacOS/ClearDive</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>ClearDive</string>
+		<string>--reopen</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StartInterval</key>
+	<integer>300</integer>
+</dict>
+</plist>
+PLIST
+
 # macOS ties the permissions you give to the signature. An ad hoc signature is new
 # with every build and loses them, so use the Apple Development identity if there is one.
 IDENTITY="$(security find-identity -v -p codesigning | sed -n 's/.*"\(Apple Development[^"]*\)".*/\1/p' | head -1)"

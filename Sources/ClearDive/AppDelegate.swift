@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         notch.onType = conversation.type
         notch.field.onEnd = conversation.take(typed:)
         notch.setup.openIfNeeded()
+        jobs.onNeed = Power.reopensApp
         jobs.resume()
         Recordings().removeOld()
 
