@@ -65,6 +65,25 @@ final class Apps {
     /// In the app that opens such documents on this Mac.
     func show(document: URL) async throws -> NSRunningApplication { try await NSWorkspace.shared.open(document, configuration: .init()) }
 
+    /// Makes a text a document and opens it: a page in the browser that is in front, and anything else in its own app.
+    func make(_ name: String, of text: String) async throws -> NSRunningApplication {
+        let file = try Self.write(text, as: name)
+        return try await file.pathExtension.lowercased() == "html" ? visit(file) : show(document: file)
+    }
+
+    /// Everything made for the person is in one folder of their home, where macOS does not ask first, as it does for Documents.
+    /// An older one of the same name goes to the Trash.
+    static func write(_ text: String, as name: String, in folder: URL = .homeDirectory.appending(path: "Clear Dive")) throws -> URL {
+        guard let file = document(at: folder.appending(path: (name as NSString).lastPathComponent).path),
+              let type = UTType(filenameExtension: file.pathExtension), type.conforms(to: .text) || type.conforms(to: .calendarEvent) else {
+            throw ActionError.refused("\"\(name)\" is no name for a text, such as plan.html, plan.csv or plan.md.")
+        }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.trashItem(at: file, resultingItemURL: nil) }
+        try text.write(to: file, atomically: true, encoding: .utf8)
+        return file
+    }
+
     func openLast() async throws {
         guard let before else { throw ActionError.refused("No other app has been in front yet.") }
         _ = try await show(before)

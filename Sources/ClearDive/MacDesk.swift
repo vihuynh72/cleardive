@@ -111,7 +111,7 @@ final class MacDesk: WorkingDesk {
     /// In seconds. When a new page was asked for, the old one stays until the new one has arrived.
     private static func patience(after step: Step, in scene: Scene) -> TimeInterval {
         switch step {
-        case .open: 3
+        case .open, .save: 3
         case .key(let chord) where chord.key == .code(UInt16(kVK_Return)): 2
         // It opens behind this one, or only selects.
         case .click(_, _, _, let held) where !held.isEmpty: little
@@ -180,11 +180,10 @@ final class MacDesk: WorkingDesk {
             if let text { try await act(.paste(text)) }
         case .key(.selectAll): try await selectAll(in: front)
         case .key(let chord): try await act(.press(chord))
-        case .open(let name):
-            // What comes after it in the same plan is meant for what was opened.
-            let opened = try await open(name)
-            for _ in 0..<100 where NSWorkspace.shared.frontmostApplication != opened { try await Task.sleep(for: .milliseconds(10)) }
-            app = opened
+        case .open(let name): try await wait(for: open(name))
+        case .save(let name, let text):
+            guard let text else { break }
+            try await wait(for: make(name, of: text.words))
         case .work(let project, let wish): try work(project, wish)
         // Those are words for the person, which the loop passes on itself.
         case .careful, .look, .say, .ask, .done, .ignore, .heard, .learn, .remember, .consult: break
@@ -237,6 +236,12 @@ final class MacDesk: WorkingDesk {
         }
     }
 
+    /// What comes after it in the same plan is meant for what was opened.
+    private func wait(for opened: NSRunningApplication) async throws {
+        for _ in 0..<100 where NSWorkspace.shared.frontmostApplication != opened { try await Task.sleep(for: .milliseconds(10)) }
+        app = opened
+    }
+
     private func act(_ action: Action) async throws {
         if drawsItself, home == nil { home = CGEvent(source: nil)?.location }
         do {
@@ -246,6 +251,10 @@ final class MacDesk: WorkingDesk {
         } catch ActionError.refused(let reason) {
             throw DeskError.refused(reason)
         }
+    }
+
+    private func make(_ name: String, of text: String) async throws -> NSRunningApplication {
+        do { return try await apps.make(name, of: text) } catch { throw DeskError.refused(error.localizedDescription) }
     }
 
     private func open(_ name: String) async throws -> NSRunningApplication {

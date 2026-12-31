@@ -1,19 +1,32 @@
 import DiveCore
 import Foundation
 
-/// A stronger model that thinks about one request while the quick one goes on with it. It keeps the conversation, so that a
-/// second question can build on the first.
+/// A stronger model that thinks about something while the quick one goes on. It keeps the conversation, so that "make it darker"
+/// needs no explanation, neither for the second question of a request nor for the next request.
 actor Advice {
-    private let source: (any DriverSource)?
+    private let rest: Duration
     private var driver: (any Driver)?
+    private var ending: Task<Void, Never>?
 
-    init(_ source: (any DriverSource)?) { self.source = source }
+    /// After so long without a question it forgets what was said.
+    init(rest: Duration = .seconds(600)) { self.rest = rest }
 
     deinit { driver?.end() }
 
-    func answer(_ question: String, _ picture: Data?) async throws -> AsyncThrowingStream<String, Error> {
+    /// `source` is for a new conversation. Nil when there is nobody to ask.
+    func answer(_ question: String, _ picture: Data?, from source: (any DriverSource)?) async throws -> AsyncThrowingStream<String, Error> {
         guard let source else { throw DriverError.missing("There is nobody to ask.") }
-        if driver == nil { driver = try await source.next() }
+        ending?.cancel()
+        if driver?.isRunning != true { driver = try await source.next() }
+        ending = Task { [rest] in
+            try? await Task.sleep(for: rest)
+            if !Task.isCancelled { forget() }
+        }
         return driver!.look(question, picture: picture)
+    }
+
+    private func forget() {
+        driver?.end()
+        driver = nil
     }
 }

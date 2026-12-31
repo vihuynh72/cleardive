@@ -8,6 +8,12 @@ public protocol Driver: Sendable {
     func look(_ message: String, picture: Data?) -> AsyncThrowingStream<String, Error>
     /// Ends the conversation and frees what it used. A reader can still have pieces waiting, so it has to check before it acts.
     func end()
+    /// Whether it can still answer.
+    var isRunning: Bool { get }
+}
+
+extension Driver {
+    public var isRunning: Bool { true }
 }
 
 /// Hands out drivers of one model. It keeps the next one ready, because a cold one needs seconds for its first answer.

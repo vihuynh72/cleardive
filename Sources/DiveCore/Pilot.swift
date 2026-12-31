@@ -241,7 +241,7 @@ public actor Pilot {
         case .consult(let helper, let question):
             tell(.doing(step.summary(in: plan.scene), careful: false))
             consult(helper, question, step, at: plan.scene)
-        case .paste where text == nil:
+        case .paste where text == nil, .save where text == nil:
             news.append(.failed(line.text, why: asked.isEmpty ? "No answer has brought a text." : "The answer is still on its way. Write look, and you get it."))
             return .look
         case .look: return .look
@@ -271,7 +271,11 @@ public actor Pilot {
                 news.append(.failed(line.text, why: "Something else is in front now."))
                 return .look
             }
-            let step = step == .paste() ? .paste(text) : step
+            let step = switch step {
+            case .paste: Step.paste(text)
+            case .save(let name, _): Step.save(name, text)
+            default: step
+            }
             let summary = step.summary(in: plan.scene)
             tell(.doing(plan.careful.flatMap { $0.isEmpty ? nil : $0 } ?? summary, careful: plan.careful != nil))
             if plan.careful != nil {
@@ -285,7 +289,7 @@ public actor Pilot {
             plan.typed = 0
             if rest != .type("") || step == .type(""), let turn = try await act(rest, as: line.text, in: plan.scene) { return turn }
             news.append(.carriedOut(line.text))
-            if case .open = step { plan.isOutdated = true }
+            switch step { case .open, .save: plan.isOutdated = true; default: break }
         }
         return nil
     }

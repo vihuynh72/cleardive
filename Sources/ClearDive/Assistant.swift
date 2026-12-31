@@ -26,7 +26,7 @@ final class Assistant {
     private let desk: any WorkingDesk
     private let names: () -> [String], work: () -> [String]
     private let source: () -> any DriverSource, adviser: () -> (any DriverSource)?, finder: () -> Finder?
-    private let about: AboutMe
+    private let about: AboutMe, advice = Advice()
     private let tell: (NotchState, Duration?) -> Void
     private let log: WorkLog
     private let vocabulary: Words
@@ -134,9 +134,9 @@ final class Assistant {
     }
 
     private func start(on heard: Heard) -> Job {
-        let (events, tell) = AsyncStream<Pilot.Event>.makeStream(), advice = Advice(adviser()), finder = finder()
-        let ask: Pilot.Ask = { helper, question, picture in
-            guard helper == .finder else { return try await advice.answer(question, picture) }
+        let (events, tell) = AsyncStream<Pilot.Event>.makeStream(), adviser = adviser(), finder = finder()
+        let ask: Pilot.Ask = { [advice] helper, question, picture in
+            guard helper == .finder else { return try await advice.answer(question, picture, from: adviser) }
             guard let finder else { throw DriverError.missing("There is nobody who could look it up.") }
             let answer = try await finder.answer(question)
             return AsyncThrowingStream { $0.yield(answer); $0.finish() }

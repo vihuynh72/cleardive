@@ -20,6 +20,7 @@ private func read(_ answer: String) -> [Step?] {
         ("ask Sam Lee or Sam Ortiz?", .ask("Sam Lee or Sam Ortiz?", [])),
         ("ask Which Sam? | Sam Lee |Sam Ortiz", .ask("Which Sam?", ["Sam Lee", "Sam Ortiz"])), ("done Sent to Sam.", .done("Sent to Sam.")),
         ("done", .done("")), ("ignore", .ignore), ("heard Open VS Code", .heard("Open VS Code")), ("learn Cognee.", .learn("Cognee")),
+        ("save cat-cafe.html", .save("cat-cafe.html")), ("paste", .paste()),
         ("work Pit Stop: Add a night mode: all dark.", .work(project: "Pit Stop", wish: "Add a night mode: all dark.")),
     ] as [(String, Step)])
     func readsEveryStep(line: String, step: Step) {
@@ -68,7 +69,7 @@ private func read(_ answer: String) -> [Step?] {
     static func isHarmless(_ line: String) -> Bool {
         switch read(line).first ?? nil {
         case .none, .look, .careful, .say, .ask, .done, .ignore, .heard, .learn("NAME"), .type("TEXT"), .open("NAME"),
-             .work("PROJECT", "TEXT"), .consult(_, "QUESTION"), .remember("SUBJECT: FACT"), .paste: true
+             .work("PROJECT", "TEXT"), .consult(_, "QUESTION"), .remember("SUBJECT: FACT"), .paste, .save: true
         default: false
         }
     }
