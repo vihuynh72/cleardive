@@ -35,7 +35,7 @@ final class Assistant {
     var onEnd = {}
     private var relaxing: Task<Void, Never>?, changing: Task<Void, Error>?
     /// Everything that was said for the job, as it was understood.
-    private var said: [String] = []
+    private(set) var said: [String] = []
     /// What was asked for lately, and how it ended. "And the day after?" means nothing without it.
     private var earlier: [(time: Date, what: String)] = []
 

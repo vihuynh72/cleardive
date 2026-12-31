@@ -88,6 +88,21 @@ private final class PretendModel: DriverSource, Driver {
     }
 }
 
+/// Writes down what it was to say, and takes a moment for it.
+@MainActor private final class PretendMouth: Speaking {
+    var said: [String] = [], isSpeaking = false
+    func fetch() {}
+    func getReady() {}
+    func say(_ text: String) async {
+        said.append(text)
+        isSpeaking = true
+        for _ in 0..<40 where isSpeaking { try? await Task.sleep(for: .milliseconds(10)) }
+        isSpeaking = false
+    }
+    func hush() { isSpeaking = false }
+    func rest() {}
+}
+
 /// Everything real between the microphone and the mouse, which are both pretend.
 @MainActor private final class Stage {
     private final class PretendDesk: WorkingDesk {
@@ -127,7 +142,7 @@ private final class PretendModel: DriverSource, Driver {
         override func refresh() async -> Bool { false }
     }
 
-    let tape = Tape(), notch = NotchModel(), recorder = HandsTests.Recorder()
+    let tape = Tape(), notch = NotchModel(), recorder = HandsTests.Recorder(), mouth = PretendMouth()
     let setup: SetupGuide, jobs: Jobs
     private(set) var conversation: Conversation!
     private var desk: PretendDesk!, escape: (@MainActor () -> Void)?
@@ -152,6 +167,7 @@ private final class PretendModel: DriverSource, Driver {
             desk: { [weak self] in let desk = PretendDesk($0); self?.desk = desk; return desk },
             isAllowed: { true }, log: WorkLog(folder: folder), vocabulary: Words(file: folder.appending(path: "words.txt")),
             about: AboutMe(file: folder.appending(path: "about me.txt")), wakes: { wakes }, isLoud: { [weak self] in self?.isLoud == true },
+            mouth: { [mouth] in mouth },
             isNew: { _ in isNew }))
     }
 
@@ -335,6 +351,31 @@ private final class PretendModel: DriverSource, Driver {
         #expect(await stage.soon { stage.notch.state == .asleep } && stage.tape.isOpen)
         await stage.say("clear dive zoom in")
         #expect(await stage.soon { stage.notch.state == .command("⌘=") })
+    }
+
+    /// It says answers and questions, but not that something is done. What it says itself, it does not take for a request.
+    @Test func answersAloudWhoeverHasCalled() async {
+        let model = PretendModel { $0.hasPrefix("how") ? "done About an hour" : $0.hasPrefix("text") ? "ask Which Sam? | Sam Lee | Sam Ortiz" : "click #1\ndone Ok" }
+        let stage = Stage(model, wakes: true)
+        #expect(await stage.soon { stage.tape.isOpen })
+        await stage.say("clear dive open the comments")
+        #expect(await stage.soon { stage.done == 1 && stage.says == "Ok" } && stage.mouth.said == [])
+        await stage.say("how long does that take")
+        #expect(await stage.soon { stage.mouth.isSpeaking } && stage.mouth.said == ["About an hour"])
+        await stage.say("about an hour")
+        await stage.wait()
+        #expect(model.asked.withLock { $0 } == ["open the comments", "how long does that take"])
+        #expect(await stage.soon { !stage.mouth.isSpeaking })
+        try? await Task.sleep(for: .milliseconds(300))
+        await stage.say("text them")
+        #expect(await stage.soon { stage.mouth.said.last == "Which Sam? Sam Lee or Sam Ortiz?" })
+        // Whoever stands there and clicks can read.
+        stage.pressEscape()
+        #expect(await stage.soon { !stage.mouth.isSpeaking })
+        let near = Stage(PretendModel { _ in "done About an hour" })
+        await near.open()
+        await near.say("how long does that take")
+        #expect(await near.soon { near.says == "About an hour" } && near.mouth.said == [])
     }
 
     /// What a film says is no request, so each one needs the phrase while it plays.

@@ -21,6 +21,15 @@ public enum CommandMatcher {
         heard(trimmed(words(in: text, most: .max), start: fillers, end: fillers)) ?? ""
     }
 
+    /// Whether somebody wants to know something, and not only that something is done.
+    public static func isQuestion(_ text: String) -> Bool {
+        let asked = request(in: text).lowercased()
+        return text.contains("?") && !asked.isEmpty || questions.contains { asked == $0 || asked.hasPrefix($0 + " ") }
+    }
+
+    private static let questions = ["what", "whats", "what's", "how", "hows", "how's", "when", "where", "who", "whos", "who's", "which", "whose",
+                                    "why", "is", "are", "was", "were", "does", "do i", "do we", "did", "has", "have", "tell me"]
+
     private struct Reading {
         let command: Command
         /// Nothing that people usually say next would turn it into something else.

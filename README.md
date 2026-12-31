@@ -20,7 +20,7 @@ Everything else goes to an AI model, to Claude unless you choose another one: "o
 
 It asks for no confirmation. "Stop", Escape or a click on the notch ends it at any moment. The microphone closes when you click the notch again, or after 30 seconds without a word.
 
-You can also call it. Switch on "Listen for “Clear Dive”" under "Voice" in the menu, and "Clear Dive, open the top story" works from across the room, in one breath. After that the microphone stays open for what you say next. While a film or music plays, every request needs the phrase, because films talk too.
+You can also call it. Switch on "Listen for “Clear Dive”" under "Voice" in the menu, and "Clear Dive, open the top story" works from across the room, in one breath. After that the microphone stays open for what you say next. While a film or music plays, every request needs the phrase, because films talk too. When you have called it that way, it says answers aloud: "Clear Dive, how long does it take to drive to Santa Cruz?" The voice runs on your Mac as well.
 
 When you cannot talk, move the pointer onto the notch and click "Type instead". The three dots beside it open the menu, and so does a right-click on the notch.
 

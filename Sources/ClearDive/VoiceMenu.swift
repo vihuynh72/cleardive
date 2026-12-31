@@ -21,6 +21,10 @@ final class VoiceMenu: NSObject, NSMenuDelegate {
             UserDefaults.standard.set(!wakes, forKey: Listener.setting)
             doze()
         }
+        if wakes {
+            let isOn = Mouth.isWanted
+            menu.add("Answer aloud when called", isOn: isOn) { UserDefaults.standard.set(!isOn, forKey: Mouth.setting) }
+        }
         menu.addItem(.separator())
         let microphone = menu.addItem(withTitle: "Microphone", action: nil, keyEquivalent: "")
         microphone.badge = InputDevice.current.map { NSMenuItemBadge(string: $0.name.replacing(" Microphone", with: "")) }
