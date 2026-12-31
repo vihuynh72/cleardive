@@ -27,7 +27,7 @@ final class Assistant {
     private let names: () -> [String], work: () -> [String]
     private let source: () -> any DriverSource, adviser: () -> (any DriverSource)?, finder: () -> Finder?
     private let about: AboutMe, advice = Advice()
-    private let tell: (NotchState, Duration?) -> Void
+    private let tell: (NotchState) -> Void
     private let log: WorkLog
     private let vocabulary: Words
     private var job: Job?
@@ -46,7 +46,7 @@ final class Assistant {
     init(desk: any WorkingDesk, log: WorkLog = WorkLog(), vocabulary: Words = Words(), names: @escaping () -> [String],
          work: @escaping () -> [String] = { [] }, source: @escaping () -> any DriverSource,
          adviser: @escaping () -> (any DriverSource)? = { nil }, finder: @escaping () -> Finder? = { nil }, about: AboutMe = AboutMe(),
-         show: @escaping (NotchState, Duration?) -> Void) {
+         show: @escaping (NotchState) -> Void) {
         (self.desk, self.log, self.vocabulary) = (desk, log, vocabulary)
         (self.names, self.work) = (names, work)
         (self.source, self.adviser, self.finder, self.about) = (source, adviser, finder, about)
@@ -57,9 +57,9 @@ final class Assistant {
     /// Whether it cannot go on without an answer.
     var isAsking: Bool { if case .asking = state { isWorking } else { false } }
 
-    private func show(_ new: NotchState, _ time: Duration?) {
-        state = isWorking && time == nil && new != .listening ? new : nil
-        tell(new, time)
+    private func show(_ new: NotchState) {
+        state = isWorking && new.stay == nil && new != .listening ? new : nil
+        tell(new)
     }
 
     /// Called when somebody starts to speak, so that nothing has to start up once the request is there.
@@ -92,7 +92,7 @@ final class Assistant {
         if let job, job.isMeant {
             job.words = heard.text
             said.append(heard.text)
-            show(.working(request: "", step: ""), nil)
+            show(.working(request: "", step: ""))
             return _ = Task {
                 // It can have finished at this very moment.
                 guard await !job.pilot.hear(heard.text, or: heard.second) else { return }
@@ -102,7 +102,7 @@ final class Assistant {
         }
         let job = job ?? start(on: heard)
         (self.job, job.isMeant, said) = (job, true, [heard.text])
-        show(.working(request: "", step: ""), nil)
+        show(.working(request: "", step: ""))
         desk.begin()
         Task {
             // The correction has to come first, or the plan for the earlier words would be carried out.
@@ -115,7 +115,7 @@ final class Assistant {
     func hold() {
         guard let job, job.isMeant else { return }
         job.isMeant = false
-        show(.listening, nil)
+        show(.listening)
         Task { await job.pilot.hold() }
     }
 
@@ -170,27 +170,26 @@ final class Assistant {
         default: if request.isEmpty { request = words }
         }
         switch event {
-        case .looking: show(.working(request: request, step: step), nil)
+        case .looking: show(.working(request: request, step: step))
         case .doing(let what, _), .saying(let what):
             step = what
-            show(.working(request: request, step: step), nil)
+            show(.working(request: request, step: step))
         case .heard(let words):
             request = words
             said[said.count - 1] = words
-            show(.working(request: request, step: step), nil)
+            show(.working(request: request, step: step))
         case .learned(let name): vocabulary.learn(name)
         case .remembered(let fact, let said): about.remember(fact, said: said)
-        case .steppedBack: show(.steppedBack, nil)
-        case .asking(let question, let answers): show(.asking(([question] + answers).joined(separator: " ")), nil)
+        case .steppedBack: show(.steppedBack)
+        case .asking(let question, let answers): show(.asking(([question] + answers).joined(separator: " ")))
         // People also talk to each other, and nobody wants to read that on their screen.
-        case .ignored: show(.listening, nil)
-        // An answer stays for as long as it takes to read.
+        case .ignored: show(.listening)
         case .finished(let result):
             keep(result)
-            show(.did(result.isEmpty ? "Done" : result), .seconds(1.5 + 0.06 * Double(result.count)))
+            show(.did(result.isEmpty ? "Done" : result))
         case .failed(let reason):
             keep("It went wrong: \(reason)")
-            show(.trouble(reason), .seconds(6))
+            show(.trouble(reason))
         }
     }
 

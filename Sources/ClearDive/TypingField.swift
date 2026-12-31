@@ -5,7 +5,7 @@ import AppKit
 @MainActor
 final class TypingField: NSObject, NSTextViewDelegate, NSWindowDelegate {
     /// The edge is what stays free below the text, so that its lines stand as far apart as those above it.
-    static let rows = 3, edge: CGFloat = 13
+    static let rows = 3, edge: CGFloat = 9
     /// Gets what was typed, or nil when the person has left the field without it.
     var onEnd: (String?) -> Void = { _ in }
     let text = NSTextView(frame: CGRect(x: 0, y: 0, width: 240, height: 66))
@@ -17,9 +17,9 @@ final class TypingField: NSObject, NSTextViewDelegate, NSWindowDelegate {
         let lines = NSMutableParagraphStyle()
         (lines.minimumLineHeight, lines.maximumLineHeight) = (22, 22)
         (text.isRichText, text.drawsBackground, text.allowsUndo) = (false, false, true)
-        (text.font, text.textColor, text.insertionPointColor) = (NotchFace.font, NSColor(Ink.ink), NSColor(Ink.ink))
+        (text.font, text.textColor, text.insertionPointColor) = (Ink.main, NSColor(Ink.ink), NSColor(Ink.ink))
         text.defaultParagraphStyle = lines
-        text.typingAttributes = [.font: NotchFace.font, .foregroundColor: NSColor(Ink.ink), .paragraphStyle: lines]
+        text.typingAttributes = [.font: Ink.main, .foregroundColor: NSColor(Ink.ink), .paragraphStyle: lines]
         text.textContainer?.lineFragmentPadding = 0
         (text.isVerticallyResizable, text.autoresizingMask, text.delegate) = (true, .width, self)
         text.setAccessibilityLabel("What Clear Dive should do")

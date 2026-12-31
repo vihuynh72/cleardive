@@ -1,84 +1,154 @@
 import CoreGraphics
 
-/// What the notch says in one state, broken into lines that fit.
+/// What the notch says in one state: lines that fit, and where each of them stands. Heights are counted from the lower edge of
+/// the closed notch, and widths from the left edge of the words.
 public struct NotchCopy: Equatable, Sendable {
-    public enum Look: Sendable {
-        case plain
-        /// Our own labels, and what is no longer the point.
-        case quiet
-    }
+    /// The faces of the type, for whoever measures it.
+    public enum Face: Sendable { case main, quiet }
 
-    public struct Line: Equatable, Sendable {
-        public let text: String
-        public let look: Look
-        public let width: CGFloat
-    }
-
-    public private(set) var lines: [Line] = []
-
-    /// `earlier` are the states before this one, oldest first. `news` is how the work stands that goes on by itself. `room` is
-    /// how wide a line may be, by the measure of `width`.
-    public init(_ state: NotchState, after earlier: [NotchState] = [], news: [String] = [], room: CGFloat, width: (String) -> CGFloat) {
-        func lines(_ text: String, _ look: Look = .plain, most: Int = 1) -> [Line] {
-            Self.wrap(text, room: room, most: most, width: width).map { Line(text: $0, look: look, width: width($0)) }
+    public struct Row: Equatable, Sendable {
+        public enum Kind: Equatable, Sendable {
+            /// What it is about, and the same while it does not count.
+            case main, grey
+            /// More about it.
+            case quiet
         }
-        switch state {
-        case .asleep, .setup, .listening, .loading(1): break
-        case .peek: self.lines = lines("Click to talk") + lines("Right-click to type", .quiet) + news.flatMap { lines($0) }
-        case .halfway: self.lines = lines("Click to finish the setup")
-        case .typing(""): self.lines = lines("Type, then press Return", .quiet)
-        case .typing(let question): self.lines = lines(question, .quiet, most: 3)
-        case .loading: self.lines = lines("Getting ready to listen", .quiet)
-        case .working(let request, ""): self.lines = lines(request, most: 3)
-        case .working(let request, let step): self.lines = lines(request, .quiet) + lines(step)
-        case .did(let what): self.lines = (Self.request(in: earlier).map { lines($0, .quiet) } ?? []) + lines(what, most: 5)
-        case .stopped: self.lines = lines("Stopped")
-        case .missed(let words): self.lines = lines(words.trimmingSuffix(while: { "?.".contains($0) }), .quiet, most: 2)
-        case .steppedBack: self.lines = lines("Your turn") + lines("I go on when you pause", .quiet)
-        case .asking(let question): self.lines = lines(question, most: 4)
-        case .reading(let say, let heard, _): self.lines = lines(say) + lines(heard.isEmpty ? "Read it aloud" : heard, .quiet)
-        case .trouble(let why):
-            // First what is wrong, then what to do about it.
-            let end = why.firstRange(of: ". ").map { why.index(after: $0.lowerBound) } ?? why.endIndex
-            self.lines = lines(String(why[..<end]), most: 3) + lines(String(why[end...]), .quiet, most: 3)
-        }
+
+        public let kind: Kind, text: String, width: CGFloat
+        /// Where the letters stand.
+        public let y: CGFloat
     }
 
-    /// The request that the AI was working on until now, so that its answer can stand under it.
-    private static func request(in earlier: [NotchState]) -> String? {
-        for state in earlier.reversed() {
-            switch state {
-            case .working(let request, _): return request
-            case .steppedBack, .asking: continue
-            default: return nil
+    public private(set) var rows: [Row] = []
+    /// How far along it is, beside the camera.
+    public private(set) var figure = ""
+    /// How far the open notch reaches below the closed one.
+    public private(set) var height: CGFloat = 0
+
+    /// `news` is how the work stands that goes on by itself. `room` is how wide a line may be, by the measure of `width`.
+    public init(_ state: NotchState, news: [String] = [], room: CGFloat, width: (String, Face) -> CGFloat) {
+        var y: CGFloat = 0, below: CGFloat = 0
+        func add(_ text: String, _ kind: Row.Kind = .main, most: Int = 1) {
+            let isQuiet = kind == .quiet
+            for line in Self.wrap(text, room: room, most: most, width: { width($0, isQuiet ? .quiet : .main) }) {
+                y += isQuiet ? 19 : y == 0 ? 21 : 22
+                below = isQuiet ? 13 : 14
+                rows.append(Row(kind: kind, text: line, width: width(line, isQuiet ? .quiet : .main), y: y))
             }
         }
-        return nil
+        /// Two sentences stand on two lines.
+        func addQuiet(_ text: String) {
+            for part in width(text, .quiet) <= room ? [text] : Self.sentences(in: text) {
+                add(part, .quiet, most: 3 - rows.count { $0.kind == .quiet })
+            }
+        }
+
+        switch state {
+        case .asleep, .listening, .loading(1): break
+        // The card has its own words.
+        case .setup: height = 90
+        case .peek:
+            add("Click to talk")
+            add("Right-click to type", .quiet)
+            for line in news { add(line, .quiet) }
+        case .halfway: add("Click to finish the setup")
+        case .typing(let question):
+            if question.isEmpty { add("Type, then press Return", .quiet) } else { add(question, most: 3) }
+            // The field.
+            y += 3 * 22
+            below = 14
+        case .loading(let part):
+            add("Getting ready to listen")
+            figure = "\(Int(part * 100)) %"
+        case .working(let request, let step):
+            add(Self.tidy(request), most: 2)
+            add(step, .quiet)
+        case .steppedBack:
+            add("Your turn")
+            add("I go on when you pause", .quiet)
+        case .asking(let question): add(question, most: 4)
+        case .did(let text): add(Self.tidy(text), most: 5)
+        case .stopped: add("Stopped")
+        case .missed(let words): add(words.trimmingSuffix { "?.".contains($0) }, .grey, most: 2)
+        case .reading(let say, let heard, let progress):
+            add(say, most: 2)
+            add(heard.isEmpty ? "Read it aloud" : heard, .quiet)
+            figure = progress
+        case .trouble(let why):
+            let parts = Self.sentences(in: why)
+            add(Self.tidy(parts.first ?? ""), most: 3)
+            addQuiet(Self.tidy(parts.dropFirst().joined(separator: " ")))
+        }
+        if y > 0 { height = y + below }
     }
 
-    /// At most `most` lines. What does not fit ends in an ellipsis.
+    // MARK: Numbers
+
+    /// "12 s", "1:04" or "2 h 10", and nothing in the first second.
+    public static func clock(_ seconds: Double) -> String {
+        let all = Int(seconds)
+        func pair(_ large: Int, _ sign: String, _ small: Int) -> String { "\(large)\(sign)\(small < 10 ? "0" : "")\(small)" }
+        return switch all {
+        case ..<1: ""
+        case ..<60: "\(all) s"
+        case ..<3600: pair(all / 60, ":", all % 60)
+        default: pair(all / 3600, " h ", all / 60 % 60)
+        }
+    }
+
+    /// The same for what is over, with tenths where it took less than ten seconds.
+    public static func took(_ seconds: Double) -> String { seconds < 9.95 ? "\((seconds * 10).rounded() / 10) s" : clock(seconds) }
+
+    // MARK: Words
+
+    private static func sentences(in text: String) -> [String] {
+        let parts = text.split(separator: ". ")
+        return parts.enumerated().map { $0 < parts.count - 1 ? "\($1)." : String($1) }
+    }
+
+    /// A sentence that stands alone has no full stop, unless it ends with one like "9 p.m.".
+    private static func tidy(_ text: String) -> String {
+        guard text.hasSuffix("."), !text.contains(". "), text.split(separator: " ").last?.dropLast().contains(".") == false else { return text }
+        return String(text.dropLast())
+    }
+
+    /// At most `most` lines, and as narrow as that many lines allow, so that no word stands alone on the last one.
     static func wrap(_ text: String, room: CGFloat, most: Int, width: (String) -> CGFloat) -> [String] {
+        var best = fill(text, room: room, most: most, width: width)
+        guard best.count > 1 else { return best }
+        for narrow in stride(from: room - 6, through: room * 0.55, by: -6) {
+            let next = fill(text, room: narrow, most: best.count, width: width)
+            guard next.count == best.count, next.joined(separator: " ") == best.joined(separator: " ") else { break }
+            best = next
+        }
+        return best
+    }
+
+    /// Fills one line after the other. What does not fit ends in an ellipsis.
+    private static func fill(_ text: String, room: CGFloat, most: Int, width: (String) -> CGFloat) -> [String] {
         var lines: [String] = []
         for word in text.split(whereSeparator: \.isWhitespace) {
             if let last = lines.last, width("\(last) \(word)") <= room {
                 lines[lines.count - 1] = "\(last) \(word)"
             } else if lines.count < most {
-                lines.append(width(String(word)) <= room ? String(word) : shorten(word, room: room, width: width))
+                lines.append(shorten(word, room: room, width: width))
             } else {
-                lines[most - 1] = shorten(lines[most - 1][...], room: room, width: width)
+                if let last = lines.popLast() { lines.append(shorten("\(last) \(word)", room: room, width: width)) }
                 break
             }
         }
         return lines
     }
 
-    /// Ends in an ellipsis: after a whole word where there is one, or in the middle of a word that is too long by itself.
+    /// What does not fit ends in an ellipsis: after a whole word where there is one, or in the middle of a word that is too long
+    /// by itself.
     private static func shorten(_ line: Substring, room: CGFloat, width: (String) -> CGFloat) -> String {
+        guard width(String(line)) > room else { return String(line) }
         var rest = line
         while !rest.isEmpty, width("\(rest)…") > room {
             if let space = rest.lastIndex(of: " ") { rest = rest[..<space] } else { rest.removeLast() }
         }
-        return rest.hasSuffix("…") ? String(rest) : rest.trimmingSuffix(while: { ",;:.".contains($0) }) + "…"
+        return rest.trimmingSuffix { ",;:.…".contains($0) } + "…"
     }
 }
 

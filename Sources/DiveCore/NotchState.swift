@@ -53,4 +53,15 @@ public enum NotchState: Equatable, Sendable {
         default: false
         }
     }
+
+    /// How long it stays before it makes room again: for as long as it takes to read. Nil for what stays until something happens.
+    public var stay: Duration? {
+        switch self {
+        case .did(let text): .seconds(max(2.5, 1.5 + 0.06 * Double(text.count)))
+        case .stopped: .seconds(1.5)
+        case .missed: .milliseconds(700)
+        case .trouble(let text): .seconds(3 + 0.06 * Double(text.count))
+        default: nil
+        }
+    }
 }

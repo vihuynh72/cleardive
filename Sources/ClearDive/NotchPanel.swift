@@ -18,7 +18,7 @@ final class NotchModel: ObservableObject {
     var level: (Double) -> Double = { _ in 0 }
 
     /// What the notch says from now on. While the corner is on its way home with it, the notch still shows what was before.
-    private(set) var copy = NotchCopy(.asleep, room: 0) { _ in 0 }
+    private(set) var copy = NotchCopy(.asleep, room: 0) { _, _ in 0 }
     private lazy var events = [NotchMoment.Event(at: 0, state: .asleep, copy: copy, isCornerOut: false)]
     /// Whether something moves. Only then it is drawn with every frame of the screen.
     @Published private(set) var isMoving = false
@@ -33,7 +33,7 @@ final class NotchModel: ObservableObject {
     }
 
     /// The place that reacts to the pointer: the black shape once nothing moves any more, and the whole notch while it sleeps.
-    var size: CGSize { state == .asleep ? layout.closed : NotchFace.size(of: state, lines: copy.lines.count, in: layout) }
+    var size: CGSize { state == .asleep ? layout.closed : NotchFace.size(of: state, copy, in: layout) }
 
     /// Where the corner is, counted from the top left as in events. The cursor leaves from here, and comes home to where the
     /// corner belongs in the shape that the notch will have then.
@@ -43,13 +43,13 @@ final class NotchModel: ObservableObject {
     }
 
     var spoken: String {
-        let lines = copy.lines.map(\.text)
+        let lines = copy.rows.map(\.text)
         guard lines.isEmpty else { return lines.joined(separator: ", ") }
         return state.isUnderway ? "thinking" : state.mayHear ? "listening" : "asleep"
     }
 
     private func note() {
-        copy = NotchCopy(state, after: events.map(\.state), news: news, room: NotchFace.room(in: layout.closed), width: NotchFace.width)
+        copy = NotchCopy(state, news: news, room: NotchFace.room(in: layout.closed), width: NotchFace.width)
         guard isCornerOut, state.comesWithTheCorner, events.last!.state != state else { return draw() }
         // In case it does not come.
         waiting = waiting ?? Task {

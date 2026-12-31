@@ -31,7 +31,7 @@ final class VoiceCheck {
         guard !isOver else {
             return .did("\(results.count(where: \.isRight)) of \(results.count) understood")
         }
-        return .reading(say: commands[results.count].say, heard: heard, progress: "\(results.count + 1)/\(commands.count)")
+        return .reading(say: commands[results.count].say, heard: heard, progress: "\(results.count + 1) of \(commands.count)")
     }
 
     var isOver: Bool { results.count == commands.count }

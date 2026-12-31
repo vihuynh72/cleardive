@@ -152,6 +152,9 @@ private final class PretendModel: DriverSource, Driver {
 
     var done: Int { desk.done.count }
     var isWatching: Bool { desk.isWatching }
+    /// The first line on the notch.
+    var says: String? { notch.copy.rows.first?.text }
+    var isThinking: Bool { notch.state == .working(request: "", step: "") }
 
     func open() async {
         conversation.toggle()
@@ -184,7 +187,7 @@ private final class PretendModel: DriverSource, Driver {
         let stage = Stage(click)
         await stage.open()
         await stage.say("open the comments")
-        #expect(await stage.soon { stage.done == 1 && stage.notch.state == .did("Ok") })
+        #expect(await stage.soon { stage.done == 1 && stage.says == "Ok" })
         await stage.tape.play(Voice.noise + Voice.silence(3))
         await stage.wait()
         #expect(stage.done == 1 && !stage.isWatching)
@@ -205,9 +208,9 @@ private final class PretendModel: DriverSource, Driver {
         let slow = PretendModel(thinking: .milliseconds(400)) { _ in "click #1\ndone Ok" }, stage = Stage(slow)
         await stage.open()
         await stage.say("open the comments", 1.7)
-        #expect(await stage.soon { stage.notch.state == .working(request: "", step: "") })
+        #expect(await stage.soon { stage.isThinking })
         byClick ? stage.conversation.toggle() : stage.pressEscape()
-        #expect(await stage.soon { stage.notch.state == .stopped })
+        #expect(await stage.soon { stage.says == "Stopped" })
         // The click and the key can be heard as well.
         await stage.tape.play(Voice.noise + Voice.silence(3))
         try? await Task.sleep(for: .milliseconds(500))
@@ -250,7 +253,7 @@ private final class PretendModel: DriverSource, Driver {
         // The pause makes the old model think about the beginning.
         await stage.say("switch to", 0.6)
         await stage.say("haiku")
-        #expect(await stage.soon { stage.notch.state == .did("Switched to haiku") || stage.notch.state == .did("Switched to Haiku 5.5") })
+        #expect(await stage.soon { stage.says == "Switched to Haiku 5.5" })
         await stage.say("open the comments")
         #expect(await stage.soon { stage.done == 1 })
     }
@@ -296,13 +299,13 @@ private final class PretendModel: DriverSource, Driver {
         stage.conversation.type()
         #expect(stage.notch.state == .typing("Which one?"))
         stage.conversation.take(typed: "the first")
-        #expect(await stage.soon { stage.done == 1 && stage.notch.state == .did("Ok") })
+        #expect(await stage.soon { stage.done == 1 && stage.says == "Ok" })
         #expect(await stage.soon { stage.notch.state == .asleep })
         #expect(!stage.tape.isOpen)
 
         stage.conversation.type()
         stage.conversation.take(typed: "zoom in")
-        #expect(await stage.soon { stage.notch.state == .did("Pressed ⌘=") })
+        #expect(await stage.soon { stage.says == "Pressed ⌘=" })
         #expect(await stage.soon { stage.notch.state == .asleep })
         stage.conversation.type()
         stage.conversation.type()
@@ -331,11 +334,11 @@ private final class PretendModel: DriverSource, Driver {
         let slow = PretendModel(thinking: .seconds(1)) { _ in "click #1\ndone Ok" }, stage = Stage(slow)
         await stage.open()
         await stage.say("open the comments")
-        #expect(await stage.soon { stage.notch.state == .working(request: "", step: "") })
+        #expect(await stage.soon { stage.isThinking })
         stage.conversation.type()
         #expect(await stage.soon { !stage.tape.isOpen })
         stage.conversation.take(typed: "the second ones")
-        #expect(await stage.soon { stage.done == 1 && stage.notch.state == .did("Ok") })
+        #expect(await stage.soon { stage.done == 1 && stage.says == "Ok" })
         #expect(slow.asked.withLock { $0 } == ["open the comments", "the second ones"])
     }
 
@@ -351,7 +354,7 @@ private final class PretendModel: DriverSource, Driver {
         let stage = Stage(click)
         await stage.open()
         await stage.say("scroll down a bit and zoom in")
-        #expect(await stage.soon { stage.notch.state == .did("Pressed ⌘=") })
+        #expect(await stage.soon { stage.says == "Pressed ⌘=" })
         #expect(click.asked.withLock { $0 } == [])
     }
 
@@ -360,7 +363,7 @@ private final class PretendModel: DriverSource, Driver {
         await stage.open()
         await stage.say("okay")
         await stage.say("open the comments")
-        #expect(await stage.soon { stage.notch.state == .working(request: "", step: "") })
+        #expect(await stage.soon { stage.isThinking })
         await stage.say("okay thanks")
         #expect(await stage.soon { stage.done == 1 })
         #expect(slow.asked.withLock { $0 } == ["open the comments"])
@@ -371,7 +374,7 @@ private final class PretendModel: DriverSource, Driver {
         await stage.open()
         await stage.say("open the comments", 1.7)
         await stage.say("stop")
-        #expect(await stage.soon { stage.notch.state == .stopped })
+        #expect(await stage.soon { stage.says == "Stopped" })
         try? await Task.sleep(for: .milliseconds(500))
         #expect(stage.done == 0)
     }

@@ -47,9 +47,9 @@ import Testing
         model.isCornerOut = true
         let work = NotchState.working(request: "Open it", step: "")
         model.state = work
-        #expect(model.corner.origin == CGPoint(x: 129, y: 51))
+        #expect(model.corner.origin == CGPoint(x: 129, y: 48))
         model.state = .did("One line, and then another one that is as long as the first")
-        #expect(shown() == work && model.corner.minY > 51)
+        #expect(shown() == work && model.corner.minY > 48)
         model.isCornerOut = false
         #expect(shown() == model.state)
 
