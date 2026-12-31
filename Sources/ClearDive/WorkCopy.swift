@@ -4,7 +4,7 @@ import Foundation
 /// A copy of a project in which a session of Claude Code works. The project itself stays as it is, until its person takes
 /// the result over from a branch.
 struct WorkCopy: Sendable {
-    struct Failure: LocalizedError {
+    struct Failure: LocalizedError, Equatable {
         let errorDescription: String?
     }
 
@@ -21,26 +21,22 @@ struct WorkCopy: Sendable {
         + "{ git config user.email >/dev/null || git config user.email clear-dive@localhost; }"
 
     /// Begins with the project as it is now, or with what the job has brought there already. What the person has not committed
-    /// yet comes along as a commit of its own. It is made with a list of files of our own, so that nothing changes in theirs,
-    /// and without keys.
+    /// yet comes along as a commit of its own.
     func make() async throws {
         if isNew, !FileManager.default.fileExists(atPath: project.path) {
             try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
             try await git("init --quiet && \(Self.signing) && git commit --quiet --allow-empty --message Begin", in: project)
         }
         // Under another name until it is whole, because the app can be closed meanwhile.
-        let around = folder.deletingLastPathComponent().appendingPathExtension("new"), list = around.appending(path: "index")
+        let around = folder.deletingLastPathComponent().appendingPathExtension("new")
         let whole = folder, folder = around.appending(path: folder.lastPathComponent)
         try? FileManager.default.removeItem(at: around)
         try FileManager.default.createDirectory(at: around, withIntermediateDirectories: true)
+        let tree = try await tree()
         let start = try await git("""
-            rev-parse --verify --quiet refs/heads/\(branch) || { \
-            git rev-parse --verify --quiet HEAD^{commit} > /dev/null && { cp "$(git rev-parse --git-path index)" \(list.quoted) 2> /dev/null; \
-            export GIT_INDEX_FILE=\(list.quoted) && git add --all -- . ':(exclude,glob)**/.env*' ':(exclude).claude/worktrees' && \
-            tree=$(git write-tree) && if [ $tree = $(git rev-parse HEAD^{tree}) ]; then git rev-parse HEAD
-            else git commit-tree -p HEAD -m 'Unfinished changes' $tree; fi; }; }
+            rev-parse --verify --quiet refs/heads/\(branch) || { [ \(tree) = $(git rev-parse HEAD^{tree}) ] && git rev-parse HEAD; } \
+            || git commit-tree -p HEAD -m '\(Self.unfinished)' \(tree)
             """, in: project).split(separator: "\n").last ?? ""
-        try? FileManager.default.removeItem(at: list)
         // Without a way back to where it came from, so that nothing can be pushed there. A project with a cut-off history gives
         // away only what is on a branch.
         try await git("""
@@ -89,6 +85,47 @@ struct WorkCopy: Sendable {
     /// Whether the project has the result already, or the person has thrown it away.
     var isIn: Bool {
         get async { await Shell.run("git merge-base --is-ancestor refs/heads/\(branch) HEAD", in: project, limit: .seconds(20)).code != 1 }
+    }
+
+    private static let unfinished = "Unfinished changes"
+
+    /// The project as it is now, with what is not committed yet and without keys, as git keeps it. It is made with a list of
+    /// files of our own, so that nothing changes in theirs.
+    private func tree() async throws -> Substring {
+        let list = FileManager.default.temporaryDirectory.appending(path: "clear-dive-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: list) }
+        return try await git("""
+            rev-parse --verify --quiet HEAD^{commit} > /dev/null && { cp "$(git rev-parse --git-path index)" \(list.quoted) 2> /dev/null; \
+            export GIT_INDEX_FILE=\(list.quoted) && git add --all -- . ':(exclude,glob)**/.env*' ':(exclude).claude/worktrees' && git write-tree; }
+            """, in: project).split(separator: "\n").last ?? ""
+    }
+
+    /// Takes the result over into what the person has in front of them. Git does that only when nothing of theirs gets lost.
+    /// Returns the files that both have changed. Then everything is as it was.
+    func putIn() async throws -> [String] {
+        let tree = try await tree()
+        // What they had not committed at the start is the first commit of the branch. While it is still the same, that commit
+        // takes its place.
+        try await git("""
+            rev-parse --verify --quiet refs/heads/\(branch) > /dev/null && first=$(git rev-list --reverse HEAD..\(branch) | head -n 1) && \
+            if [ -n "$first" ] && [ "$(git log -1 --format=%s $first)" = '\(Self.unfinished)' ] && [ $(git rev-parse $first^) = $(git rev-parse HEAD) ] \
+            && [ \(tree) = $(git rev-parse $first^{tree}) ]; then git reset --quiet --soft $first && git reset --quiet; fi
+            """, in: project)
+        do { try await git("merge --quiet --no-edit \(branch)", in: project) } catch {
+            let both = try await git("diff --name-only --diff-filter=U", in: project).split(separator: "\n").map(String.init)
+            guard !both.isEmpty else { throw Failure(errorDescription: "Commit your own changes in \(project.lastPathComponent) first") }
+            try await git("merge --abort", in: project)
+            return both
+        }
+        return []
+    }
+
+    /// Lets the session see what the project is by now. It comes in a file, because nothing that a git of ours does in the copy
+    /// may start what the session has planted there.
+    func fetchTheirs() async throws {
+        let file = folder.appending(path: ".git/theirs")
+        try await git("bundle create --quiet \(file.quoted) HEAD", in: project)
+        try await git("fetch --quiet --no-tags .git/theirs +HEAD:\(Job.theirs)", in: folder, isFenced: true)
     }
 
     enum Arrival: Equatable {

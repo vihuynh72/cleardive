@@ -126,4 +126,32 @@ import Testing
         let nowhere = WorkCopy(project: base, folder: base.appending(path: "copy"), branch: "x")
         await #expect(throws: WorkCopy.Failure.self) { try await nowhere.make() }
     }
+
+    /// Left in the evening, and still there in the morning.
+    @Test func putsTheResultInOverUnfinishedWork() async throws {
+        try write("two\n", "a.txt")
+        try write("new\n", "c.txt")
+        try await copy.make()
+        try write("three\n", "a.txt", in: copy.folder)
+        try await copy.keep("Go on")
+        _ = await copy.bringHome()
+        #expect(try await copy.putIn() == [])
+        #expect(await run("cat a.txt c.txt; git status --short; git log --format=%s", in: project) == "three\nnew\nGo on\nUnfinished changes\nstart\n")
+        #expect(await copy.isIn)
+    }
+
+    /// The person has gone on in the meantime. Whatever git cannot do by itself leaves everything as it was.
+    @Test func losesNothingOfThePerson() async throws {
+        try await copy.make()
+        try write("ours\n", "a.txt", in: copy.folder)
+        try await copy.keep("Ours")
+        _ = await copy.bringHome()
+        try write("open\n", "a.txt")
+        await #expect(throws: WorkCopy.Failure(errorDescription: "Commit your own changes in project first")) { try await copy.putIn() }
+        await run("git commit -q -a -m Theirs", in: project)
+        #expect(try await copy.putIn() == ["a.txt"])
+        #expect(await run("cat a.txt; git status --short; git log -1 --format=%s", in: project) == "open\nTheirs\n")
+        try await copy.fetchTheirs()
+        #expect(await run("git log -1 --format=%s refs/clear-dive/theirs", in: copy.folder) == "Theirs\n")
+    }
 }

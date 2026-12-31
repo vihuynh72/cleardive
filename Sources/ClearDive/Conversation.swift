@@ -611,6 +611,8 @@ extension JobRunner {
     var result: NotchState {
         let job = record.job, time = record.ended?.timeIntervalSince(record.began)
         let proof = job.checks.isEmpty ? "" : "\(job.passing) of \(job.checks.count) checks pass"
+        if record.isIn == true { return .did("\(name) has it now", proof: "Nothing was pushed") }
+        if let note = record.note { return .did("\(name) is done", proof: "\(proof). \(note)", took: time) }
         return switch job.state {
         case .stuck(let why): .trouble("\(name) is stuck. \(why)", after: time)
         case .stopped: .did("\(name) has stopped", proof: proof)

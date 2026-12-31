@@ -398,4 +398,23 @@ import Testing
         await run("git merge -q clear-dive/gallery")
         #expect(await runner.isIn)
     }
+
+    /// Both have changed the same line. The job brings that together, and its checks still have to hold.
+    @Test func fitsItselfToWhatThePersonHasDone() async throws {
+        let runner = try job("""
+            1) \(Self.plan) ;;
+            2) echo gallery >> a.txt; echo sun.jpg > photos.txt; report "Added both" ;;
+            3) git merge -q refs/clear-dive/theirs; printf 'text\\ngallery\\nmine\\n' > a.txt; git commit -q -a -m "Merge yours"; report "Merged" ;;
+            """)
+        runner.start()
+        #expect(await soon { runner.isOver })
+        await run("echo mine >> a.txt && git commit -q -a -m Mine")
+        await runner.putIn()
+        #expect(runner.record.wantsIn == true && !runner.isOver)
+        #expect(await soon { runner.isOver })
+        #expect(text("orders").contains("Both have changed: a.txt") && runner.record.job.state == .done)
+        await runner.putIn()
+        #expect(runner.record.isIn == true && runner.news == "project has it now. Nothing was pushed")
+        #expect(await run("cat a.txt photos.txt; git status --short") == "text\ngallery\nmine\nsun.jpg\n")
+    }
 }
