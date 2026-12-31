@@ -1,0 +1,110 @@
+import DiveCore
+import Foundation
+
+/// The jobs that go on by themselves in the person's projects, and those that are over.
+@MainActor
+final class Jobs {
+    /// The newest last.
+    private(set) var runners: [JobRunner] = []
+    var onChange: () -> Void = {}
+    /// Called once for each job, when it is over.
+    var onEnd: (JobRunner) -> Void = { _ in }
+
+    private let folder: URL
+    private let projects: () -> [Project]
+    private let parts: JobRunner.Parts
+
+    init(folder: URL = .applicationSupportDirectory.appending(path: "Clear Dive/jobs"), projects: @escaping () -> [Project] = { Project.all() },
+         parts: JobRunner.Parts = .init()) {
+        (self.folder, self.projects, self.parts) = (folder, projects, parts)
+    }
+
+    var going: [JobRunner] { runners.filter { !$0.isOver } }
+
+    /// Goes on with what was going on when the app was closed.
+    func resume() {
+        let folders = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        for runner in folders.compactMap({ JobRunner(in: $0, parts: parts) }).sorted(by: { $0.record.began < $1.record.began }) { add(runner) }
+    }
+
+    /// The app quits. What is going on goes on without it.
+    func leave() { for runner in runners { runner.leave() } }
+
+    /// More than that at a time, and the Mac is of no use to the person any more.
+    private static let most = 3
+    /// In gigabytes. A build can take several, and a full disk harms more than this work.
+    private static let leastSpace = 10
+
+    /// Begins to work on a project, by the name that the person gives it, or ends that work when the wish is "stop".
+    /// What it throws is in words for the model, which may know better which project is meant.
+    func work(on name: String, _ wish: String) throws {
+        let all = projects()
+        guard let project = Project.named(name, in: all) else {
+            let list = all.prefix(30).map { $0.names.count > 1 ? "\($0.names[0]) (\($0.names[1]))" : $0.names[0] }
+            throw DeskError.refused("There is no project called \"\(name)\". There are: \(list.joined(separator: ", ")).")
+        }
+        let called = project.names[0], runner = going.first { $0.record.project == project.folder }
+        if wish.lowercased() == "stop" {
+            guard let runner else { throw DeskError.refused("No work is going on in \(called).") }
+            Task { await runner.stop() }
+            return
+        }
+        guard runner == nil else { throw DeskError.refused("Work is going on in \(called) already. To end it: work \(called): stop") }
+        guard going.count < Self.most else { throw DeskError.refused("Work is going on in \(Self.most) projects already, which is the most at a time.") }
+        let free = (try? URL.homeDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage) ?? .max
+        guard free / 1_000_000_000 >= Self.leastSpace else {
+            throw DeskError.refused("Only \(free / 1_000_000_000) GB are free on this Mac, and the work needs \(Self.leastSpace).")
+        }
+        let time = Date.now.formatted(.verbatim("\(month: .twoDigits)\(day: .twoDigits)-\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased))\(minute: .twoDigits)\(second: .twoDigits)", timeZone: .current, calendar: .current))
+        let words = wish.lowercased().split { !($0.isASCII && ($0.isLetter || $0.isNumber)) }.prefix(5).joined(separator: "-").prefix(40)
+        add(JobRunner(Job(words: wish), project: project.folder, branch: "clear-dive/\(words)-\(time)", in: folder.appending(path: "\(called)-\(time)"), parts: parts))
+    }
+
+    /// Forgets one that is over. The branch with its result stays in the project.
+    func remove(_ runner: JobRunner) {
+        guard runner.isOver else { return }
+        runners.removeAll { $0 === runner }
+        try? FileManager.default.removeItem(at: runner.folder)
+        onChange()
+    }
+
+    func stopAll() { for runner in going { Task { await runner.stop() } } }
+
+    private func add(_ runner: JobRunner) {
+        runners.append(runner)
+        // One that is over may still have something to bring home.
+        runner.start()
+        guard !runner.isOver else { return }
+        runner.onChange = { [weak self, weak runner] in
+            guard let self, let runner else { return }
+            onChange()
+            guard runner.isOver else { return }
+            runner.onChange = {}
+            onEnd(runner)
+        }
+        onChange()
+    }
+
+    /// What the notch says when somebody asks. Without anything going on it is about the last one.
+    var news: String {
+        guard !going.isEmpty else { return runners.last?.news ?? "No work is going on" }
+        return going.map(\.news).joined(separator: ", ")
+    }
+}
+
+extension JobRunner {
+    var name: String { record.project.lastPathComponent }
+
+    /// How it stands, in a few words.
+    var news: String {
+        let checks = "\(record.job.passing) of \(record.job.checks.count)"
+        if let end = record.pausedUntil { return "\(name): pause until \(end.formatted(.dateTime.weekday().hour().minute()))" }
+        return switch record.job.state {
+        case .planning: "\(name): finding out what has to be true"
+        case .working: "\(name): \(checks)"
+        case .done: "\(name) is done, \(checks)"
+        case .stuck: record.job.checks.isEmpty ? "\(name) is stuck" : "\(name) is stuck at \(checks)"
+        case .stopped: "\(name) has stopped" + (record.job.checks.isEmpty ? "" : " at \(checks)")
+        }
+    }
+}

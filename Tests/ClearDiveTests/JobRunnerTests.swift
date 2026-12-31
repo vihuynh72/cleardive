@@ -132,6 +132,16 @@ import Testing
         #expect(text("starts").contains("--resume") && text("orders").contains("cut off") && text("orders").contains("Overloaded"))
     }
 
+    @Test func givesUpWhenNothingGetsThrough() async throws {
+        let runner = try job("""
+            1) \(Self.plan) ;;
+            *) trouble "Not signed in" ;;
+            """)
+        runner.start()
+        #expect(await soon { runner.isOver })
+        #expect(runner.record.job.state == .stuck("Claude Code does not get through: Not signed in"))
+    }
+
     /// git leaves a branch alone that the person is looking at.
     @Test func bringsTheRestHomeOnceThePersonHasLeftTheBranch() async throws {
         let runner = try job("""
@@ -160,5 +170,36 @@ import Testing
         #expect(await soon { runner.isOver })
         #expect(runner.record.job.state == .done && Date.now.timeIntervalSince1970 >= Double(end))
         #expect(text("starts").contains("--resume") && runner.record.job.orders == 1)
+    }
+
+    @Test func stopsWhenThePersonSaysSo() async throws {
+        let runner = try job("""
+            1) \(Self.plan) ;;
+            2) echo gallery >> a.txt; report "Added a gallery" ;;
+            3) echo half > photos.txt ;;
+            """)
+        runner.start()
+        #expect(await soon { runner.record.job.orders == 2 && runner.record.isWaiting })
+        await runner.stop()
+        #expect(runner.record.job.state == .stopped && runner.record.commits == 1)
+        #expect(await run("git show clear-dive/gallery:a.txt; git show clear-dive/gallery:photos.txt 2>/dev/null") == "text\ngallery\n")
+    }
+
+    @Test func saysWhenThereIsNoWayToTell() async throws {
+        let useless = #"plan "$(check 'The text is there' 'test -f a.txt' new)""#
+        let runner = try job("1|2) \(useless) ;;")
+        runner.start()
+        #expect(await soon { runner.isOver })
+        #expect(runner.record.job.state == .stuck("I found no way to check when this is done.") && text("orders").contains("None of the checks"))
+    }
+
+    /// Something in Claude Code has changed, and it would work without a fence.
+    @Test func doesNotWorkWithoutAFence() async throws {
+        let script = Self.script.replacingOccurrences(of: #""sandbox_enabled":true"#, with: #""sandbox_enabled":false"#)
+        try script.write(to: base.appending(path: "claude"), atomically: false, encoding: .utf8)
+        let runner = try job("1) \(Self.plan) ;;")
+        runner.start()
+        #expect(await soon { runner.isOver })
+        #expect(runner.record.job.state == .stuck("Claude Code did not start as it should: it has no fence."))
     }
 }

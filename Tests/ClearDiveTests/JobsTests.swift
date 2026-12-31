@@ -1,0 +1,76 @@
+import DiveCore
+import Foundation
+import Testing
+@testable import ClearDive
+
+/// With sessions that never answer, because this is about the list and not about the work.
+@MainActor @Suite(.timeLimit(.minutes(1))) final class JobsTests {
+    private let base = FileManager.default.temporaryDirectory.appending(path: "jobs-\(UUID())")
+    private let site: Project, game: Project
+
+    init() async throws {
+        site = Project(folder: base.appending(path: "personal-website"), names: ["personal-website"])
+        game = Project(folder: base.appending(path: "break-reminder"), names: ["break-reminder", "Pit Stop"])
+        for project in [site, game] {
+            try FileManager.default.createDirectory(at: project.folder, withIntermediateDirectories: true)
+            _ = await Shell.run("git init -q && git config user.name Sam && git config user.email sam@example.com && echo x > x && git add . && git commit -qm start",
+                                in: project.folder, path: "/usr/bin:/bin", limit: .seconds(20))
+        }
+        let script = "#!/bin/sh\nwhile read -r line; do case $line in *end_session*) exit ;; esac; done"
+        try script.write(to: base.appending(path: "claude"), atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: base.appending(path: "claude").path)
+    }
+
+    deinit { try? FileManager.default.removeItem(at: base) }
+
+    private func jobs() -> Jobs {
+        Jobs(folder: base.appending(path: "jobs"), projects: { [site, game] in [site, game] },
+             parts: .init(program: { [base] in base.appending(path: "claude") }, path: { "/usr/bin:/bin" }, glance: .milliseconds(20)))
+    }
+
+    private func soon(_ isTrue: () -> Bool) async -> Bool {
+        for _ in 0..<1000 where !isTrue() { try? await Task.sleep(for: .milliseconds(10)) }
+        return isTrue()
+    }
+
+    private func refusal(_ act: () throws -> Void) -> String {
+        do { try act() } catch DeskError.refused(let why) { return why } catch { return "\(error)" }
+        return "none"
+    }
+
+    @Test func worksOnAProjectByItsNameUntilItIsStopped() async throws {
+        let jobs = jobs()
+        #expect(jobs.news == "No work is going on")
+        // The model gets to know which ones there are.
+        #expect(refusal { try jobs.work(on: "the game", "x") }.contains("personal-website, break-reminder (Pit Stop)"))
+        try jobs.work(on: "Pit Stop", "Add a night mode, please")
+        let runner = try #require(jobs.going.first)
+        #expect(runner.record.project == game.folder && runner.record.branch.hasPrefix("clear-dive/add-a-night-mode-please-"))
+        #expect(jobs.news == "break-reminder: finding out what has to be true")
+        #expect(refusal { try jobs.work(on: "break reminder", "Another wish") }.contains("already"))
+        #expect(refusal { try jobs.work(on: "personal website", "stop") }.contains("No work"))
+        #expect(await soon { runner.record.isWaiting })
+
+        var ended: [String] = []
+        jobs.onEnd = { ended.append($0.name) }
+        try jobs.work(on: "Pit Stop", "Stop")
+        #expect(await soon { jobs.going.isEmpty })
+        #expect(ended == ["break-reminder"] && jobs.news == "break-reminder has stopped")
+    }
+
+    @Test func goesOnAfterARestart() async throws {
+        let before = jobs()
+        try before.work(on: "personal website", "Add a gallery")
+        #expect(await soon { before.going.first?.record.isWaiting == true })
+        before.leave()
+        let after = jobs()
+        after.resume()
+        #expect(after.going.map(\.name) == ["personal-website"] && after.going.first?.record.isWaiting == true)
+        after.stopAll()
+        #expect(await soon { after.going.isEmpty })
+        // What is over stays in the list, but nothing goes on with it.
+        let last = jobs()
+        last.resume()
+        #expect(last.runners.count == 1 && last.going.isEmpty)
+    }
+}
