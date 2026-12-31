@@ -57,6 +57,10 @@ final class Jobs {
         case "go on":
             guard let runner, runner.isOver, runner.record.job.state != .done else { throw DeskError.refused("Nothing has stopped in \(called).") }
             return goOn(with: runner)
+        case "put it in":
+            guard let runner, runner.isOver, runner.record.commits > 0 else { throw DeskError.refused("There is nothing to put into \(called) yet.") }
+            Task { await putIn(runner) }
+            return
         default: break
         }
         if let runner {
@@ -110,12 +114,19 @@ final class Jobs {
         if !runner.isOver { watch(runner) }
     }
 
+    private func putIn(_ runner: JobRunner) async {
+        await runner.putIn()
+        runner.isOver ? onEnd(runner) : watch(runner)
+    }
+
     private func watch(_ runner: JobRunner) {
         runner.onChange = { [weak self, weak runner] in
             guard let self, let runner else { return }
             onChange()
             guard runner.isOver else { return }
             runner.onChange = {}
+            // It has brought together what both have changed, because the person wants to have it.
+            if runner.record.wantsIn == true, runner.record.job.state == .done { return _ = Task { await self.putIn(runner) } }
             onEnd(runner)
             Task { await Away().tell(runner.report) }
         }
@@ -145,6 +156,8 @@ extension JobRunner {
         if let what = record.waitsFor {
             return "\(name) waits for \(what)" + (record.pausedUntil.map { ", until \($0.formatted(.dateTime.weekday().hour().minute()))" } ?? "")
         }
+        if record.isIn == true { return "\(name) has it now. Nothing was pushed" }
+        if let note = record.note { return "\(name) is done, \(checks). \(note)" }
         return switch record.job.state {
         case .planning: record.job.checks.isEmpty ? "\(name): finding out what has to be true" : "\(name): \(checks), looking for what is missing"
         case .working: "\(name): \(checks)"

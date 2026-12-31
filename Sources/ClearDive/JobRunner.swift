@@ -26,6 +26,10 @@ final class JobRunner {
         var waitsFor: String?
         /// Whether the first checks were sent back once, because they said something else than they should.
         var isCorrected: Bool?
+        /// The person wants the result in the project, and whether it is there.
+        var wantsIn: Bool?, isIn: Bool?
+        /// Something that the person has to know about it.
+        var note: String?
         /// How many commits the branch in the project is ahead.
         var commits = 0
         /// Whether the last ones are only in the copy, because git leaves a branch alone that the person is looking at.
@@ -179,9 +183,13 @@ final class JobRunner {
         work = nil
         await close()
         var job = record.job
-        switch job.hear(text) {
+        goOn(with: job.hear(text), job)
+    }
+
+    private func goOn(with next: Job.Next, _ job: Job) {
+        switch next {
         case .order(let words, _), .ask(let words, _), .startAfresh(let words):
-            (record.ended, record.isCorrected) = (nil, nil)
+            (record.ended, record.isCorrected, record.isIn, record.note) = (nil, nil, nil, nil)
             give(words, for: job, isNew: true)
             start()
         case .end: break
@@ -190,6 +198,21 @@ final class JobRunner {
 
     /// Whether what it was about is over for the person too, so that the next wish begins something new.
     var isIn: Bool { get async { record.job.state == .done ? await copy.isIn : false } }
+
+    /// The person wants the result in the project. Where both have changed the same, the job brings that together first.
+    func putIn() async {
+        do {
+            let both = try await copy.putIn()
+            guard !both.isEmpty else { return (record.isIn, record.wantsIn, record.note) = (true, nil, nil) }
+            record.wantsIn = true
+            if !FileManager.default.fileExists(atPath: copy.folder.path) { try await copy.make() }
+            try await copy.fetchTheirs()
+            var job = record.job
+            goOn(with: job.bringTogether(both), job)
+        } catch {
+            (record.note, record.wantsIn) = (error.localizedDescription, nil)
+        }
+    }
 
     /// Takes what somebody has found out who only looked: what has to be true, or what is still missing.
     private func take(plan answer: WorkAnswer) async throws {

@@ -45,6 +45,7 @@ struct JobMenu {
         for sentence in job.unchecked ?? [] { text(sentence, in: menu) }
         menu.addItem(.separator())
         if runner.record.commits > 0 {
+            if runner.isOver, runner.record.isIn != true { menu.add("Put it in") { try? jobs.work(on: runner.name, "put it in") } }
             menu.add("Copy the name of the branch") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(runner.record.branch, forType: .string)

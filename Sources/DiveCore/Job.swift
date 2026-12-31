@@ -78,6 +78,8 @@ public struct Job: Codable, Equatable, Sendable {
     static let mostLooks = 1
     /// Where git finds the project as it was before the work, and the last state in which all was well.
     public static let start = "refs/clear-dive/start", good = "refs/clear-dive/good"
+    /// And the project as the person has changed it meanwhile.
+    public static let theirs = "refs/clear-dive/theirs"
 
     public init(words: String) { self.words = words }
 
@@ -140,6 +142,18 @@ public struct Job: Codable, Equatable, Sendable {
         (state, orders) = (.working, 1)
         return .order("\(brief(isFirst: false))\nBegin with this one: \(told(first, checks))", saves: false)
     }
+
+    /// The person has changed the same files meanwhile. That is one more thing that has to be true, and all others with it.
+    public mutating func bringTogether(_ files: [String]) -> Next {
+        checks.removeAll { $0.script == Self.together }
+        checks.append(Check(claim: "It fits with what you have changed meanwhile", script: Self.together, kind: .new))
+        checks[checks.count - 1].output = "Both have changed: \(files.joined(separator: ", "))"
+        return hear(nil)
+    }
+
+    private static let together = """
+        git merge-base --is-ancestor \(theirs) HEAD || { echo 'The person has gone on with the project meanwhile. Merge \(theirs) into this branch, so that what both sides wanted stays. Where they really exclude each other, theirs counts.'; exit 1; }
+        """
 
     /// An order for a session that was not there before. Some orders say everything anyway.
     public func told(again order: String) -> String {

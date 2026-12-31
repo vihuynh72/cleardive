@@ -50,7 +50,7 @@ What you dictate stays on your Mac. The corrections are made by the model that c
 "Work on cheerio until there is a wordCount method, with tests." Clear Dive copies the project, finds out what has to be true in the end, and keeps a session of Claude Code at it until every check passes, also while you are away. It runs the checks itself. Then a session that has not done any of it looks for what is missing, and for the next part of a large wish.
 
 - It finds the project by its name, among those in which you have used Claude Code.
-- It begins with your project as it is, with what you have not committed yet. The result is a branch in your project. Nothing is pushed or merged, and your files stay as they are.
+- It begins with your project as it is, with what you have not committed yet. The result is a branch in your project. Nothing is pushed, and your files stay as they are until you say "put it in". When you have changed the same meanwhile, it brings both together first.
 - The session and the checks work in a fence. They can read and change only the copy, and they reach no internet, no other app, no screen and no microphone.
 - It runs on your Claude plan. For each day that is left of the week, a tenth of the plan stays for you. Once that is reached, it rests until the next day. It rests too when less than 5 GB are free on your Mac.
 - Say more at any time, such as "tell cheerio to count numbers too". It is added to the same work.
