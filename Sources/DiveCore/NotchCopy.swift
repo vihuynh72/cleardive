@@ -148,6 +148,8 @@ public struct NotchCopy: Equatable, Sendable {
             add("It goes on by itself, you can leave", .quiet)
         case .stopped(let after):
             add("Stopped")
+            // A stop is about what is in front. Nobody shall believe that it has ended a night's work too, or lose one by it.
+            if !jobs.isEmpty { addQuiet("Jobs go on. To end them: “stop the job”") }
             figure = after.map { .number(Self.took($0)) }
         case .missed(let words): add(words.trimmingSuffix { "?.".contains($0) }, .grey, most: 2)
         case .reading(let say, let heard, let progress):

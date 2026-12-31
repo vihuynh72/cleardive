@@ -53,7 +53,8 @@ What you dictate stays on your Mac. The corrections are made by the model that c
 - It begins with your project as it is, with what you have not committed yet. The result is a branch in your project. Nothing is pushed or merged, and your files stay as they are.
 - The session and the checks work in a fence. They can read and change only the copy, and they reach no internet, no other app, no screen and no microphone.
 - It runs on your Claude plan. For each day that is left of the week, a tenth of the plan stays for you. Once that is reached, it rests until the next day. It rests too when less than 5 GB are free on your Mac.
-- "How is it going" tells you how far it is, and "stop the job" ends it. Under "Jobs" the menu shows its checks, what it assumed, and what nobody could check.
+- Say more at any time, such as "tell cheerio to count numbers too". It is added to the same work.
+- "How is it going" tells you how far it is. "Stop the job" lets it rest, and "go on with the job" takes it up again. A plain "stop" is only about what is in front of you. Under "Jobs" the menu shows its checks, what it assumed, and what nobody could check.
 
 ## Which model does it
 

@@ -172,6 +172,25 @@ final class JobRunner {
         start()
     }
 
+    /// The person has said more about it, or only that it should go on.
+    func hear(_ text: String?) async {
+        work?.cancel()
+        await work?.value
+        work = nil
+        await close()
+        var job = record.job
+        switch job.hear(text) {
+        case .order(let words, _), .ask(let words, _), .startAfresh(let words):
+            (record.ended, record.isCorrected) = (nil, nil)
+            give(words, for: job, isNew: true)
+            start()
+        case .end: break
+        }
+    }
+
+    /// Whether what it was about is over for the person too, so that the next wish begins something new.
+    var isIn: Bool { get async { record.job.state == .done ? await copy.isIn : false } }
+
     /// Takes what somebody has found out who only looked: what has to be true, or what is still missing.
     private func take(plan answer: WorkAnswer) async throws {
         guard let plan = answer.read(JobPlan.self) else { throw WorkCopy.Failure(errorDescription: "There is no plan.") }

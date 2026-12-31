@@ -56,6 +56,8 @@ public struct Job: Codable, Equatable, Sendable {
     /// What was decided for the person because their words left it open.
     public var assumed: [String] = []
     public var state = State.planning
+    /// What the person has said afterwards, in their own words too.
+    public private(set) var later: [String]?
     /// Rounds without a step forward since the last one.
     public private(set) var tries = 0
     /// Orders since somebody has said what has to be true.
@@ -81,7 +83,7 @@ public struct Job: Codable, Equatable, Sendable {
 
     public var passing: Int { checks.count(where: \.passes) }
     private var open: [Int] { checks.indices.filter { !checks[$0].passes && !checks[$0].isGivenUp } }
-    var said: String { words }
+    var said: String { ([words] + (later ?? []).map { "Later they said: \($0)" }).joined(separator: "\n") }
 
     // MARK: - What has to be true
 
@@ -125,6 +127,18 @@ public struct Job: Codable, Equatable, Sendable {
         if isFirst { return end(.stuck("I found no way to check when this is done."), saves: false) }
         guard wasLook else { return passed() }
         return end((rest ?? "").isEmpty ? .done : .stuck("Not done: \(rest!)"), saves: true)
+    }
+
+    /// The person has said more about it, or only that it should go on. Either way everything gets new attempts.
+    public mutating func hear(_ text: String?) -> Next {
+        if let text { later = (later ?? []) + [text] }
+        for i in checks.indices { checks[i].isGivenUp = false }
+        (state, tries, orders, looks, objections, parts) = (.planning, 0, 0, nil, nil, nil)
+        if checks.isEmpty { return .ask(JobPlan.order(for: said), saves: false) }
+        if text != nil { return .ask(JobPlan.order(for: self, because: .more), saves: false) }
+        guard let first = open.first else { return passed() }
+        (state, orders) = (.working, 1)
+        return .order("\(brief(isFirst: false))\nBegin with this one: \(told(first, checks))", saves: false)
     }
 
     /// An order for a session that was not there before. Some orders say everything anyway.
@@ -172,7 +186,7 @@ public struct Job: Codable, Equatable, Sendable {
         // A check that can never pass would cost all attempts, so somebody else looks at it first. Often it is right.
         if !isForward, report.state == .stuck, !report.next.isEmpty, (objections ?? 0) < 2 {
             (state, objections) = (.planning, (objections ?? 0) + 1)
-            return .ask(JobPlan.order(for: self, because: report.next), saves: false)
+            return .ask(JobPlan.order(for: self, because: .objection(report.next)), saves: false)
         }
         tries = isForward ? 0 : tries + 1
         if tries > 3 {
@@ -215,7 +229,7 @@ public struct Job: Codable, Equatable, Sendable {
         guard (looks ?? 0) < Self.mostLooks || !(rest ?? "").isEmpty else { return end(.done, saves: true) }
         guard (parts ?? 0) < Self.mostParts else { return end(.stuck("Not done: \(rest!)"), saves: true) }
         (state, looks) = (.planning, (looks ?? 0) + 1)
-        return .ask(JobPlan.order(for: self, because: nil), saves: true)
+        return .ask(JobPlan.order(for: self, because: .allPass), saves: true)
     }
 
     /// In the middle of the work the plan can be used up, or the person says stop.

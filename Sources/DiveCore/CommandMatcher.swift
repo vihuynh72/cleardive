@@ -218,6 +218,7 @@ public enum CommandMatcher {
         add(.news, "how is it going|hows it going|how is the job going|hows the job going|how are the jobs going|status")
         add(.news, "how is the work going|hows the work going|how far is the job|how far is the work|how far are you with it")
         add(.stopWork, "stop the job|stop the jobs|stop all jobs|end the job|cancel the job|stop the work|stop working|stop working on it")
+        add(.goOnWork, "go on with the job|go on with the jobs|go on with the work|go on working|continue the job|continue the work|resume the job|resume the work")
 
         for (spoken, n) in numbers {
             // "thirty" may become "thirty five", and "one" may become "one hundred".

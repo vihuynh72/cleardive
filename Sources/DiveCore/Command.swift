@@ -33,8 +33,8 @@ public enum Command: Equatable, Sendable {
     case mute, unmute
     /// An AI model, by the name that was heard.
     case model(String)
-    /// About the work that goes on by itself: how it stands, or that it should end.
-    case news, stopWork
+    /// About the work that goes on by itself: how it stands, that it should stop, or go on again.
+    case news, stopWork, goOnWork
 
     /// What a sentence means that two recognizers have heard. The first one counts, and the second one helps where
     /// it understood nothing. On a single letter they have to agree, because an E for a T presses the wrong key.

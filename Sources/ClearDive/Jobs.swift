@@ -35,8 +35,9 @@ final class Jobs {
     /// In gigabytes. A build can take several, and a full disk harms more than this work.
     private static let leastSpace = 10
 
-    /// Begins to work on a project, by the name that the person gives it, or ends that work when the wish is "stop". With "new" in
-    /// front of the name it begins the project too.
+    /// Works on a project, by the name that the person gives it. With "new" in front of the name it begins the project too. There
+    /// is one job for each, so what they say later is added to it until they have its result. The wishes "stop" and "go on" are
+    /// about that job.
     /// What it throws is in words for the model, which may know better which project is meant.
     func work(on name: String, _ wish: String) throws {
         let all = projects(), isNew = name.lowercased().hasPrefix("new ")
@@ -47,13 +48,29 @@ final class Jobs {
         guard !isNew || !FileManager.default.fileExists(atPath: project.folder.path) else {
             throw DeskError.refused("There is something called \"\(project.names[0])\" in \(made.path) already.")
         }
-        let called = project.names[0], runner = going.first { $0.record.project == project.folder }
-        if wish.lowercased() == "stop" {
-            guard let runner else { throw DeskError.refused("No work is going on in \(called).") }
+        let called = project.names[0], runner = runners.last { $0.record.project == project.folder }
+        switch wish.lowercased() {
+        case "stop":
+            guard let runner, !runner.isOver else { throw DeskError.refused("No work is going on in \(called).") }
             Task { await runner.stop() }
             return
+        case "go on":
+            guard let runner, runner.isOver, runner.record.job.state != .done else { throw DeskError.refused("Nothing has stopped in \(called).") }
+            return goOn(with: runner)
+        default: break
         }
-        guard runner == nil else { throw DeskError.refused("Work is going on in \(called) already. To end it: work \(called): stop") }
+        if let runner {
+            Task {
+                guard await runner.isIn else { return goOn(with: runner, wish) }
+                try? begin(wish, in: project, isNew: false)
+            }
+        } else {
+            try begin(wish, in: project, isNew: isNew)
+        }
+    }
+
+    private func begin(_ wish: String, in project: Project, isNew: Bool) throws {
+        let called = project.names[0]
         guard going.count < Self.most else { throw DeskError.refused("Work is going on in \(Self.most) projects already, which is the most at a time.") }
         let free = (try? URL.homeDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage) ?? .max
         guard free / 1_000_000_000 >= Self.leastSpace else {
@@ -74,11 +91,26 @@ final class Jobs {
 
     func stopAll() { for runner in going { Task { await runner.stop() } } }
 
+    /// Those that the person has stopped, or that need them.
+    var resting: [JobRunner] { runners.filter { $0.isOver && $0.record.job.state != .done } }
+
+    func goOnAll() { for runner in resting { goOn(with: runner) } }
+
+    private func goOn(with runner: JobRunner, _ text: String? = nil) {
+        Task {
+            await runner.hear(text)
+            watch(runner)
+        }
+    }
+
     private func add(_ runner: JobRunner) {
         runners.append(runner)
         // One that is over may still have something to bring home.
         runner.start()
-        guard !runner.isOver else { return }
+        if !runner.isOver { watch(runner) }
+    }
+
+    private func watch(_ runner: JobRunner) {
         runner.onChange = { [weak self, weak runner] in
             guard let self, let runner else { return }
             onChange()

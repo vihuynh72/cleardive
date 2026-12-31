@@ -509,6 +509,9 @@ final class Conversation {
         case .stopWork:
             tell(jobs.going.isEmpty ? jobs.news : command.summary)
             return jobs.stopAll()
+        case .goOnWork:
+            tell(jobs.resting.isEmpty ? jobs.news : command.summary)
+            return jobs.goOnAll()
         default: break
         }
         let mine = latest, wasOpen = isOpen
