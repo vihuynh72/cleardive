@@ -1,4 +1,5 @@
 import AVFoundation
+import Synchronization
 
 /// The Mac's current input device. It is open only between `start` and `stop`, and it
 /// opens again by itself when the device changes.
@@ -11,6 +12,8 @@ final class Microphone: @unchecked Sendable {
     private var wanted = false
     private var engine: AVAudioEngine?
     private var changeWatch: NSObjectProtocol?
+    /// Whether a buffer has arrived since somebody last looked.
+    private let hasHeard = Atomic(false)
 
     init(onAudio: @escaping @Sendable (AVAudioPCMBuffer) -> Void, onFailure: @escaping @Sendable (String) -> Void) {
         self.onAudio = onAudio
@@ -34,21 +37,34 @@ final class Microphone: @unchecked Sendable {
     /// Tries more than once, because a device that was just connected is not ready at once.
     private func open(triesLeft: Int) {
         guard wanted, engine == nil else { return }
+        guard triesLeft > 0 else {
+            return onFailure("The microphone did not open. Check that one is connected.")
+        }
         let engine = AVAudioEngine()
         let input = engine.inputNode
         if input.outputFormat(forBus: 0).sampleRate > 0 {
-            input.installTap(onBus: 0, bufferSize: 1024, format: nil) { [onAudio] buffer, _ in onAudio(buffer) }
-            if (try? engine.start()) != nil {
-                self.engine = engine
-                watchForChanges(of: engine)
-                return
+            input.installTap(onBus: 0, bufferSize: 1024, format: nil) { [self] buffer, _ in
+                hasHeard.store(true, ordering: .relaxed)
+                onAudio(buffer)
             }
-            input.removeTap(onBus: 0)
-        }
-        guard triesLeft > 1 else {
-            return onFailure("The microphone did not open. Check that one is connected.")
+            self.engine = engine
+            // Before the start, because a headset may change its format at that very moment.
+            watchForChanges(of: engine)
+            if (try? engine.start()) != nil { return watchForSilence(of: engine, triesLeft: triesLeft) }
+            close()
         }
         queue.asyncAfter(deadline: .now() + 0.3) { self.open(triesLeft: triesLeft - 1) }
+    }
+
+    /// An engine can go on running on a device that has gone away. Even a quiet room sends buffers, so when
+    /// none arrive for two seconds, it opens again.
+    private func watchForSilence(of engine: AVAudioEngine, triesLeft: Int) {
+        queue.asyncAfter(deadline: .now() + 2) { [weak self, weak engine] in
+            guard let self, let engine, self.engine === engine else { return }
+            if hasHeard.exchange(false, ordering: .relaxed) { return watchForSilence(of: engine, triesLeft: 5) }
+            close()
+            open(triesLeft: triesLeft - 1)
+        }
     }
 
     private func watchForChanges(of engine: AVAudioEngine) {
