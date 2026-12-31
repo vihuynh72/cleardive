@@ -25,7 +25,7 @@ final class Assistant {
 
     private let desk: any WorkingDesk
     private let names: () -> [String], work: () -> [String], model: () -> String, tip: () -> String, status: () -> String
-    private let source: () -> any DriverSource, adviser: () -> (any DriverSource)?, finder: () -> Finder?
+    private let source: () -> any DriverSource, adviser: () -> (any DriverSource)?, finder: () -> Finder?, agenda: () -> Agenda?
     private let about: AboutMe, advice = Advice(), recall: Recall?, mayKnow: () -> Bool
     private let show: (NotchState) -> Void
     private let log: WorkLog
@@ -44,18 +44,18 @@ final class Assistant {
     private var earlier: [(time: Date, what: String, end: String)] = []
 
     /// `source` is asked for every request, so that a switch to another model counts from the next one on, and so are its name in
-    /// `model`, `adviser` and `finder`. `names` are those of the apps, `status` is how this Mac is doing, and `work` how the work stands
+    /// `model`, `adviser`, `finder` and `agenda`. `names` are those of the apps, `status` is how this Mac is doing, and `work` how the work stands
     /// that goes on by itself.
     /// `tip` stands below the title of a request until there is more to say. Notes and earlier answers can say more than the screen,
     /// so `mayKnow` is false for a model that may not see that.
     init(desk: any WorkingDesk, log: WorkLog = WorkLog(), vocabulary: Words = Words(), names: @escaping () -> [String],
          work: @escaping () -> [String] = { [] }, status: @escaping () -> String = { "" }, model: @escaping () -> String = { "" }, tip: @escaping () -> String = { "" },
          source: @escaping () -> any DriverSource, adviser: @escaping () -> (any DriverSource)? = { nil },
-         finder: @escaping () -> Finder? = { nil }, about: AboutMe = AboutMe(),
+         finder: @escaping () -> Finder? = { nil }, agenda: @escaping () -> Agenda? = { nil }, about: AboutMe = AboutMe(),
          recall: Recall? = nil, mayKnow: @escaping () -> Bool = { true }, show: @escaping (NotchState) -> Void) {
         (self.desk, self.log, self.vocabulary) = (desk, log, vocabulary)
         (self.names, self.work, self.status, self.model, self.tip) = (names, work, status, model, tip)
-        (self.source, self.adviser, self.finder, self.about, self.show) = (source, adviser, finder, about, show)
+        (self.source, self.adviser, self.finder, self.agenda, self.about, self.show) = (source, adviser, finder, agenda, about, show)
         (self.recall, self.mayKnow) = (recall, mayKnow)
     }
 
@@ -89,6 +89,7 @@ final class Assistant {
             await source.warmUp()
         }
         Task { [recall] in await recall?.refresh() }
+        Task { [agenda = agenda()] in await agenda?.refresh() }
         // Nobody needs to watch the screen when no request follows.
         relaxing?.cancel()
         relaxing = Task {
@@ -174,8 +175,9 @@ final class Assistant {
         let background = Prompt.start(names: names() + vocabulary.all, work: work(), about: about.facts,
                                       earlier: earlier.filter { $0.time > .now - 3600 }.map { mayKnow() ? "\($0.what) => \($0.end)" : $0.what },
                                       mac: status(), isDictating: isDictating())
-        let recall: Pilot.Recall = { [recall = mayKnow() ? recall : nil] words, isWide in
-            await recall?.passages(about: words, most: isWide ? 24 : 8, isSure: !isWide) ?? []
+        let recall: Pilot.Recall = { [recall = mayKnow() ? recall : nil, agenda = agenda()] words, isWide in
+            async let days = agenda?.lines(about: words) ?? []
+            return await days + (recall?.passages(about: words, most: isWide ? 24 : 8, isSure: !isWide) ?? [])
         }
         let job = Job(words: heard.text, pilot: Pilot(desk: desk, source: source(), background: background, ask: ask, recall: recall) { tell.yield($0) })
         job.work = Task {

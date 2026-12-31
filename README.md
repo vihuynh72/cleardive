@@ -39,6 +39,8 @@ It knows what you tell it about yourself. "Remember that my mails are short" add
 
 It knows what you worked on. "Which database does the shop use?" takes two seconds: while you still speak, your Mac searches the README and docs of the projects in which you use Claude Code, the notes that Claude Code has taken there, and [claude-mem](https://github.com/thedotmack/claude-mem) if you have it, and the few passages that fit go along with your words. "What did I finish yesterday?" is looked up in what you have committed.
 
+It knows what is next. "What's my next meeting?" takes a second, and "join my next meeting" opens its link, because the coming week in your Google Calendar is read before you ask: when the app starts, when you unlock the Mac, and at most every 20 minutes while you use it. For that you need Google Calendar connected at claude.ai.
+
 It learns your words. Spell a name once, or correct it, and it is understood from then on. "My words…" in the menu opens the list, and you can change it as you like.
 
 With a Bluetooth headset on, it listens with the microphone of your Mac. That one is ready at once, and the headset keeps its full sound. The "Voice" menu lets you choose another one.
@@ -86,6 +88,7 @@ On your Claude plan, it asks Opus 5.6 in the background when something takes tho
 - For work that goes on by itself, Anthropic gets what the session reads in the copy of the project, as when you use Claude Code yourself.
 - The page "About me" goes along with every request, to whoever runs the model, and so do your requests of the last hour with how they ended, so that you can say "and two days later?".
 - What is looked up for you is read by Claude, whatever model you have chosen, and only on your Claude plan. With each such question it gets a list of your projects with their folders, what was committed there in the last week, and the titles of the notes that Claude Code has taken.
+- Your calendars are read by Claude too, by its smallest model. The events of the coming week stay in the memory of the app and are never written to disk. When you say something about a day, or call an event by its name, they go along with your words.
 - When your words fit something in your projects, in the notes of Claude Code or in claude-mem, up to eight short passages of that go along too, only to a model that may see your screen. What looks like a key or a password is blacked out first, as well as rules can tell.
 - What it did, with its answers, is written into a file on this Mac, so that the menu can show it, and is gone after two weeks.
 - Password managers are cut out of the picture, and what is in a password field is never read.

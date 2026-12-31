@@ -5,11 +5,12 @@ import Foundation
 /// web. It is a second conversation with Claude on their plan, with the connectors that they have added at claude.ai.
 /// It can read, and nothing else.
 struct Finder: Sendable {
-    private let limit: Duration, source: any DriverSource, background: @Sendable () async -> String
+    private let limit: Duration, source: any DriverSource, longest: Int, background: @Sendable () async -> String
 
-    /// `limit` is how long an answer may take, and `background` what comes before each question.
-    init(limit: Duration = .seconds(90), source: any DriverSource = claude, background: @escaping @Sendable () async -> String = { await Traces.brief() }) {
-        (self.limit, self.source, self.background) = (limit, source, background)
+    /// `limit` is how long an answer may take, `longest` how many letters it may have, and `background` what comes before each question.
+    init(limit: Duration = .seconds(90), source: any DriverSource = claude, longest: Int = 4000,
+         background: @escaping @Sendable () async -> String = { await Traces.brief() }) {
+        (self.limit, self.source, self.longest, self.background) = (limit, source, longest, background)
     }
 
     /// `question` says as well what is known about the person. What belongs in a document stands in the answer between a line
@@ -33,12 +34,10 @@ struct Finder: Sendable {
             return try await group.next()!
         }
         guard !answer.isEmpty else { throw DriverError.failed("Claude came back without an answer.") }
-        guard answer.count > Self.longestAnswer else { return answer }
-        let start = answer.prefix(Self.longestAnswer)
+        guard answer.count > longest else { return answer }
+        let start = answer.prefix(longest)
         return start[..<(start.lastIndex(where: \.isWhitespace) ?? start.endIndex)] + " …"
     }
-
-    private static let longestAnswer = 4000
 
     // MARK: - Claude
 
@@ -70,10 +69,12 @@ struct Finder: Sendable {
 
     /// Nobody is there to be asked, so everything is refused that is not on the list. Opening pages on the web is not on it,
     /// because an address can carry away what stands in a mail.
-    static let rights = ["--tools", "Bash,Read,WebSearch", "--permission-mode", "dontAsk", "--settings", settings]
+    static let rights = rights(for: connectors, tools: ["Bash", "Read", "WebSearch"], more: files + ["Bash(mdfind *)", "WebSearch"])
+    /// Only for the calendars.
+    static let calendar = rights(for: connectors.filter { $0.name == "Google_Calendar" })
 
     /// What they are called at claude.ai, where they are, and their tools that only read.
-    private static let connectors = [
+    private static let connectors: [(name: String, place: String, tools: [String])] = [
         ("Granola", "mcp.granola.ai", ["get_account_info", "get_agent_brief", "get_meeting_transcript", "get_meetings",
                                        "list_meeting_folders", "search_meetings", "search_transcripts"]),
         ("Gmail", "gmailmcp.googleapis.com", ["get_message", "get_thread", "list_labels", "search_threads"]),
@@ -81,7 +82,10 @@ struct Finder: Sendable {
         ("Google_Drive", "drivemcp.googleapis.com", ["get_file_metadata", "list_recent_files", "read_file_content",
                                                      "search_files"]),
     ]
-    static let allowed = connectors.flatMap { name, _, tools in tools.map { "mcp__claude_ai_\(name)__\($0)" } }
+    static let allowed = connectors.flatMap(names)
+    private static func names(_ connector: (name: String, place: String, tools: [String])) -> [String] {
+        connector.tools.map { "mcp__claude_ai_\(connector.name)__\($0)" }
+    }
 
     /// How the names of all their other tools begin. Those would be refused as well, but this way the model never sees them.
     static let hidden = [
@@ -91,17 +95,20 @@ struct Finder: Sendable {
         "unlabel", "unmark", "untrash", "update",
     ].map { "mcp__*__\($0)*" }
 
-    private static let settings = {
-        let folders = ["Desktop", "Documents", "Downloads", "Library/Mobile Documents"]
-        // Notes and projects are anywhere, and keys do not lie in files of that kind.
-        let files = ["Read(~/**/*.md)"] + folders.flatMap { folder in ["pdf", "txt"].map { "Read(~/\(folder)/**/*.\($0))" } }
+    /// Notes and projects are anywhere, and keys do not lie in files of that kind.
+    private static let files = ["Read(~/**/*.md)"] + ["Desktop", "Documents", "Downloads", "Library/Mobile Documents"].flatMap { folder in
+        ["pdf", "txt"].map { "Read(~/\(folder)/**/*.\($0))" }
+    }
+
+    private static func rights(for connectors: [(name: String, place: String, tools: [String])], tools: [String] = [], more: [String] = []) -> [String] {
         let settings: [String: Any] = [
             // People have dozens of connectors, and each one makes the start slower.
-            "allowedMcpServers": connectors.map { ["serverUrl": "https://\($0.1)/*"] },
+            "allowedMcpServers": connectors.map { ["serverUrl": "https://\($0.place)/*"] },
             // Otherwise the first question comes before they are connected.
             "env": ["MCP_CONNECTION_NONBLOCKING": "0"],
-            "permissions": ["allow": allowed + files + ["Bash(mdfind *)", "WebSearch"], "deny": hidden],
+            "permissions": ["allow": connectors.flatMap(names) + more, "deny": hidden],
         ]
-        return String(decoding: try! JSONSerialization.data(withJSONObject: settings), as: UTF8.self)
-    }()
+        return ["--tools", tools.joined(separator: ","), "--permission-mode", "dontAsk",
+                "--settings", String(decoding: try! JSONSerialization.data(withJSONObject: settings), as: UTF8.self)]
+    }
 }

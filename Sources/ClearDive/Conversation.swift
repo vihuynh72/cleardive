@@ -112,7 +112,7 @@ final class Conversation {
                               model: { engines.chosen.name }, tip: { [weak self] in self?.tip ?? "" }, source: {
             mac.showsScreen = engines.maySeeScreen
             return engines.source
-        }, adviser: { engines.makeAdviser() }, finder: { engines.makeFinder() }, about: parts.about,
+        }, adviser: { engines.makeAdviser() }, finder: { engines.makeFinder() }, agenda: { engines.makeAgenda() }, about: parts.about,
         recall: parts.recall, mayKnow: { engines.maySeeScreen }) { [weak self] in
             self?.show($0)
             self?.speak($0)
@@ -155,7 +155,11 @@ final class Conversation {
     private func lock(_ isLocked: Bool) {
         self.isLocked = isLocked
         isOpen ? close() : doze()
+        // Whoever comes back may ask what is next.
+        if !isLocked { readAgenda() }
     }
+
+    private func readAgenda() { Task { [agenda = engines.makeAgenda()] in await agenda?.refresh() } }
 
     /// While nothing goes on it waits for "Clear Dive", if the person wants that, and otherwise the microphone is off.
     func doze() {
@@ -212,6 +216,7 @@ final class Conversation {
     private func getReady() {
         Task { await parts.second?.prepare(hints: hints) }
         Task(priority: .utility) { await parts.recall?.refresh() }
+        readAgenda()
         Task {
             await listener.load()
             if !isOpen { restLater() }
