@@ -8,12 +8,12 @@ import Testing
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
         let check = try VoiceCheck(apps: Apps(), folder: folder)
-        guard case .reading(let first, "", _) = check.state() else { Issue.record("nothing to read"); return }
+        guard case .reading("Scroll down", "", _) = check.state() else { Issue.record("nothing to read"); return }
 
         check.tape.add([Float](repeating: 0.1, count: 16_000))
-        #expect(try check.hear(first + "."))
-        #expect(try !check.hear("Something else entirely."))
-        while !check.isOver { _ = try check.hear("No.") }
+        #expect(try check.hear("Skroll down.", again: "Scroll down", command: .scroll(.down, .normal)))
+        #expect(try !check.hear("Scroll.", again: nil, command: nil))
+        while !check.isOver { _ = try check.hear("No.", again: "No", command: nil) }
         guard case .did(let score) = check.state() else { Issue.record("no score"); return }
         #expect(score.hasPrefix("1 of "))
 

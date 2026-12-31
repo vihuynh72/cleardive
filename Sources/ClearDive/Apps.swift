@@ -20,6 +20,9 @@ final class Apps {
         }
     }
 
+    /// The full names, as they are written on the apps.
+    private(set) var all: [String] = []
+
     func has(_ name: String) -> Bool { names[name] != nil }
 
     func fullName(of name: String) -> String? { names[name]?.deletingPathExtension().lastPathComponent }
@@ -43,10 +46,12 @@ final class Apps {
             ((try? files.contentsOfDirectory(atPath: folder)) ?? [])
                 .filter { $0.hasSuffix(".app") }.map { "\(folder)/\($0)" }
         }
-        names = AppNames((found + ["/System/Library/CoreServices/Finder.app"]).map { path in
+        let apps = (found + ["/System/Library/CoreServices/Finder.app"]).map { path in
             let url = URL(fileURLWithPath: path)
-            return (url.deletingPathExtension().lastPathComponent, url)
-        })
+            return (name: url.deletingPathExtension().lastPathComponent, app: url)
+        }
+        names = AppNames(apps)
+        all = apps.map(\.name)
     }
 
     private func cameToFront(_ app: URL?) {

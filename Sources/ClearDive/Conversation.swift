@@ -7,10 +7,13 @@ final class Conversation {
     private let notch: NotchModel
     private let setup: SetupGuide
     private let listener = Listener()
+    private let second = SecondOpinion()
     private let commands = CommandRunner()
     private var sentence = SentenceReader()
     private var check: VoiceCheck?
     private var isOpen = false
+    /// Counts the finished sentences, so that an answer that comes late does not act after a newer one.
+    private var sentences = 0
     /// Counts the commands, so that the end of an older one is not shown over a newer one.
     private var latest = 0
     private var fading: Task<Void, Error>?
@@ -20,7 +23,10 @@ final class Conversation {
         self.setup = setup
         Task { for await event in listener.events { take(event) } }
         // This takes a while, so it does not wait for the first click.
-        Task { await listener.load() }
+        Task {
+            await listener.load()
+            await second.prepare(hints: hints)
+        }
     }
 
     /// Opens the microphone, or closes it.
@@ -42,8 +48,13 @@ final class Conversation {
         isOpen = true
         commands.apps.refresh()
         show(.loading(1))
-        Task { [check] in await listener.start(tape: check?.tape.add) }
+        Task { [check] in
+            await second.prepare(hints: hints)
+            await listener.start(tape: check?.tape.add)
+        }
     }
+
+    private var hints: [String] { ReadAloud.commands.map(\.say) + commands.apps.all }
 
     func close() { close(showing: .asleep) }
 
@@ -61,31 +72,54 @@ final class Conversation {
         case .loading(let part): show(.loading(part))
         case .open: show(resting)
         case .hearing(let words):
-            if let check { show(check.state(heard: words)) } else { hear(words, isOver: false) }
-        case .said(let words):
-            if let check { hear(words, in: check) } else { hear(words, isOver: true) }
+            if let check { show(check.state(heard: words)) } else { hear(words) }
+        case .said(let words, let sound):
+            sentences += 1
+            if let check { hear(words, sound, in: check) } else { hear(words, sound) }
         case .quiet: close()
         case .failed(let reason): close(showing: .trouble(reason))
         }
     }
 
-    private func hear(_ words: String, in check: VoiceCheck) {
-        do {
-            let isRight = try check.hear(words)
-            guard !check.isOver else { return close(showing: check.state()) }
-            show(isRight ? .did(words) : .missed(words), for: .seconds(0.7))
-        } catch {
-            close(showing: .trouble(error.localizedDescription))
+    private func hear(_ words: String, _ sound: [Float], in check: VoiceCheck) {
+        Task {
+            let (command, again) = await hearAgain(sound, first: CommandMatcher.match(words, isApp: commands.apps.has))
+            guard self.check === check else { return }
+            do {
+                let isRight = try check.hear(words, again: again, command: command)
+                guard !check.isOver else { return close(showing: check.state()) }
+                show(isRight ? .did(words) : .missed(words), for: .seconds(0.7))
+            } catch {
+                close(showing: .trouble(error.localizedDescription))
+            }
         }
     }
 
-    private func hear(_ words: String, isOver: Bool) {
-        switch sentence.hear(words, isOver: isOver, isApp: commands.apps.has) {
-        case .command(let command): carryOut(command)
+    /// The sound comes with a finished sentence.
+    private func hear(_ words: String, _ sound: [Float]? = nil) {
+        switch sentence.hear(words, isOver: sound != nil, isApp: commands.apps.has) {
+        case .command(let command) where !command.isOneLetter: carryOut(command)
+        case .command(let command): makeSure(words, sound ?? [], first: command)
+        case .unknown: makeSure(words, sound ?? [], first: nil)
         case .unsure: show(.listening(words))
-        case .unknown: show(.missed(words), for: .seconds(2))
         case .done: break
         }
+    }
+
+    private func makeSure(_ words: String, _ sound: [Float], first: Command?) {
+        let mine = sentences
+        show(.listening(words))
+        Task {
+            let command = await hearAgain(sound, first: first).command
+            guard mine == sentences, isOpen else { return }
+            if let command { carryOut(command) } else { show(.missed(words), for: .seconds(2)) }
+        }
+    }
+
+    private func hearAgain(_ sound: [Float], first: Command?) async -> (command: Command?, again: String?) {
+        // No command takes ten seconds to say.
+        guard sound.count < 10 * SpeechTurns.sampleRate, let again = await second.text(of: sound) else { return (first, nil) }
+        return (.agreed(first, CommandMatcher.match(again, isApp: commands.apps.has)), again)
     }
 
     private func carryOut(_ command: Command) {

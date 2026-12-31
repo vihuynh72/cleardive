@@ -133,3 +133,21 @@ private let spoken: [(Command?, [String])] = [
         #expect(took < .milliseconds(phrases.count))
     }
 }
+
+@Suite struct AgreedCommandTests {
+    @Test func theSecondRecognizerHelpsWhereTheFirstUnderstoodNothing() {
+        #expect(Command.agreed(nil, .faster) == .faster)
+        #expect(Command.agreed(.faster, nil) == .faster)
+        #expect(Command.agreed(.faster, .slower) == .faster)
+        #expect(Command.agreed(nil, nil) == nil)
+    }
+
+    @Test func bothHaveToHearTheSameLetter() {
+        #expect(Command.agreed(.press("cmd+shift+e"), .press("cmd+shift+t")) == nil)
+        #expect(Command.agreed(.press("cmd+q"), nil) == nil)
+        #expect(Command.agreed(.press("cmd+s"), .press("cmd+s")) == .press("cmd+s"))
+        // Digits and named keys do not sound alike.
+        #expect(Command.agreed(.press("cmd+3"), nil) == .press("cmd+3"))
+        #expect(Command.agreed(.press("return"), nil) == .press("return"))
+    }
+}

@@ -14,6 +14,11 @@ import Testing
         #expect(Command.undo(times: 500).keys?.count == 20)
         #expect(Command.stop.keys == nil)
     }
+
+    @Test func writesKeysTheWayMenusDo() {
+        #expect(Command.press("cmd+shift+s").summary == "Pressed ⇧⌘S")
+        #expect(Command.press("return").summary == "Pressed Return")
+    }
 }
 
 @Suite struct AppNamesTests {

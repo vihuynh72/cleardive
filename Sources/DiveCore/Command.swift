@@ -31,4 +31,17 @@ public enum Command: Equatable, Sendable {
     /// 0 to 100.
     case volume(Int)
     case mute, unmute
+
+    /// What a sentence means that two recognizers have heard. The first one counts, and the second one helps where
+    /// it understood nothing. On a single letter they have to agree, because an E for a T presses the wrong key.
+    public static func agreed(_ first: Command?, _ second: Command?) -> Command? {
+        guard let first else { return second }
+        return first.isOneLetter && first != second ? nil : first
+    }
+
+    /// B, D, E, P, T and V sound alike.
+    public var isOneLetter: Bool {
+        guard case .press(let chord) = self, let key = chord.split(separator: "+").last else { return false }
+        return key.count == 1 && key.first!.isLetter
+    }
 }
