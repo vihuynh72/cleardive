@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import DiveCore
 import SwiftUI
 
@@ -13,18 +14,22 @@ final class NotchModel: ObservableObject {
 @MainActor
 final class NotchPanel {
     let model = NotchModel()
+    let setup: SetupGuide
     private let panel = NonKeyPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                                     backing: .buffered, defer: false)
     private var screenWatch: NSObjectProtocol?
+    private var stateWatch: AnyCancellable?
 
     init() {
+        setup = SetupGuide(notch: model)
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = false
-        // Above the menu bar, open menus and full-screen apps.
-        panel.level = .screenSaver
+        // Above the menu bar, open menus and full-screen apps. While the setup card is open it sits
+        // lower, so that the questions macOS asks appear on top of it.
+        stateWatch = model.$state.sink { [panel] state in panel.level = state == .setup ? .floating : .screenSaver }
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        panel.contentView = FirstClickHostingView(rootView: NotchView(model: model))
+        panel.contentView = FirstClickHostingView(rootView: NotchView(model: model, setup: setup))
         screenWatch = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -58,15 +63,17 @@ private final class FirstClickHostingView<Content: View>: NSHostingView<Content>
 
 private struct NotchView: View {
     @ObservedObject var model: NotchModel
+    @ObservedObject var setup: SetupGuide
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let size = model.layout.size(for: model.state)
         let open = model.state != .asleep
-        NotchShape(ear: open ? 8 : 0, corner: open ? 16 : 10)
+        let shape = NotchShape(ear: open ? 8 : 0, corner: open ? 16 : 10)
+        shape
             .fill(.black)
             .overlay(alignment: .bottom) {
-                if open {
+                if model.state == .peek {
                     Text("Clear Dive · asleep")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(.white.opacity(0.85))
@@ -74,12 +81,24 @@ private struct NotchView: View {
                         .transition(.opacity)
                 }
             }
+            .overlay(alignment: .top) {
+                if model.state == .setup {
+                    let card = model.layout.size(for: .setup)
+                    SetupCard(report: setup.report, outcome: setup.outcome,
+                              overrideList: Permissions.hasOverrideList,
+                              request: setup.request, later: setup.close)
+                        .padding(.top, model.layout.closed.height)
+                        .frame(width: card.width, height: card.height)
+                        .transition(.opacity)
+                }
+            }
             .frame(width: size.width, height: size.height)
-            .onHover { model.state = $0 ? .peek : .asleep }
+            .clipShape(shape)
+            .onHover { if model.state != .setup { model.state = $0 ? .peek : .asleep } }
             .animation(reduceMotion ? nil : .spring(duration: 0.31, bounce: 0), value: model.state)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Clear Dive, asleep")
+            .accessibilityElement(children: model.state == .setup ? .contain : .ignore)
+            .accessibilityLabel(model.state == .setup ? "Clear Dive setup" : "Clear Dive, asleep")
     }
 }
 
