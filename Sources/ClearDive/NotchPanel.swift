@@ -7,6 +7,24 @@ import SwiftUI
 final class NotchModel: ObservableObject {
     @Published var layout = NotchLayout(screenWidth: 0, left: nil, right: nil, inset: 0, menuBar: 0)
     @Published var state = NotchState.asleep
+    static let font = Ink.sans(16)
+
+    var copy: NotchCopy {
+        NotchCopy(state, room: closed.width + 59) { NSAttributedString(string: $0, attributes: [.font: Self.font]).size().width }
+    }
+
+    var size: CGSize {
+        let lines = copy.lines.count
+        guard state != .asleep else { return closed }
+        return CGSize(width: closed.width + 113, height: closed.height + (lines == 0 ? 0 : CGFloat(lines) * 22 + 16))
+    }
+
+    var spoken: String {
+        let lines = copy.lines.map(\.text)
+        return lines.isEmpty ? (state.isMicrophoneOpen ? "listening" : "asleep") : lines.joined(separator: ", ")
+    }
+
+    private var closed: CGSize { layout.closed }
 }
 
 /// The app's face: a black shape that covers the notch and grows out of it.
@@ -75,108 +93,61 @@ private struct NotchView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let size = model.layout.size(for: model.state)
-        let open = model.state != .asleep
+        let isSetup = model.state == .setup, open = model.state != .asleep
+        let copy = model.copy, size = isSetup ? CGSize(width: 460, height: model.layout.closed.height + 252) : model.size
         let shape = NotchShape(ear: open ? 8 : 0, corner: open ? 16 : 10)
         shape
-            .fill(.black)
-            .overlay(alignment: .bottom) {
-                if open, model.state != .setup {
-                    NotchLine(state: model.state)
-                        .padding(.horizontal, 28)
-                        .padding(.bottom, 11)
-                        .transition(.opacity)
-                }
+            .fill(Ink.ground)
+            .overlay(alignment: .topLeading) {
+                NotchLines(copy: copy, isOpen: open && !isSetup, isListening: model.state.isMicrophoneOpen, closed: model.layout.closed)
             }
             .overlay(alignment: .top) {
-                if model.state == .setup {
-                    let card = model.layout.size(for: .setup)
+                if isSetup {
                     SetupCard(report: setup.report, outcome: setup.outcome,
                               overrideList: Permissions.hasOverrideList,
                               request: setup.request, later: setup.close)
                         .padding(.top, model.layout.closed.height)
-                        .frame(width: card.width, height: card.height)
+                        .frame(width: size.width, height: size.height)
                         .transition(.opacity)
                 }
             }
             .frame(width: size.width, height: size.height)
             .clipShape(shape)
             .onHover { if model.state.isResting { model.state = $0 ? .peek : .asleep } }
-            .onTapGesture { if model.state != .setup { click() } }
+            .onTapGesture { if !isSetup { click() } }
             // Only the shape moves. New words appear at once instead of fading in.
             .animation(reduceMotion ? nil : .spring(duration: 0.31, bounce: 0), value: size)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .accessibilityElement(children: model.state == .setup ? .contain : .ignore)
-            .accessibilityLabel(model.state == .setup ? "Clear Dive setup" : "Clear Dive, \(NotchLine(state: model.state).text)")
-            .accessibilityAddTraits(model.state == .setup ? [] : .isButton)
-            .accessibilityAction { if model.state != .setup { click() } }
+            .accessibilityElement(children: isSetup ? .contain : .ignore)
+            .accessibilityLabel(isSetup ? "Clear Dive setup" : "Clear Dive, \(model.spoken)")
+            .accessibilityAddTraits(isSetup ? [] : .isButton)
+            .accessibilityAction { if !isSetup { click() } }
     }
 }
 
-/// One line under the notch: what it hears, what it did, or what went wrong.
-private struct NotchLine: View {
-    let state: NotchState
-
-    var text: String {
-        switch state {
-        case .asleep, .setup: "asleep"
-        case .peek: "Click to talk"
-        case .loading(let part): part < 1 ? "Getting ready to listen, \(Int(part * 100))%" : "Starting"
-        case .listening(let words): words.isEmpty ? "Listening" : words
-        case .did(let what): what
-        case .missed(let words): words
-        case .reading(let say, _, _): "Read aloud: \(say)"
-        case .trouble(let why): why
-        }
-    }
+/// What the notch says, line by line. A dot beside the notch shows that the microphone is open.
+private struct NotchLines: View {
+    let copy: NotchCopy
+    let isOpen: Bool
+    let isListening: Bool
+    let closed: CGSize
 
     var body: some View {
-        if case .reading(let say, let heard, let progress) = state {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack {
-                    Text("“\(say)”").font(.system(size: 16, weight: .semibold))
-                    Spacer()
-                    Text(progress).font(.system(size: 11).monospacedDigit()).foregroundStyle(.white.opacity(0.6))
-                }
-                Text(heard.isEmpty ? "Read it aloud" : heard).font(.system(size: 12)).foregroundStyle(.white.opacity(0.6))
-                    .lineLimit(1).truncationMode(.head)
+        VStack(alignment: .leading, spacing: 0) {
+            Circle().fill(Ink.lime).frame(width: 7, height: 7).opacity(isListening ? 1 : 0).frame(height: closed.height)
+            ForEach(copy.lines.indices, id: \.self) { row in
+                let line = copy.lines[row]
+                Text(line.text)
+                    .font(Font(NotchModel.font))
+                    .foregroundStyle(line.look == .quiet ? Ink.muted : line.look == .done ? Ink.lime : Ink.ink)
+                    .frame(height: 22)
             }
-            .foregroundStyle(.white)
-            .transaction { $0.animation = nil }
-        } else {
-            line
         }
-    }
-
-    private var line: some View {
-        HStack(spacing: 8) {
-            Group {
-                switch state {
-                // It turns lime only once the microphone is open.
-                case .loading: Circle().fill(.white.opacity(0.35)).frame(width: 7, height: 7)
-                case .listening: Circle().fill(Ink.lime).frame(width: 7, height: 7)
-                case .did: Image(systemName: "checkmark").foregroundStyle(Ink.lime)
-                case .missed: Image(systemName: "questionmark")
-                case .trouble: Image(systemName: "exclamationmark")
-                case .asleep, .peek, .setup, .reading: EmptyView()
-                }
-            }
-            .font(.system(size: 10, weight: .bold))
-            .frame(width: state == .peek ? 0 : 12)
-            // The newest words matter most, so a long sentence loses its beginning.
-            Text(text)
-                .lineLimit(isTrouble ? 2 : 1)
-                .truncationMode(isTrouble ? .tail : .head)
-        }
-        .font(.system(size: 13, weight: .medium))
-        .foregroundStyle(.white.opacity(isMissed ? 0.6 : 0.9))
-        .frame(maxWidth: .infinity, alignment: state == .peek ? .center : .leading)
+        .padding(.leading, 24)
+        .opacity(isOpen ? 1 : 0)
         // The old words must not show through the new ones while the shape grows.
         .transaction { $0.animation = nil }
     }
-
-    private var isTrouble: Bool { if case .trouble = state { true } else { false } }
-    private var isMissed: Bool { if case .missed = state { true } else { false } }
 }
 
 /// The notch outline: square at the top edge of the screen, round at the bottom.
