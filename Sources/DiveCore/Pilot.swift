@@ -187,6 +187,13 @@ public actor Pilot {
             for line in reader.read(piece) {
                 if let turn = try await take(line, of: &plan) { return turn }
             }
+            // A long text appears while it is being written. A short one is quicker in one go.
+            if let text = reader.typing, text.count >= (plan.typed == 0 ? 40 : plan.typed + 12), plan.careful == nil {
+                try await waitUntilMeant()
+                let part = Step.type(String(text.dropFirst(plan.typed)))
+                if let turn = try await act(part, as: "type \"\(text)", in: plan.scene) { return turn }
+                plan.typed = text.count
+            }
         }
         // An answer that was cut off ends like a complete one, and its last line may be half a line.
         try Task.checkCancellation()
@@ -200,6 +207,8 @@ public actor Pilot {
         let scene: Scene
         /// What the next step does that cannot be undone, in words.
         var careful: String?
+        /// How much of the text in the line that is being written has been typed already.
+        var typed = 0
         /// Something was opened and has come to the front, so the numbers and places in the scene count no more.
         var isOutdated = false
     }
@@ -260,19 +269,28 @@ public actor Pilot {
                 try await waitUntilMeant()
             }
             plan.careful = nil
-            do {
-                isAtTheRequest = false
-                try await desk.carryOut(step, in: plan.scene)
-                news.append(.carriedOut(line.text))
-                if case .open = step { plan.isOutdated = true }
-            } catch DeskError.person {
-                return .person
-            } catch DeskError.changed(let why), DeskError.refused(let why) {
-                news.append(.failed(line.text, why: why))
-                return .look
-            }
+            var rest = step
+            if case .type(let text) = step { rest = .type(String(text.dropFirst(plan.typed))) }
+            plan.typed = 0
+            if rest != .type("") || step == .type(""), let turn = try await act(rest, as: line.text, in: plan.scene) { return turn }
+            news.append(.carriedOut(line.text))
+            if case .open = step { plan.isOutdated = true }
         }
         return nil
+    }
+
+    /// Nil when it went well. Otherwise the plan ends, and `line` is what the model hears of it.
+    private func act(_ step: Step, as line: String, in scene: Scene) async throws -> Turn? {
+        do {
+            isAtTheRequest = false
+            try await desk.carryOut(step, in: scene)
+            return nil
+        } catch DeskError.person {
+            return .person
+        } catch DeskError.changed(let why), DeskError.refused(let why) {
+            news.append(.failed(line, why: why))
+            return .look
+        }
     }
 
     /// The answer comes with the next look after it has arrived. Meanwhile the work goes on.

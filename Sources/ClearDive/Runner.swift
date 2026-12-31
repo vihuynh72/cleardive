@@ -30,6 +30,8 @@ final class Runner {
 
     func stop() { gate.stop() }
 
+    func giveClipboardBack() { hands.giveClipboardBack() }
+
     /// Throws `ActionError.stopped` when a stop, or the person's own input, came in between.
     /// Work that gives the pointer back leaves it where the person has it, so they may move it meanwhile.
     func run(_ actions: [Action], ticket: Gate.Ticket, givingPointerBack: Bool = false) async throws {
