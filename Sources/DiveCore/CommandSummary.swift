@@ -28,6 +28,7 @@ extension Command {
         case .volume(let percent): "Volume \(percent)"
         case .mute: "Muted"
         case .unmute: "Sound on"
+        case .model(let name): "Switched to \(name)"
         }
     }
 }

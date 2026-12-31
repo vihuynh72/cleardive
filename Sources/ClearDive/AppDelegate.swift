@@ -5,10 +5,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var notch: NotchPanel?
     private var conversation: Conversation?
     private var statusItem: NSStatusItem?
+    private let engines = Engines()
+    private lazy var models = ModelMenu(engines: engines)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let notch = NotchPanel()
-        let conversation = Conversation(notch: notch.model, setup: notch.setup)
+        let conversation = Conversation(notch: notch.model, setup: notch.setup, engines: engines)
         notch.onClick = conversation.toggle
         notch.setup.openIfNeeded()
         (self.notch, self.conversation) = (notch, conversation)
@@ -17,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.button?.image = NSImage(systemSymbolName: "water.waves.and.arrow.down",
                                      accessibilityDescription: "Clear Dive")
         let menu = NSMenu()
+        menu.addItem(models.item)
         menu.addItem(withTitle: "Set up…", action: #selector(openSetup), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Check my voice…", action: #selector(checkVoice), keyEquivalent: "").target = self
         Recordings().removeOld()

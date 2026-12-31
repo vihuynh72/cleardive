@@ -22,7 +22,7 @@ extension Command {
         // One press is a sixteenth of the range, which is hard to hear.
         case .volumeUp: ["volume up", "volume up"]
         case .volumeDown: ["volume down", "volume down"]
-        case .stop, .scroll, .keepScrolling, .faster, .slower, .open, .lastApp, .volume, .mute, .unmute: nil
+        case .stop, .scroll, .keepScrolling, .faster, .slower, .open, .lastApp, .volume, .mute, .unmute, .model: nil
         }
     }
 }
