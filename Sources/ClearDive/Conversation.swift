@@ -14,7 +14,7 @@ final class Conversation {
         var desk: (@MainActor (Runner) -> any WorkingDesk)?
         var isAllowed: @MainActor () -> Bool = { Permissions.here().allowed.isSuperset(of: [.control, .microphone]) }
         var log = WorkLog()
-        var vocabulary = Words(), about = AboutMe()
+        var vocabulary = Words(), about = AboutMe(), recall: Recall? = Recall()
         /// Whether "Clear Dive" opens the microphone, and whether a film or music goes on that could be heard as a request.
         var wakes: @MainActor () -> Bool = { UserDefaults.standard.bool(forKey: Listener.setting) }
         var isLoud: @MainActor () -> Bool = { InputDevice.isDrownedOut }
@@ -97,7 +97,9 @@ final class Conversation {
                               model: { engines.chosen.name }, tip: { [weak self] in self?.tip ?? "" }, source: {
             mac.showsScreen = engines.maySeeScreen
             return engines.source
-        }, adviser: { engines.makeAdviser() }, finder: { engines.makeFinder() }, about: parts.about) { [weak self] in
+        }, adviser: { engines.makeAdviser() }, finder: { engines.makeFinder() }, about: parts.about,
+        // Notes can say more than the screen.
+        recall: { engines.maySeeScreen ? parts.recall : nil }) { [weak self] in
             self?.show($0)
             self?.speak($0)
         }

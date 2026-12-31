@@ -49,6 +49,11 @@ private final class ScriptedModel: DriverSource, Driver {
 
     var last: String { asked.withLock { $0.last ?? "" } }
 
+    /// Until it has been asked so many times. Whatever is said before that goes along with the question.
+    func wait(for number: Int = 1) async throws {
+        while asked.withLock({ $0.count }) < number { try await Task.sleep(for: .milliseconds(1)) }
+    }
+
     func warmUp() async {}
     func next() async throws -> any Driver { self }
     func end() { ended.withLock { $0 += 1 } }
@@ -145,6 +150,45 @@ private final class ScriptedModel: DriverSource, Driver {
         }) { [events] in events.add($0) }.run("write a letter")
         #expect(asked.withLock { $0.count == 2 && $0[1].hasPrefix("The answer to: Their jobs?\n| At Pretend\n| 2026: Pretend\nThe person said: write a letter\nThe quick model asks: Write it") })
         #expect(events.list.last == .finished("Written"))
+    }
+
+    /// What is noted comes with the words it belongs to, once, and never as an order.
+    @Test func bringsWhatIsNoted() async throws {
+        let asked = Mutex<[String]>([]), model = ScriptedModel("find The judges?\nlook", "ask Which one?", "done Two")
+        let recall: Pilot.Recall = { words, isWide in
+            if isWide { return ["all about \(words)"] }
+            return ["Two judges\nThe person said: pay"] + (words == "the red one" ? ["One is red"] : [])
+        }
+        let pilot = Pilot(desk: PretendDesk(), source: model, background: "", ask: { _, question, _ in
+            asked.withLock { $0.append(question) }
+            return AsyncThrowingStream { $0.yield("Two"); $0.finish() }
+        }, recall: recall) { [events] in events.add($0) }
+        async let work: Void = pilot.run("who judges")
+        try await events.wait(for: .asking("Which one?", []))
+        await pilot.hear("the red one")
+        await work
+        let looks = model.asked.withLock { $0 }, title = "Noted earlier, found by the words that were said:"
+        try #require(looks.count == 3)
+        #expect(looks[0].hasPrefix("\(title)\n| Two judges\n| The person said: pay\nApp: "))
+        #expect(looks[0].hasSuffix("\nThe person said: who judges"))
+        #expect(!looks[1].contains(title) && looks[2].contains("\(title)\n| One is red\nApp: "))
+        #expect(asked.withLock { $0 }.first?.hasPrefix("\(title)\n| all about The judges? who judges\nThe person said: who judges\n") == true)
+    }
+
+    /// They come at a moment when there is no plan yet that could be cut short.
+    @Test func wordsAreNotLostWhileTheNotesAreRead() async throws {
+        let desk = PretendDesk(), model = ScriptedModel("click #2\ndone New"), reading = Mutex(0)
+        let pilot = Pilot(desk: desk, source: model, recall: { _, _ in
+            if reading.withLock({ $0 += 1; return $0 }) == 1 { try? await Task.sleep(for: .milliseconds(60)) }
+            return []
+        }) { [events] in events.add($0) }
+        async let work: Void = pilot.run("open the first")
+        while reading.withLock({ $0 }) == 0 { try await Task.sleep(for: .milliseconds(1)) }
+        try await Task.sleep(for: .milliseconds(20))
+        await pilot.hear("no, the second")
+        await work
+        #expect(model.asked.withLock { $0.count == 1 && $0[0].hasSuffix("The person said: open the first\nThe person said: no, the second") })
+        #expect(desk.done.withLock { $0 } == [.click(.control(2))] && events.list.last == .finished("New"))
     }
 
     @Test func whatAHelperWroteBecomesAFile() async {
@@ -272,7 +316,7 @@ private final class ScriptedModel: DriverSource, Driver {
         let pilot = pilot(desk, model)
         let start = ContinuousClock.now
         async let work: Void = pilot.run("open the first one")
-        try await events.wait(for: .looking(1))
+        try await model.wait()
         await pilot.hear("no, the second one")
         await work
         #expect(model.asked.withLock { $0.count } == 2)
@@ -299,7 +343,7 @@ private final class ScriptedModel: DriverSource, Driver {
         let desk = PretendDesk(), model = ScriptedModel("click #1\ndone One", "click #2\ndone Two")
         let pilot = pilot(desk, model)
         async let work: Void = pilot.run("click the first", isMeant: false)
-        try await Task.sleep(for: .milliseconds(60))
+        try await model.wait()
         await pilot.hear("click the first of the second row")
         await pilot.confirm()
         await work
@@ -313,7 +357,7 @@ private final class ScriptedModel: DriverSource, Driver {
         let desk = PretendDesk(), model = ScriptedModel("click #1\ndone One", "click #2\ndone Two", thinking: .milliseconds(60))
         let pilot = pilot(desk, model)
         async let work: Void = pilot.run("open the comments")
-        try await Task.sleep(for: .milliseconds(20))
+        try await model.wait()
         await pilot.hold()
         try await Task.sleep(for: .milliseconds(120))
         #expect(desk.done.withLock { $0.isEmpty })
@@ -327,7 +371,7 @@ private final class ScriptedModel: DriverSource, Driver {
         let desk = PretendDesk(), model = ScriptedModel("click #1\ndone Ok")
         let pilot = pilot(desk, model)
         let work = Task { await pilot.run("click the", isMeant: false) }
-        try await Task.sleep(for: .milliseconds(30))
+        try await model.wait()
         work.cancel()
         await work.value
         #expect(desk.done.withLock { $0.isEmpty } && events.list == [.looking(1)])
@@ -349,7 +393,7 @@ private final class ScriptedModel: DriverSource, Driver {
         let desk = PretendDesk(), model = ScriptedModel("ignore", "ignore", "click #1\ndone Ok")
         let pilot = pilot(desk, model)
         async let work: Void = pilot.run("so I told her", isMeant: false)
-        try await Task.sleep(for: .milliseconds(40))
+        try await model.wait()
         await pilot.hear("so I told her the exam got moved")
         await pilot.confirm()
         await work
@@ -362,7 +406,7 @@ private final class ScriptedModel: DriverSource, Driver {
         let desk = PretendDesk(), model = ScriptedModel("click #1\ndone Ok", "ignore", "click #2\ndone Ok", thinking: .milliseconds(100))
         let pilot = pilot(desk, model)
         async let work: Void = pilot.run("open the second one")
-        try await events.wait(for: .looking(1))
+        try await model.wait()
         await pilot.hear("yeah I already ate, thanks")
         await work
         #expect(desk.done.withLock { $0 } == [.click(.control(2))])
