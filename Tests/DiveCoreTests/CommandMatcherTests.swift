@@ -16,7 +16,8 @@ private let spoken: [(Command?, [String])] = [
              "hang on", "whoa there", "that's enough", "okay that's enough stop"]),
     // A stop at the end wins over what came before it.
     (.stop, ["scroll down, stop", "scroll down stop", "keep scrolling down. Stop.", "open Safari stop",
-             "open Safari. Stop.", "open Safari. Scroll down. Stop.", "open the third story. No, stop."]),
+             "open Safari. Stop.", "open Safari. Scroll down. Stop.", "open the third story. No, stop.",
+             "Send the message. No, stop.", "send it to Sam, stop it", "Text Sam I'm late. Actually, stop."]),
     (.scroll(.down, .normal), ["scroll", "Scroll.", "scroll down", "Scroll down.", "down", "go down", "scrolled down",
                                "scrolling down", "school down", "scroll, uh, down", "yeah scroll down",
                                "can you scroll down", "um, can you scroll down please?", "scroll down right now",
@@ -69,6 +70,7 @@ private let spoken: [(Command?, [String])] = [
            "open", "open it", "go to", "go to the", "undo three", "and do three"]),
     // Ordinary speech that starts or ends like a command.
     (nil, ["tell Sam to scroll down", "I said stop", "don't stop", "stop listening", "stop recording",
+           "Text Sam, I can't wait.", "send the message no stop by the store", "find the next bus stop", "Milk, eggs, enough.",
            "stop the server", "stop by the store", "stop and open Safari", "wait for me", "wait for the page to load",
            "scroll sideways", "scroll down the list", "scroll down and click it", "the top story",
            "can you scroll down to the pricing section", "back to the drawing board", "close the tab on the right",

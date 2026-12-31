@@ -227,9 +227,12 @@ final class Conversation {
     private func hear(_ meaning: Meaning, _ sound: [Float], isMore: Bool) {
         let heard = meaning.heard
         if let check { return hear(meaning, in: check) }
-        let isDone = sentence.hear(heard.text, isOver: true, isApp: commands.apps.has) == .done
-        keep(sound, [heard.text, heard.other], isDone ? "done early" : meaning.command.map(commands.summary) ?? "asked the model")
-        if isDone { return }
+        let reading = sentence.hear(heard.text, isOver: true, isApp: commands.apps.has)
+        keep(sound, [heard.text, heard.other],
+             reading == .done ? "done early" : meaning.command.map(commands.summary) ?? "asked the model")
+        if reading == .done { return }
+        // "Scroll down a bit and open the second story": the first half is done.
+        if case .rest(let words) = reading { return assistant.hear(Heard(text: words, other: "")) }
         // What became of its beginning is with the model by now, so the whole goes there too. And "top" or "down" can be
         // the answer to its question.
         if let command = meaning.command, !isMore, command == .stop || !assistant.isAsking {

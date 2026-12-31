@@ -18,6 +18,12 @@ import Testing
         #expect(read(["next", "next tab", "next tab please", "Next tab, please."]) == [.unsure, .command(.nextTab), .done, .done])
     }
 
+    @Test func whatFollowsACommandIsNotLost() {
+        #expect(read(["scroll down a bit", "scroll down a bit and open", "Scroll down a bit and open the second story."])
+            == [.command(.scroll(.down, .bit)), .done, .rest("and open the second story.")])
+        #expect(read(["next tab", "Next tab now, thank you."]) == [.command(.nextTab), .done])
+    }
+
     @Test func aStopLeavesTheSentenceOpen() {
         #expect(read(["stop", "stop the", "Stop the music."]) == [.command(.stop), .unsure, .command(.playPause)])
         #expect(read(["stop", "Stop by the store."]) == [.command(.stop), .unknown])
