@@ -28,11 +28,13 @@ import Testing
     }
 
     @Test func piecesStayShortAndKeepEmojiWhole() {
-        let text = String(repeating: "a", count: 19) + "🌊" + String(repeating: "é", count: 30)
+        let text = String(repeating: "a", count: 19) + "🌊" + String(repeating: "é", count: 50)
         let pieces = typingPieces(of: text)
-        #expect(pieces.map(\.count) == [19, 20, 12])
+        #expect(pieces.map(\.count) == [19, 20, 20, 12])
         #expect(pieces.map { String(decoding: $0, as: UTF16.self) }.joined() == text)
         #expect(typingPieces(of: "").isEmpty)
+        // A short text goes letter by letter, or a drop-down menu would not take it.
+        #expect(typingPieces(of: "Tuấn 👩‍👩‍👧").map { String(decoding: $0, as: UTF16.self) } == ["T", "u", "ấ", "n", " ", "👩‍👩‍👧"])
     }
 }
 

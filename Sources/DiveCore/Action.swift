@@ -30,6 +30,11 @@ public enum ActionError: LocalizedError, Equatable {
 
 /// Cuts text into what one key event can carry: at most 20 UTF-16 units, never half a surrogate pair.
 public func typingPieces(of text: some StringProtocol) -> [[UInt16]] {
+    // Menus and games understand only single letters. For a long text that would take too long.
+    text.utf16.count <= 60 ? text.flatMap { pieces(of: String($0)) } : pieces(of: text)
+}
+
+private func pieces(of text: some StringProtocol) -> [[UInt16]] {
     var pieces: [[UInt16]] = []
     var rest = Array(text.utf16)[...]
     while !rest.isEmpty {

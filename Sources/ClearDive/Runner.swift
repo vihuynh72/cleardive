@@ -5,12 +5,17 @@ import DiveCore
 final class Runner {
     private let gate: Gate
     private let hands: Hands
-    private let watch: PersonWatch?
+    let watch: PersonWatch?
     private var last: Task<Void, Error>?
 
-    convenience init() {
+    /// `onEscape` is called when the person pressed Escape to stop.
+    convenience init(onEscape: @escaping @MainActor @Sendable () -> Void = {}) {
         let gate = Gate()
-        self.init(gate: gate, hands: Hands(gate: gate), watch: PersonWatch { _ in gate.stop() })
+        let watch = PersonWatch { sign in
+            gate.stop()
+            if sign == .stop { Task { @MainActor in onEscape() } }
+        }
+        self.init(gate: gate, hands: Hands(gate: gate, travelled: { watch.travelled }), watch: watch)
     }
 
     /// Tests pass no watch, so that they never see the person's real input.
@@ -26,40 +31,41 @@ final class Runner {
     func stop() { gate.stop() }
 
     /// Throws `ActionError.stopped` when a stop, or the person's own input, came in between.
-    func run(_ actions: [Action], ticket: Gate.Ticket) async throws {
-        try await work { [self] in
-            for action in actions { try await perform(action, ticket) }
+    /// Work that gives the pointer back leaves it where the person has it, so they may move it meanwhile.
+    func run(_ actions: [Action], ticket: Gate.Ticket, givingPointerBack: Bool = false) async throws {
+        try await work(usesPointer: !givingPointerBack) { [self] in
+            for action in actions { try await perform(action, ticket, givingPointerBack) }
         }
     }
 
     /// Asks for the next action after each pause, until there is none or somebody says stop.
     func keepRunning(every pause: Duration, ticket: Gate.Ticket,
                      _ next: @escaping @MainActor () -> Action?) async throws {
-        try await work { [self] in
+        try await work(usesPointer: true) { [self] in
             while let action = next() {
-                try await perform(action, ticket)
+                try await perform(action, ticket, false)
                 try await Task.sleep(for: pause, tolerance: .zero)
             }
         }
     }
 
-    private func work(_ body: @escaping @MainActor () async throws -> Void) async throws {
+    private func work(usesPointer: Bool, _ body: @escaping @MainActor () async throws -> Void) async throws {
         // The permission can arrive while the app runs, so this is tried again until it works.
         _ = watch?.start()
         let earlier = last
         let work = Task {
             _ = await earlier?.result
-            watch?.working = true
-            defer { watch?.working = false }
+            watch?.begin(usesPointer: usesPointer)
+            defer { watch?.end(usesPointer: usesPointer) }
             try await body()
         }
         last = work
         try await work.value
     }
 
-    private func perform(_ action: Action, _ ticket: Gate.Ticket) async throws {
+    private func perform(_ action: Action, _ ticket: Gate.Ticket, _ givingPointerBack: Bool) async throws {
         watch?.handsPressEscape = action == .press(.escape)
         defer { watch?.handsPressEscape = false }
-        try await hands.perform(action, ticket: ticket)
+        try await hands.perform(action, ticket: ticket, givingPointerBack: givingPointerBack)
     }
 }
