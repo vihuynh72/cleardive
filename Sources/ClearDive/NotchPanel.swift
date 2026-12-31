@@ -6,7 +6,13 @@ import SwiftUI
 @MainActor
 final class NotchModel: ObservableObject {
     @Published var layout = NotchLayout(screenWidth: 0, left: nil, right: nil, inset: 0, menuBar: 0) { didSet { note() } }
-    @Published var state = NotchState.asleep { didSet { if state != oldValue { note() } } }
+    @Published var state = NotchState.asleep {
+        didSet {
+            // The drawer hangs on the open notch.
+            if state == .asleep, holdsDrawer { state = .peek }
+            if state != oldValue { note() }
+        }
+    }
     /// The work that goes on by itself, and what has ended while nobody looked.
     @Published var jobs: [NotchCopy.Job] = [] { didSet { note() } }
     /// The AI's cursor is the lower right corner of the notch, gone to work. While it is out, the notch has a hole there.
@@ -16,6 +22,7 @@ final class NotchModel: ObservableObject {
     @Published var letsClicksThrough = false
     /// What a click does where the pointer is, when it is not to talk.
     var hint: String? { didSet { if hint != oldValue { note() } } }
+    var holdsDrawer = false { didSet { if !holdsDrawer, state.isResting, !isPointerOn { state = .asleep } } }
     /// How many lines have been typed.
     var typed = 0 { didSet { note() } }
     /// The middle of the upper edge of its screen, counted from the top left as in events.
@@ -73,7 +80,7 @@ final class NotchModel: ObservableObject {
         arriving?.cancel()
         guard isOn else {
             isPointerOn = false
-            if state.isResting { state = .asleep }
+            if state.isResting, !holdsDrawer { state = .asleep }
             return
         }
         arriving = Task {

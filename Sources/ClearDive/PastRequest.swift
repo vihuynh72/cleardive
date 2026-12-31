@@ -9,6 +9,7 @@ struct PastRequest {
     var steps: [String] = []
     /// Nil when it was stopped, or still goes on.
     var end: (time: Date, text: String)?
+    var hasWorked = true
 
     /// With the times in a column of their own.
     var text: String {
@@ -46,7 +47,9 @@ extension WorkLog {
                 switch name {
                 case "heard": requests[requests.count - 1].words = text
                 case "saying", "doing", "asking": requests[requests.count - 1].steps.append(text)
-                case "finished", "failed": requests[requests.count - 1].end = (time, text.isEmpty ? "Done" : text)
+                case "finished", "failed":
+                    requests[requests.count - 1].end = (time, text.isEmpty ? "Done" : text)
+                    requests[requests.count - 1].hasWorked = name == "finished"
                 default: break
                 }
             }
