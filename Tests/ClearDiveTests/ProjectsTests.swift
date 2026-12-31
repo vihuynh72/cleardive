@@ -12,6 +12,15 @@ import Testing
         try FileManager.default.setAttributes([.modificationDate: time], ofItemAtPath: file.path)
     }
 
+    /// Nothing is opened where macOS would ask first, not even to see whether it is there.
+    @Test func doesNotLookWhereMacOSWouldAsk() throws {
+        defer { try? FileManager.default.removeItem(at: home) }
+        try write("# Secret title", to: "Documents/essay/README.md")
+        let known = ["essay", "essay/.claude/worktrees/a1"].map { (home.appending(path: "Documents/\($0)").path, [String: String]()) }
+        try write(String(decoding: JSONEncoder().encode(["projects": Dictionary(uniqueKeysWithValues: known)]), as: UTF8.self), to: ".claude.json")
+        #expect(Project.all(home: home).map(\.names) == [["essay"]])
+    }
+
     @Test func findsAProjectByWhatPeopleCallIt() throws {
         defer { try? FileManager.default.removeItem(at: home) }
         for name in ["break-reminder", "personal-website", "notes", "break-reminder/copy"] {

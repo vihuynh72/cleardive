@@ -18,6 +18,8 @@ struct NotchMoment {
     var level: (Double) -> Double
     /// The hardware notch, where nothing can be seen.
     var closed: CGSize
+    /// How far the work has come that goes on by itself, from 0 to 1. Nil without any.
+    var progress: Double?
     var reduceMotion = false
 }
 
@@ -102,12 +104,21 @@ private struct NotchDrawing {
         let shape = outline(CGSize(width: follow(at: m.now, last) { size($0).width }, height: follow(at: m.now, last) { size($0).height }),
                             open: follow(at: m.now, last, isOpen))
         var c = c
+        if let progress = m.progress { line(progress, c) }
         if m.reduceMotion { fade(to: shape, c) } else { c.fill(shape, with: .color(Ink.ground)) }
         c.clip(to: shape)
         guard current.state != .setup else { return }
         meter(c)
         progress(c)
         text(c)
+    }
+
+    /// Below the closed notch, where it shows all the time. So it is dim, or it would disturb a film.
+    private func line(_ part: Double, _ c: GraphicsContext) {
+        c.fill(outline(CGSize(width: m.closed.width, height: m.closed.height + 5), open: 0), with: .color(Ink.ground))
+        let whole = CGRect(x: middle - m.closed.width / 2 + 12, y: m.closed.height + 1, width: m.closed.width - 24, height: 2)
+        c.fill(Path(whole), with: .color(Ink.cells[1]))
+        c.fill(Path(whole.divided(atDistance: whole.width * part, from: .minXEdge).slice), with: .color(Ink.cells[3]))
     }
 
     /// With reduced motion no edge moves. What is new fades in instead.

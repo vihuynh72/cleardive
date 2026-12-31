@@ -32,4 +32,6 @@ public enum Step: Equatable, Sendable {
     case heard(String)
     /// A name or a word to remember, because it was misheard and is now known.
     case learn(String)
+    /// Work on one of the person's projects that goes on by itself, also when they leave. The wish "stop" ends it.
+    case work(project: String, wish: String)
 }

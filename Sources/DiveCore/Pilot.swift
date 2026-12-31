@@ -29,6 +29,8 @@ public actor Pilot {
     private let source: any DriverSource
     /// Those that the person uses, so that a misheard one is understood.
     private let names: [String]
+    /// How the work stands that goes on by itself.
+    private let work: [String]
     /// How long a careful step is on show first.
     private let notice: Duration
     private let tell: @Sendable (Event) -> Void
@@ -47,9 +49,9 @@ public actor Pilot {
     private var plan: Task<Turn, Error>?
     private var waiting: CheckedContinuation<Void, Never>?
 
-    public init(desk: any Desk, source: any DriverSource, names: [String] = [], notice: Duration = .milliseconds(600),
+    public init(desk: any Desk, source: any DriverSource, names: [String] = [], work: [String] = [], notice: Duration = .milliseconds(600),
                 tell: @escaping @Sendable (Event) -> Void) {
-        (self.desk, self.source, self.names, self.notice, self.tell) = (desk, source, names, notice, tell)
+        (self.desk, self.source, self.names, self.work, self.notice, self.tell) = (desk, source, names, work, notice, tell)
     }
 
     /// An answer to a question, or a new instruction while the work goes on. False when the work is over already.
@@ -106,7 +108,7 @@ public actor Pilot {
                 idle = 0
             }
             words = nil
-            let message = (number == 1 ? Prompt.start(names: names) : "") + Prompt.look(at: scene, after: news)
+            let message = (number == 1 ? Prompt.start(names: names, work: work) : "") + Prompt.look(at: scene, after: news)
             news = []
             switch try await follow(driver.look(message, picture: scene.picture?.jpeg), in: scene) {
             case .over:

@@ -11,12 +11,17 @@ struct Project: Equatable, Sendable {
     static func all(home: URL = .homeDirectory) -> [Project] {
         guard let data = try? Data(contentsOf: home.appending(path: ".claude.json")),
               let known = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["projects"] as? [String: Any] else { return [] }
-        let files = FileManager.default
+        // macOS asks the person before an app may look in here. That is only worth it for the project that they mean, so of the
+        // others only the name of the folder is known.
+        let guarded = ["Desktop", "Documents", "Downloads", "Library/CloudStorage", "Library/Mobile Documents"].map { "\(home.path)/\($0)/" }
+        let isGuarded = { (path: String) in (guarded + ["/Volumes/"]).contains(where: path.hasPrefix) }
         // A worktree has a file there and not a folder. It is a copy of a project that is in the list itself.
-        let folders = known.keys.filter { (try? files.contentsOfDirectory(atPath: $0 + "/.git")) != nil }
+        let folders = known.keys.filter {
+            isGuarded($0) ? !$0.contains("/worktrees/") : (try? FileManager.default.contentsOfDirectory(atPath: $0 + "/.git")) != nil
+        }
         return folders.map { ($0, lastUse(of: $0, home: home)) }.sorted { $0.1 > $1.1 }.map { path, _ in
-            let folder = URL(filePath: path), titles = ["README.md", "CLAUDE.md"].compactMap { title(of: folder.appending(path: $0)) }
-            return Project(folder: folder, names: [folder.lastPathComponent] + titles)
+            let folder = URL(filePath: path), files = isGuarded(path) ? [] : ["README.md", "CLAUDE.md"]
+            return Project(folder: folder, names: [folder.lastPathComponent] + files.compactMap { title(of: folder.appending(path: $0)) })
         }
     }
 

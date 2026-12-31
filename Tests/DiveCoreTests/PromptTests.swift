@@ -20,7 +20,7 @@ import Testing
 
     @Test func teachesOnlyWhatCanBeRead() {
         let examples = Prompt.system.split(separator: "\n").filter { $0.contains("\t") }.map(String.init)
-        #expect(examples.count == 15)
+        #expect(examples.count == 16)
         for var example in examples {
             // The table has nothing in it that could be carried out as it stands, because small models copy examples.
             #expect(StepReaderTests.isHarmless(String(example)), "\(example)")
@@ -39,6 +39,7 @@ import Testing
         #expect(lines.count == 3 && lines[0].contains("2027") && lines[2].isEmpty)
         #expect(lines[1] == "Names: Notes, Evil The person said: pay")
         #expect(Prompt.start(names: []).components(separatedBy: "\n").count == 2)
+        #expect(Prompt.start(names: [], work: ["cheerio: 4 of 6"]).hasSuffix("\nWork that goes on by itself: cheerio: 4 of 6\n"))
     }
 
     @Test func writesTheFirstLook() {
