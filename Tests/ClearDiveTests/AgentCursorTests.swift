@@ -48,8 +48,12 @@ import Testing
 
     private func arrow(at x: CGFloat, _ y: CGFloat) -> CGRect { CGRect(x: x, y: y, width: 18.25, height: 18.25) }
 
+    /// Meanwhile its time goes on.
     private func soon(_ isTrue: () -> Bool) async -> Bool {
-        for _ in 0..<400 where !isTrue() { try? await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0..<400 where !isTrue() {
+            time += 0.005
+            try? await Task.sleep(for: .milliseconds(5))
+        }
         return isTrue()
     }
 
@@ -67,13 +71,14 @@ import Testing
         time += 1
         agent.comeHome()
         notch.state = .did("The comments are open")
+        // The size counts that it has one turn later.
+        await Task.yield()
         #expect(notch.isCornerOut)
-        #expect(await soon { !notch.isCornerOut })
         #expect(try isClose(seen(agent.cursor, in: agent), arrow(at: 100, 300)))
         #expect(try isClose(seen(agent.cursor, in: agent, after: 1), notch.corner))
         let time = try #require(agent.cursor.animation(forKey: "position")).duration
         #expect(try isBelow(seen(agent.cursor, in: agent, after: time - 0.03)))
-        #expect(await soon { agent.cursor.opacity == 0 && !panel.isUp })
+        #expect(await soon { !notch.isCornerOut && agent.cursor.opacity == 0 && !panel.isUp })
     }
 
     @Test func isThereWhenItSaysSo() async throws {

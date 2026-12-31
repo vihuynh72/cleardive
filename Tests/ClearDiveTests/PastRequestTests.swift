@@ -10,7 +10,7 @@ import Testing
 
     @Test func aRequestIsReadBackWithItsSteps() {
         // Misheard, corrected, and corrected again by the person in the middle of the work.
-        for event in [.looking(1), .heard("open the top story"), .doing("Clicking A", careful: false), .steppedBack] as [Pilot.Event] {
+        for event in [.looking(1), .heard("open the top story"), .doing("Clicking A", careful: false), .steppedBack()] as [Pilot.Event] {
             log.write(event, for: "open the tub story")
         }
         for event in [.doing("Clicking \"B\"", careful: true), .asking("Which one?", ["This", "That"]), .finished("It's open\nand long")] as [Pilot.Event] {

@@ -130,6 +130,9 @@ private final class ScriptedModel: DriverSource, Driver {
         #expect(looks[1].contains("The answer is still on its way to: How do I build it?"))
         #expect(looks[2].hasPrefix("The answer to: How do I build it?\n| Click Two, and paste.\nIts text for paste is still being written."))
         #expect(looks[4].contains("The text for paste, 10 characters:\n| import bpy\n") && !looks[4].contains("on its way"))
+        // The notch can tell what it waits for.
+        let waits = events.list.compactMap { if case .doing(let what, _) = $0, Step.asksAHelper(what) { what } else { nil } }
+        #expect(waits.first == "Thinking it through" && waits.last == "Writing it")
         #expect(events.list.last == .finished("Built"))
     }
 
@@ -158,7 +161,7 @@ private final class ScriptedModel: DriverSource, Driver {
         let desk = PretendDesk(), model = ScriptedModel("click #1\ndone Ok")
         desk.questions.withLock { $0 = 2 }
         await pilot(desk, model).run("open it")
-        #expect(desk.waits.withLock { $0 } == 2 && events.list.contains(.steppedBack) && events.list.last == .finished("Ok"))
+        #expect(desk.waits.withLock { $0 } == 2 && events.list.contains(.steppedBack(isAsked: true)) && events.list.last == .finished("Ok"))
         #expect(model.asked.withLock { $0.count == 1 && $0[0].hasPrefix("Now: ") })
     }
 
@@ -258,7 +261,7 @@ private final class ScriptedModel: DriverSource, Driver {
         desk.trouble.withLock { $0 = [1: .person] }
         await pilot(desk, model).run("go")
         #expect(desk.waits.withLock { $0 } == 1)
-        #expect(events.list.contains(.steppedBack))
+        #expect(events.list.contains(.steppedBack()))
         #expect(model.last.hasPrefix("The person used the mouse or the keyboard."))
         #expect(events.list.last == .finished("Ok"))
     }

@@ -12,8 +12,8 @@ public actor Pilot {
         case doing(String, careful: Bool)
         /// What the work is about: first all of it, and later the part it is at.
         case saying(String)
-        /// The person has the Mac.
-        case steppedBack
+        /// The person has the Mac. `isAsked` when macOS has a question for them.
+        case steppedBack(isAsked: Bool = false)
         /// With the likely answers.
         case asking(String, [String])
         /// A name to remember from now on.
@@ -51,7 +51,7 @@ public actor Pilot {
     /// Everything that the person has said, for the helpers.
     private var said: [String] = []
     /// Questions to helpers that have no answer yet, the answers since the last look, and the text that came with the newest.
-    private var asked: [(question: Step, work: Task<Void, Never>)] = [], answers: [Prompt.Event] = [], text: Answer.Text?
+    private var asked: [(question: Step, work: Task<Void, Never>, isWriting: Bool)] = [], answers: [Prompt.Event] = [], text: Answer.Text?
     /// All answers so far, because the next helper can need them.
     private var found: [(question: String, answer: Answer)] = []
     /// Said by the person since the last look.
@@ -137,7 +137,7 @@ public actor Pilot {
                 return
             case .look where news.isEmpty && !asked.isEmpty:
                 // It has nothing left to do before the answer comes.
-                tell(.doing(asked[0].question.summary(in: scene), careful: false))
+                tell(.doing(asked[0].isWriting ? Step.writing : asked[0].question.summary(in: scene), careful: false))
                 await wait(orAnswer: true)
                 idle = 0
             case .look:
@@ -159,12 +159,12 @@ public actor Pilot {
     /// The person answers a question of macOS first, and nobody has to say the request again after that.
     private func see() async throws -> Scene {
         while true {
-            do { return try await desk.see() } catch DeskError.person { await stepBack() }
+            do { return try await desk.see() } catch DeskError.person { await stepBack(isAsked: true) }
         }
     }
 
-    private func stepBack() async {
-        tell(.steppedBack)
+    private func stepBack(isAsked: Bool = false) async {
+        tell(.steppedBack(isAsked: isAsked))
         await desk.waitForPerson()
     }
 
@@ -320,6 +320,8 @@ public actor Pilot {
                     guard !hadText, let mark = written.range(of: "\n<<<") else { continue }
                     // The way to go comes first, and a long text takes a while. So the hands can begin.
                     arrived(Answer(beginning: written[..<mark.lowerBound]), to: question)
+                    if let i = asked.firstIndex(where: { $0.question == step }) { asked[i].isWriting = true }
+                    tell(.doing(Step.writing, careful: false))
                 }
                 answer = Answer(written)
             } catch {
@@ -330,7 +332,7 @@ public actor Pilot {
             text = answer.text ?? text
             found.append((question, answer))
             arrived(answer, to: question)
-        }))
+        }, false))
     }
 
     private func arrived(_ answer: Answer, to question: String) {

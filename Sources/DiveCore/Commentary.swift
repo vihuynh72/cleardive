@@ -8,7 +8,7 @@ public struct Commentary: Sendable {
     /// What the model calls it. New words need a new title, and until that comes the old one stays.
     private var title: String?, needsTitle = true
     /// When the clock began. It stands while the person has the Mac.
-    private var start: Double, pausedAt: Double?
+    private var start: Double, pausedAt: Double?, isAsked = false
     /// When something was done for the last words first.
     private var firstStep: Double?
     /// The part it is at, and the one that takes over at a time.
@@ -53,7 +53,7 @@ public struct Commentary: Sendable {
             if let pausedAt { start += now - pausedAt }
             pausedAt = nil
         case .heard(let words): wish = words
-        case .steppedBack: (pausedAt, careful) = (now, nil)
+        case .steppedBack(let isAsked): (pausedAt, careful, self.isAsked) = (now, nil, isAsked)
         case .asking(let words, let answers): question = (words, answers, nil)
         case .finished(let text):
             let text = text.isEmpty ? "Done" : text
@@ -85,7 +85,7 @@ public struct Commentary: Sendable {
         if let question, question.picked == nil || now < min(start + Self.patience, (firstStep ?? now) + 1) {
             return .asking(question.words, answers: question.answers, picked: question.picked)
         }
-        if let pausedAt { return .paused(name(at: now) ?? wish, after: pausedAt - start) }
+        if let pausedAt { return .paused(name(at: now) ?? wish, after: pausedAt - start, isAsked: isAsked) }
         let part = next.flatMap { $0.from <= now ? $0.text : nil } ?? part?.text
         if let careful {
             // What is sent can be checked while it waits. A number or a name that went into a form says less than the part.

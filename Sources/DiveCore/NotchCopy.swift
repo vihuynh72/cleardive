@@ -132,9 +132,9 @@ public struct NotchCopy: Equatable, Sendable {
             add(Self.tidy(title), most: 2)
             addQuiet(isPointerOn ? "Click to stop" : part)
             figure = .clock(since: since)
-        case .paused(let title, let after):
+        case .paused(let title, let after, let isAsked):
             add(Self.tidy(title), .grey, most: 2)
-            add("Paused while you use the mouse", .quiet)
+            add(isAsked ? "macOS asks you something" : "Paused while you use the mouse", .quiet)
             figure = .number(Self.clock(after))
         case .asking(let question, let answers, let picked):
             add(question, most: 4)
