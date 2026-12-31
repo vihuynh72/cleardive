@@ -71,9 +71,8 @@ final class Apps {
         return try await file.pathExtension.lowercased() == "html" ? visit(file) : show(document: file)
     }
 
-    /// Everything made for the person is in one folder of their home, where macOS does not ask first, as it does for Documents.
     /// An older one of the same name goes to the Trash.
-    static func write(_ text: String, as name: String, in folder: URL = .homeDirectory.appending(path: "Clear Dive")) throws -> URL {
+    static func write(_ text: String, as name: String, in folder: URL = Project.made) throws -> URL {
         guard let file = document(at: folder.appending(path: (name as NSString).lastPathComponent).path),
               let type = UTType(filenameExtension: file.pathExtension), type.conforms(to: .text) || type.conforms(to: .calendarEvent) else {
             throw ActionError.refused("\"\(name)\" is no name for a text, such as plan.html, plan.csv or plan.md.")

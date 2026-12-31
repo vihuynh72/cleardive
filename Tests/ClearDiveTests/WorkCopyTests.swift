@@ -59,6 +59,25 @@ import Testing
         #expect(try await copy.bringHome() == 2)
     }
 
+    /// Nobody has to look for the result of the very first work on a branch.
+    @Test func aNewProjectShowsTheResultAtOnce() async throws {
+        let new = base.appending(path: "made/dog walker")
+        let copy = WorkCopy(project: new, folder: base.appending(path: "jobs/2/copy"), branch: "clear-dive/new", isNew: true)
+        #expect(try await copy.make() == 0)
+        for text in ["one\n", "two\n"] {
+            try write(text, "index.html", in: copy.folder)
+            #expect(try await copy.commit("More"))
+            _ = try await copy.bringHome()
+            #expect(try String(contentsOf: new.appending(path: "index.html"), encoding: .utf8) == text)
+        }
+        // From here on it is theirs.
+        try write("mine\n", "index.html", in: new)
+        try write("three\n", "index.html", in: copy.folder)
+        #expect(try await copy.commit("Even more"))
+        #expect(try await copy.bringHome() == 1)
+        #expect(try String(contentsOf: new.appending(path: "index.html"), encoding: .utf8) == "mine\n")
+    }
+
     /// The session can write into the settings of its own git, but what it puts there gets no further than the session itself.
     @Test func whatIsPlantedInTheCopyStaysThere() async throws {
         _ = try await copy.make()

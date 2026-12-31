@@ -16,9 +16,12 @@ import Testing
     @Test func doesNotLookWhereMacOSWouldAsk() throws {
         defer { try? FileManager.default.removeItem(at: home) }
         try write("# Secret title", to: "Documents/essay/README.md")
+        // What the app has begun itself is found without Claude Code knowing it.
+        try write("", to: "Clear Dive/dog-walker/.git/HEAD")
+        try write("", to: "Clear Dive/quiz.html")
         let known = ["essay", "essay/.claude/worktrees/a1"].map { (home.appending(path: "Documents/\($0)").path, [String: String]()) }
         try write(String(decoding: JSONEncoder().encode(["projects": Dictionary(uniqueKeysWithValues: known)]), as: UTF8.self), to: ".claude.json")
-        #expect(Project.all(home: home).map(\.names) == [["essay"]])
+        #expect(Set(Project.all(home: home).map(\.names)) == [["essay"], ["dog-walker"]])
     }
 
     @Test func findsAProjectByWhatPeopleCallIt() throws {

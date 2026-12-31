@@ -7,6 +7,9 @@ struct Project: Equatable, Sendable {
     /// Its folder, and the titles of its README and CLAUDE.md, because "Pit Stop" can live in "break-reminder".
     let names: [String]
 
+    /// Where everything is that was made for the person. In their home macOS does not ask first, as it does for Documents.
+    static let made = URL.homeDirectory.appending(path: "Clear Dive")
+
     /// Those with a git history, the one that was used last first.
     static func all(home: URL = .homeDirectory) -> [Project] {
         guard let data = try? Data(contentsOf: home.appending(path: ".claude.json")),
@@ -16,7 +19,8 @@ struct Project: Equatable, Sendable {
         let guarded = ["Desktop", "Documents", "Downloads", "Library/CloudStorage", "Library/Mobile Documents"].map { "\(home.path)/\($0)/" }
         let isGuarded = { (path: String) in (guarded + ["/Volumes/"]).contains(where: path.hasPrefix) }
         // A worktree has a file there and not a folder. It is a copy of a project that is in the list itself.
-        let folders = known.keys.filter {
+        let made = home.appending(path: "Clear Dive"), own = (try? FileManager.default.contentsOfDirectory(atPath: made.path)) ?? []
+        let folders = Set(known.keys).union(own.map { made.appending(path: $0).path }).filter {
             isGuarded($0) ? !$0.contains("/worktrees/") : (try? FileManager.default.contentsOfDirectory(atPath: $0 + "/.git")) != nil
         }
         return folders.map { ($0, lastUse(of: $0, home: home)) }.sorted { $0.1 > $1.1 }.map { path, _ in
@@ -51,5 +55,15 @@ struct Project: Equatable, Sendable {
             return title.hasSuffix(".md") ? nil : title
         }
         return nil
+    }
+}
+
+extension Project {
+    /// One that does not exist yet. Nil when nothing is left of its name that a folder can have.
+    init?(new name: String, in folder: URL) {
+        let words = name.lowercased().split { !($0.isLetter || $0.isNumber) }
+        guard !words.isEmpty else { return nil }
+        let name = words.joined(separator: "-")
+        self.init(folder: folder.appending(path: name), names: [name])
     }
 }

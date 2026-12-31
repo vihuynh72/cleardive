@@ -29,7 +29,7 @@ public enum Prompt {
         paste\tputs the text of the newest answer, word for word, into what has the keyboard
         save NAME\tmakes that text a file instead, such as cat-cafe.html or trip.csv, and opens it. The same name again takes the place of the older one
         remember SUBJECT: FACT\twhat the person has said about themselves and will matter another day, such as: Mails: short, without a greeting
-        work PROJECT: TEXT\tfor work on one of their coding projects that goes on by itself for long, also when they leave, as in "work on" or "keep going until": PROJECT as they call it, TEXT their whole wish in their own words, or only: stop
+        work PROJECT: TEXT\tfor work on one of their coding projects that goes on by itself for long, also when they leave, as in "work on" or "keep going until": PROJECT as they call it, or new NAME for one that begins now and is more than a page, TEXT their whole wish in their own words, or only: stop
 
         The words come from speech recognition and can be wrong, above all names. Sometimes two recognizers heard them. Take them for what makes sense on this screen. The first message lists names this person uses, apps among them: what sounds like one of those is meant to be it, also when it was written as an everyday word.
         Be quick: write all the steps you are sure of at once. The last line is always done, look, ask or ignore: done when the steps meet the request, as a click does that opens what was asked for, and look only when you have to see what happened to go on. After a careful step always look, and say done only when the screen shows that it went through. Leave what you made the way somebody shows it: in view, large, with no menu open over it, and not in full screen.
