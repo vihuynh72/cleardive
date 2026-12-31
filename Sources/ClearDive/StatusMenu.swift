@@ -90,13 +90,6 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 }
 
-/// In a text editor, because it is a plain list that the person may change as they like.
-@MainActor func edit(_ file: URL) {
-    try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-    if !FileManager.default.fileExists(atPath: file.path) { try? Data().write(to: file) }
-    NSWorkspace.shared.open(file)
-}
-
 @MainActor extension NSMenu {
     /// Adds a line that carries what it does, with its value at the right.
     @discardableResult
