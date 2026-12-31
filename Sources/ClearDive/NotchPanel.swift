@@ -5,54 +5,82 @@ import SwiftUI
 
 @MainActor
 final class NotchModel: ObservableObject {
-    @Published var layout = NotchLayout(screenWidth: 0, left: nil, right: nil, inset: 0, menuBar: 0) {
-        didSet { if layout != oldValue { note() } }
-    }
-    @Published var state = NotchState.asleep { didSet { note() } }
+    @Published var layout = NotchLayout(screenWidth: 0, left: nil, right: nil, inset: 0, menuBar: 0) { didSet { note() } }
+    @Published var state = NotchState.asleep { didSet { if state != oldValue { note() } } }
     /// How far the work has come that goes on by itself, and a line about each piece of it.
     @Published var progress: Double?
-    var news: [String] = [] { didSet { if news != oldValue, state == .peek { note() } } }
+    var news: [String] = [] { didSet { if news != oldValue { note() } } }
     /// The AI's cursor is the lower right corner of the notch, gone to work. While it is out, the notch has a hole there.
-    @Published var isCornerOut = false { didSet { if isCornerOut != oldValue { note() } } }
+    @Published var isCornerOut = false { didSet { note() } }
     /// The middle of the upper edge of its screen, counted from the top left as in events.
     var top = CGPoint.zero
-    /// Where the corner belongs, counted the same way. The cursor leaves from here and comes home to it.
-    var corner: CGRect {
-        CGRect(x: top.x + size.width / 2 - NotchFace.corner, y: top.y + size.height - NotchFace.corner,
-               width: NotchFace.corner, height: NotchFace.corner)
-    }
-    /// Whether something still moves because of the latest state.
-    @Published private(set) var isMoving = false
     /// How loud the voice was at a time that has passed, from 0 to 1.
     var level: (Double) -> Double = { _ in 0 }
-    private var events = [NotchMoment.Event(at: 0, state: .asleep, copy: NotchCopy(.asleep, room: 0) { _ in 0 }, isCornerOut: false)]
-    private var settling: Task<Void, Error>?
+
+    /// What the notch says from now on. While the corner is on its way home with it, the notch still shows what was before.
+    private(set) var copy = NotchCopy(.asleep, room: 0) { _ in 0 }
+    private lazy var events = [NotchMoment.Event(at: 0, state: .asleep, copy: copy, isCornerOut: false)]
+    /// Whether something moves. Only then it is drawn with every frame of the screen.
+    @Published private(set) var isMoving = false
+    /// When it was drawn once because something had come to rest.
+    @Published private var still = 0.0
+    private var watching: Task<Void, Error>?, waiting: Task<Void, Error>?
 
     func moment(at time: Date, reduceMotion: Bool) -> NotchMoment {
         // A picture can be meant for a time just before the state it shows.
-        NotchMoment(now: max(time.timeIntervalSinceReferenceDate, events.last!.at), events: events, level: level,
-                    layout: layout, progress: progress, reduceMotion: reduceMotion)
+        NotchMoment(now: max(time.timeIntervalSinceReferenceDate, events.last!.at, still), events: events, level: level, layout: layout,
+                    progress: progress, reduceMotion: reduceMotion)
     }
 
     /// The place that reacts to the pointer: the black shape once nothing moves any more, and the whole notch while it sleeps.
-    var size: CGSize { state == .asleep ? layout.closed : NotchFace.size(of: state, lines: events.last!.copy.lines.count, in: layout) }
+    var size: CGSize { state == .asleep ? layout.closed : NotchFace.size(of: state, lines: copy.lines.count, in: layout) }
+
+    /// Where the corner is, counted from the top left as in events. The cursor leaves from here, and comes home to where the
+    /// corner belongs in the shape that the notch will have then.
+    var corner: CGRect {
+        let side = NotchFace.corner, m = moment(at: .now, reduceMotion: false), dip = isCornerOut ? 0 : NotchDrawing(m: m, middle: 0).dip(at: m.now)
+        return CGRect(x: top.x + size.width / 2 - side, y: top.y + size.height - side + dip, width: side, height: side)
+    }
 
     var spoken: String {
-        let lines = events.last!.copy.lines.map(\.text)
+        let lines = copy.lines.map(\.text)
         guard lines.isEmpty else { return lines.joined(separator: ", ") }
         return state.isUnderway ? "thinking" : state.mayHear ? "listening" : "asleep"
     }
 
     private func note() {
-        let copy = NotchCopy(state, after: events.map(\.state), news: news, room: NotchFace.room(in: layout.closed), width: NotchFace.width)
-        // A movement can start out of the one before it, so the last few are kept.
-        events = events.suffix(11) + [NotchMoment.Event(at: Date.now.timeIntervalSinceReferenceDate, state: state, copy: copy,
-                                                          isCornerOut: isCornerOut)]
+        copy = NotchCopy(state, after: events.map(\.state), news: news, room: NotchFace.room(in: layout.closed), width: NotchFace.width)
+        guard isCornerOut, state.comesWithTheCorner, events.last!.state != state else { return draw() }
+        // In case it does not come.
+        waiting = waiting ?? Task {
+            try await Task.sleep(for: .milliseconds(300))
+            draw()
+        }
+    }
+
+    private func draw() {
+        waiting?.cancel()
+        waiting = nil
+        let now = Date.timeIntervalSinceReferenceDate, last = events.last!
+        if last.state != state || last.copy != copy || last.isCornerOut != isCornerOut {
+            // Two changes can belong together, and then nobody has seen the first one.
+            if now - last.at < 0.002, events.count > 1 { events.removeLast() }
+            // A movement can start out of the one before it, so the last few are kept.
+            events = events.suffix(11) + [NotchMoment.Event(at: now, state: state, copy: copy, isCornerOut: isCornerOut)]
+        }
         isMoving = true
-        settling?.cancel()
-        settling = Task {
-            try await Task.sleep(for: .seconds(0.3))
-            isMoving = false
+        watching?.cancel()
+        watching = Task { try await watch(until: now + (state.isUnderway && !isCornerOut ? 1.6 : 0.3)) }
+    }
+
+    /// Nothing is drawn while nothing moves. So this looks out for the voice.
+    private func watch(until rest: Double) async throws {
+        while true {
+            try await Task.sleep(for: .milliseconds(33))
+            let now = Date.timeIntervalSinceReferenceDate
+            let moves = now < rest || state.mayHear && stride(from: 0, through: 0.2, by: 0.01).contains { level(now - $0) > 0.1 }
+            if moves != isMoving { (still, isMoving) = (now, moves) }
+            guard moves || state.mayHear else { return }
         }
     }
 }
@@ -139,16 +167,13 @@ private struct NotchView: View {
 
     var body: some View {
         let isSetup = model.state == .setup
-        // Full speed while something moves, half for the voice, and nothing at all while the notch is asleep.
-        TimelineView(.animation(minimumInterval: model.isMoving ? nil : 1 / 30,
-                                paused: !model.isMoving && !model.state.mayHear)) { time in
+        TimelineView(.animation(paused: !model.isMoving)) { time in
             NotchFace(moment: model.moment(at: time.date, reduceMotion: reduceMotion))
         }
         .accessibilityHidden(true)
         .overlay(alignment: .top) {
             if isSetup {
-                SetupCard(report: setup.report, setUp: setup.goOn, later: setup.close)
-                    .padding(.top, model.layout.closed.height)
+                SetupCard(report: setup.report, top: model.layout.closed.height, setUp: setup.goOn, later: setup.close)
                     .frame(width: model.size.width, height: model.size.height)
                     .transition(.opacity)
             } else {

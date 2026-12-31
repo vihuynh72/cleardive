@@ -10,8 +10,18 @@ enum Ink {
     static let lime = color(0xC5F24A)
     static let onLime = color(0x111110)
 
+    static let main = sans(16), quiet = sans(13), block = sans(13, .semibold), number = mono(12)
+
     static func sans(_ size: CGFloat, _ weight: NSFont.Weight = .medium) -> NSFont { font("Geist", size, weight) }
     static func mono(_ size: CGFloat, _ weight: NSFont.Weight = .medium) -> NSFont { font("Geist Mono", size, weight) }
+
+    /// A number and its unit, such as "12 s" or "1 of 3". A space in the mono is as wide as a digit, so they stand closer.
+    static func figure(_ text: String) -> Text {
+        let space = AttributedString(" ", attributes: AttributeContainer().kern(-3.7))
+        var figure = text.split(separator: " ").map { AttributedString($0) }.reduce(AttributedString()) { $0.characters.isEmpty ? $1 : $0 + space + $1 }
+        figure.font = Font(number)
+        return Text(figure)
+    }
 
     private static func font(_ family: String, _ size: CGFloat, _ weight: NSFont.Weight) -> NSFont {
         let wanted = NSFontDescriptor(fontAttributes: [.family: family, .traits: [NSFontDescriptor.TraitKey.weight: weight]])

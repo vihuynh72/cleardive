@@ -172,6 +172,8 @@ final class SetupGuide: ObservableObject {
 /// The way in: the first permission that is missing, and the corner of the notch grown into the block that opens its list.
 struct SetupCard: View {
     let report: PermissionReport
+    /// How high the closed notch is.
+    let top: CGFloat
     let setUp: () -> Void, later: () -> Void
     var isMicrophoneUndecided = Permissions.isMicrophoneUndecided
     @State private var isGrown = false
@@ -181,19 +183,19 @@ struct SetupCard: View {
         let permission = report.next ?? .control, isAsked = permission == .microphone && isMicrophoneUndecided
         ZStack(alignment: .topLeading) {
             Color.clear
-            Text("Let it \(permission.ability)").font(Font(Ink.sans(16))).foregroundStyle(Ink.ink).baseline(21)
+            Ink.figure(permission.place).baseline(top / 2 + 4.5)
+            Text("Let it \(permission.ability)").font(Font(Ink.main)).foregroundStyle(Ink.ink).baseline(top + 21)
                 .accessibilityAddTraits(.isHeader)
-            Text(isAsked ? "macOS asks once" : "One switch in System Settings").baseline(40)
+            Text(isAsked ? "macOS asks once" : "One switch in System Settings").baseline(top + 40)
         }
         .padding(.leading, NotchFace.margin)
         .overlay(alignment: .bottomLeading) {
             Button("Later", action: later).padding(8).contentShape(.rect).padding(.leading, NotchFace.margin - 8)
                 .alignmentGuide(.bottom) { $0[.lastTextBaseline] + 10 }
         }
-        .font(Font(Ink.sans(13)))
+        .font(Font(Ink.quiet))
         .foregroundStyle(Ink.muted)
         .overlay(alignment: .bottomTrailing) { block(isAsked ? "Go on" : "Open the list") }
-        .overlay { count(permission.place) }
         .buttonStyle(.plain)
     }
 
@@ -201,7 +203,7 @@ struct SetupCard: View {
         Button(action: setUp) {
             ZStack(alignment: .topLeading) {
                 Ink.lime
-                Text(title).font(Font(Ink.sans(13, .semibold))).foregroundStyle(Ink.onLime).baseline(18.5).padding(.horizontal, 12)
+                Text(title).font(Font(Ink.block)).foregroundStyle(Ink.onLime).baseline(18.5).padding(.horizontal, 12)
                     .opacity(isGrown ? 1 : 0)
             }
             .fixedSize(horizontal: true, vertical: false)
@@ -215,15 +217,5 @@ struct SetupCard: View {
             .contentShape(.rect.inset(by: -6))
         }
         .onAppear { withAnimation(reduceMotion ? nil : .notch(0.16).delay(0.06)) { isGrown = true } }
-    }
-
-    /// Beside the camera, where the notch has its figures: 21 points below the edge of the screen, however high the notch is.
-    private func count(_ place: String) -> some View {
-        ZStack(alignment: .topLeading) {
-            Color.clear
-            Figure(text: place).baseline(21).padding(.leading, NotchFace.margin)
-        }
-        .visualEffect { view, place in view.offset(y: -place.frame(in: .global).minY) }
-        .allowsHitTesting(false)
     }
 }

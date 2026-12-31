@@ -145,9 +145,9 @@ struct BarView: View {
         let isDone = step.kind == .done
         ZStack(alignment: .topLeading) {
             Ink.ground
-            line(step.line, Ink.sans(16), Ink.ink, at: 25)
-            if !step.aside.isEmpty { line(step.aside, Ink.sans(13), Ink.muted, at: 44) }
-            Figure(text: step.permission.place).baseline(25).alignmentGuide(.leading) { $0.width - 310 }
+            line(step.line, Ink.main, Ink.ink, at: 25)
+            if !step.aside.isEmpty { line(step.aside, Ink.quiet, Ink.muted, at: 44) }
+            Ink.figure(step.permission.place).foregroundStyle(Ink.muted).baseline(25).alignmentGuide(.leading) { $0.width - 310 }
         }
         .animation(.notch(0.2), value: step)
         .overlay(alignment: .bottomTrailing) {
@@ -179,22 +179,6 @@ private struct Written: ViewModifier {
 
     func body(content: Content) -> some View {
         content.mask(alignment: .leading) { Rectangle().scaleEffect(x: part, anchor: .leading) }
-    }
-}
-
-/// "1 of 3". A space in the mono is as wide as a digit, so the parts stand closer.
-struct Figure: View {
-    let text: String
-
-    var body: some View {
-        let parts = text.split(separator: " ")
-        HStack(alignment: .firstTextBaseline, spacing: 3.5) {
-            ForEach(parts.indices, id: \.self) { Text(parts[$0]) }
-        }
-        .font(Font(Ink.mono(12)))
-        .foregroundStyle(Ink.muted)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(text)
     }
 }
 

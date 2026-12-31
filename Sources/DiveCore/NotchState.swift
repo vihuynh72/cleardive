@@ -45,4 +45,12 @@ public enum NotchState: Equatable, Sendable {
 
     /// A request is worked on, so its corner is ready to leave.
     public var isUnderway: Bool { if case .working = self { true } else { false } }
+
+    /// Whether the corner brings it home when it is out as the cursor.
+    public var comesWithTheCorner: Bool {
+        switch self {
+        case .asking, .did, .stopped, .trouble: true
+        default: false
+        }
+    }
 }
