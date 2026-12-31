@@ -71,7 +71,7 @@ You need an Apple silicon Mac with macOS 26 or later, Xcode 27, and [Claude Code
 
 This builds the app, signs it with your Apple Development identity if you have one, puts it in Applications and opens it. Quit it from its menu bar icon.
 
-The first time, it downloads two speech models (1.1 GB), and the notch opens and lists three permissions: control of the Mac, the microphone and screen recording. On macOS 27.3 or later, control is under Privacy & Security, "System & App Protection Override": press +, choose Clear Dive, then "Override System Protections". Once the screen is allowed, macOS asks once more whether Clear Dive may "directly access your screen": press Allow.
+The first time, it downloads two speech models (1.1 GB), and the notch opens and lists three permissions: control of the Mac, the microphone and screen recording. "Set up" opens the right list in System Settings, and a bar beside that window says what to do there and moves on by itself. On macOS 27.3 or later, control is under Privacy & Security, "System & App Protection Override": press +, choose Clear Dive, then "Override System Protections". Once the screen is allowed, macOS asks once more whether Clear Dive may "directly access your screen": press Allow.
 
 `./check.sh` runs the tests.
 

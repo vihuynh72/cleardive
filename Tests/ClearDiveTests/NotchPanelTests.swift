@@ -17,7 +17,7 @@ import Testing
         let model = NotchModel(), words = Array(repeating: "word", count: 80).joined(separator: " ")
         model.layout = NotchLayout(screenWidth: 1512, left: 663.5, right: 663.5, inset: 32, menuBar: 33)
         let panel = model.layout.panelFrame(on: CGRect(x: 0, y: 0, width: 1512, height: 982))
-        for state in [.asleep, .peek, .setup, .typing(""), .typing(words), .loading(0.5), .listening, .did(words), .stopped, .missed(words), .steppedBack,
+        for state in [.asleep, .peek, .halfway, .setup, .typing(""), .typing(words), .loading(0.5), .listening, .did(words), .stopped, .missed(words), .steppedBack,
                       .asking(words), .working(request: words, step: ""), .working(request: words, step: words), .did(words),
                       .trouble("\(words). \(words)"), .reading(say: words, heard: words, progress: "60/60")] as [NotchState] {
             model.state = state

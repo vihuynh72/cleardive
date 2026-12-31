@@ -135,8 +135,7 @@ private struct NotchView: View {
         .accessibilityHidden(true)
         .overlay(alignment: .top) {
             if isSetup {
-                SetupCard(report: setup.report, outcome: setup.outcome, overrideList: Permissions.hasOverrideList,
-                          request: setup.request, later: setup.close)
+                SetupCard(report: setup.report, setUp: setup.goOn, later: setup.close)
                     .padding(.top, model.layout.closed.height)
                     .frame(width: model.size.width, height: model.size.height)
                     .transition(.opacity)
@@ -144,7 +143,7 @@ private struct NotchView: View {
                 Color.clear
                     .contentShape(.rect)
                     .frame(width: model.size.width, height: model.size.height)
-                    .onHover { if model.state.isResting { model.state = $0 ? .peek : .asleep } }
+                    .onHover { if model.state.isResting { model.state = !$0 ? .asleep : setup.isUnderway ? .halfway : .peek } }
                     .onTapGesture(perform: click)
                     .accessibilityElement()
                     .accessibilityLabel("Clear Dive, \(model.spoken)")

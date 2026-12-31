@@ -42,6 +42,7 @@ public struct NotchCopy: Equatable, Sendable {
         switch state {
         case .asleep, .setup, .listening, .loading(1): break
         case .peek: self.lines = lines("Click to talk") + lines("Right-click to type", .quiet) + news.flatMap { lines($0) }
+        case .halfway: self.lines = lines("Click to finish the setup")
         case .typing(""): self.lines = lines("Type, then press Return", .quiet)
         case .typing(let question): self.lines = lines(question, .quiet, most: 3)
         case .loading: self.lines = lines("Getting ready to listen", .quiet)

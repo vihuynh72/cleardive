@@ -51,7 +51,21 @@ enum Permissions {
         return AXIsProcessTrusted()
     }
 
-    static func openSettings(for permission: Permission) {
+    /// Whether macOS will ask about the microphone by itself, because the person has not decided yet.
+    static var isMicrophoneUndecided: Bool { AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined }
+
+    /// Puts the app into the list for a permission and opens the list. For the microphone macOS may ask instead. This then
+    /// returns with the answer, and the list is only for a no.
+    @MainActor static func ask(for permission: Permission) async {
+        switch permission {
+        case .control: CGRequestPostEventAccess()
+        case .microphone: if isMicrophoneUndecided, await AVCaptureDevice.requestAccess(for: .audio) { return }
+        case .screen: CGRequestScreenCaptureAccess()
+        }
+        openSettings(for: permission)
+    }
+
+    private static func openSettings(for permission: Permission) {
         let list = switch permission {
         case .control: "Privacy_Accessibility"
         case .microphone: "Privacy_Microphone"

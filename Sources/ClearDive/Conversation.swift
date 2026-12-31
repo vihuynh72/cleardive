@@ -142,7 +142,7 @@ final class Conversation {
     }
 
     private func open() {
-        guard parts.isAllowed() else { return setup.open() }
+        guard parts.isAllowed(), !setup.isUnderway else { return setup.open() }
         isOpen = true
         unloading?.cancel()
         commands.apps.refresh()
