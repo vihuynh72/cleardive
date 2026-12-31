@@ -3,7 +3,7 @@ extension Command {
     public var word: String {
         switch self {
         // The notch opens for these, because there is more to say.
-        case .stop, .stopWork, .goOnWork, .model, .news: summary
+        case .stop, .stopWork, .goOnWork, .model, .news, .menu: summary
         case .scroll(let direction, _), .keepScrolling(let direction): direction.rawValue.capitalized
         case .faster: "Faster"
         case .slower: "Slower"
@@ -84,6 +84,7 @@ extension Command {
         case .mute: "Muted"
         case .unmute: "Sound on"
         case .model(let name): "Switched to \(name)"
+        case .menu(let name): name.isEmpty ? "The menu" : name
         case .news: "How it stands"
         case .stopWork: "Stopping the work"
         case .goOnWork: "Going on with the work"

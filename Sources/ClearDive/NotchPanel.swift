@@ -22,7 +22,15 @@ final class NotchModel: ObservableObject {
     @Published var letsClicksThrough = false
     /// What a click does where the pointer is, when it is not to talk.
     var hint: String? { didSet { if hint != oldValue { note() } } }
-    var holdsDrawer = false { didSet { if !holdsDrawer, state.isResting, !isPointerOn { state = .asleep } } }
+    /// How far the open drawer reaches down. It is measured as soon as there is something on it.
+    var drawer: CGFloat = 0 { didSet { if drawer != oldValue { note() } } }
+    var holdsDrawer = false {
+        didSet {
+            guard !holdsDrawer else { return }
+            drawer = 0
+            if state.isResting, !isPointerOn { state = .asleep }
+        }
+    }
     /// How many lines have been typed.
     var typed = 0 { didSet { note() } }
     /// The middle of the upper edge of its screen, counted from the top left as in events.
@@ -53,7 +61,7 @@ final class NotchModel: ObservableObject {
     }
 
     /// The place that reacts to the pointer: the black shape once nothing moves any more, and the whole notch while it sleeps.
-    var size: CGSize { state == .asleep ? layout.closed : NotchFace.size(of: state, copy, in: layout) }
+    var size: CGSize { state == .asleep ? layout.closed : NotchFace.size(of: state, copy, drawer: drawer, in: layout) }
 
     /// Where it can be pressed, counted from the top left as in events. While its corner is ready to leave, that hangs out below, and
     /// whoever aims at it means it.
@@ -106,11 +114,11 @@ final class NotchModel: ObservableObject {
         waiting?.cancel()
         waiting = nil
         let now = Date.timeIntervalSinceReferenceDate, last = events.last!
-        if last.state != state || last.copy != copy || last.isCornerOut != isCornerOut {
+        if last.state != state || last.copy != copy || last.isCornerOut != isCornerOut || last.drawer != drawer {
             // Two changes can belong together, and then nobody has seen the first one.
             if now - last.at < 0.002, events.count > 1 { events.removeLast() }
             // A movement can start out of the one before it, so the last few are kept.
-            events = events.suffix(11) + [NotchMoment.Event(at: now, state: state, copy: copy, isCornerOut: isCornerOut)]
+            events = events.suffix(11) + [NotchMoment.Event(at: now, state: state, copy: copy, isCornerOut: isCornerOut, drawer: drawer)]
         }
         isMoving = true
         watching?.cancel()
@@ -152,8 +160,8 @@ final class NotchPanel {
     let setup: SetupGuide
     /// What a click on the notch does, and what its icons do.
     var onClick = {}, onDictate = {}, onType = {}
-    /// Everything else. The menu bar can be too full to show it, so the notch leads there too: its last icon, and the second button.
-    var menu: NSMenu?
+    /// Everything else.
+    let drawer: Drawer
     let field = TypingField()
     /// One window shows the notch, and one feels it. The first is larger than the notch, so that the shape can grow without moving a
     /// window, and takes no click. The second is exactly as large as the notch. A single one would have to let clicks through where it
@@ -163,8 +171,9 @@ final class NotchPanel {
     private var screenWatch: NSObjectProtocol?
     private var stateWatch: AnyCancellable?, typingWatch: AnyCancellable?, clickWatch: AnyCancellable?
 
-    init() {
+    init(engines: Engines, jobs: Jobs) {
         setup = SetupGuide(notch: model)
+        drawer = Drawer(notch: model, setup: setup, engines: engines, jobs: jobs)
         // Above the menu bar, open menus and full-screen apps. While the setup card is open it sits
         // lower, so that the questions macOS asks appear on top of it.
         stateWatch = model.$state.sink { [picture, touch] state in
@@ -176,11 +185,11 @@ final class NotchPanel {
         // Before the view exists, or it would slide in from the corner at launch.
         place()
         picture.contentView = NSHostingView(rootView: NotchPicture(model: model))
-        let view = TouchView(rootView: NotchTouch(model: model, setup: setup, click: { [weak self] in self?.onClick() },
+        let view = TouchView(rootView: NotchTouch(model: model, setup: setup, drawer: drawer, click: { [weak self] in self?.onClick() },
                                                   dictate: { [weak self] in self?.onDictate() }, type: { [weak self] in self?.onType() },
-                                                  send: field.send, more: { [weak self] in self?.openMenu() }))
+                                                  send: field.send))
         view.sizingOptions = []
-        view.secondClick = { [weak self] in self?.openMenu() }
+        view.secondClick = { [drawer] in drawer.toggle() }
         view.onPointer = { [weak self] in self?.pointer($0) }
         touch.contentView = view
         model.onChange = { [weak self] in self?.fit() }
@@ -214,17 +223,6 @@ final class NotchPanel {
         DispatchQueue.main.async { [weak self] in
             if let self, !touch.frame.contains(NSEvent.mouseLocation) { pointer(false) }
         }
-    }
-
-    /// Below the open notch, flush with its right edge.
-    private func openMenu() {
-        guard let menu else { return }
-        // Whoever is quick clicks before it has opened under the pointer.
-        if model.state == .asleep { model.state = setup.isUnderway ? .halfway : .peek }
-        // Its width depends on what it says today.
-        menu.delegate?.menuNeedsUpdate?(menu)
-        menu.popUp(positioning: nil, at: CGPoint(x: picture.frame.midX + model.size.width / 2 - menu.size.width,
-                                                 y: picture.frame.maxY - model.size.height - 6), in: nil)
     }
 
     private func openField() {
@@ -300,7 +298,9 @@ struct NotchPicture: View {
 struct NotchTouch: View {
     @ObservedObject var model: NotchModel
     @ObservedObject var setup: SetupGuide
-    let click: () -> Void, dictate: () -> Void, type: () -> Void, send: () -> Void, more: () -> Void
+    @ObservedObject var drawer: Drawer
+    let click: () -> Void, dictate: () -> Void, type: () -> Void, send: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let isSetup = model.state == .setup
@@ -313,6 +313,9 @@ struct NotchTouch: View {
                 if [.peek, .halfway].contains(model.state) {
                     icons.transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.12)), removal: .identity))
                 }
+                // Cut off where the black ends, which is on its way down for a moment.
+                DrawerView(drawer: drawer, hasCorner: !model.state.isResting).frame(width: model.size.width, height: model.drawer, alignment: .top).clipped()
+                    .animation(reduceMotion || model.drawer == 0 ? nil : .notch(0.2), value: model.drawer).offset(y: model.size.height - model.drawer)
             }
         }
         .frame(width: model.size.width, height: model.size.height, alignment: .top)
@@ -327,7 +330,7 @@ struct NotchTouch: View {
                 icon("character.cursor.ibeam", "Dictate", dictate)
                 icon("keyboard", "Type instead", type)
             }
-            icon("ellipsis", "More", more)
+            icon(drawer.isOpen ? "xmark" : "ellipsis", drawer.isOpen ? "Close" : "More", drawer.toggle)
         }
         .padding(.trailing, 9)
         .frame(width: model.size.width, alignment: .trailing)

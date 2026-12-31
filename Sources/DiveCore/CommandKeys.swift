@@ -25,7 +25,7 @@ extension Command {
         case .dimmer: ["brightness down", "brightness down"]
         case .volumeUp: ["volume up", "volume up"]
         case .volumeDown: ["volume down", "volume down"]
-        case .stop, .scroll, .keepScrolling, .faster, .slower, .open, .lastApp, .window, .showNumbers, .hideNumbers, .pick, .volume, .mute, .unmute, .model, .news, .stopWork, .goOnWork: nil
+        case .stop, .scroll, .keepScrolling, .faster, .slower, .open, .lastApp, .window, .showNumbers, .hideNumbers, .pick, .volume, .mute, .unmute, .model, .menu, .news, .stopWork, .goOnWork: nil
         }
     }
 }

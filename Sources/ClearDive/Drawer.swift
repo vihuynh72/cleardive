@@ -51,6 +51,8 @@ final class Drawer: ObservableObject {
     let notch: NotchModel, engines: Engines, jobs: Jobs, about: AboutMe, defaults: UserDefaults
     private let setup: SetupGuide, log: WorkLog, isReady: () -> Bool
     private var watch: AnyCancellable?, outside: Any?
+    /// When a click elsewhere has closed it.
+    private var left = Date.distantPast
 
     init(notch: NotchModel, setup: SetupGuide, engines: Engines, jobs: Jobs, log: WorkLog = WorkLog(), about: AboutMe = AboutMe(),
          defaults: UserDefaults = .standard, isReady: @escaping () -> Bool = { Permissions.here().next == nil }) {
@@ -66,7 +68,8 @@ final class Drawer: ObservableObject {
 
     var isOpen: Bool { !way.isEmpty }
 
-    func toggle() { isOpen ? close() : open() }
+    /// The icon in the menu bar belongs to macOS, so a click on it counts as one elsewhere first.
+    func toggle() { if isOpen { close() } else if Date.now > left + 0.5 { open() } }
 
     func open() {
         guard !isOpen, notch.state != .setup else { return }
@@ -77,6 +80,7 @@ final class Drawer: ObservableObject {
         go(to: .home)
         // It never has the keyboard, so it only looks on.
         outside = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] event in
+            if event.type != .keyDown { self?.left = .now }
             if event.type != .keyDown || event.keyCode == 53 { self?.close() }
         }
     }

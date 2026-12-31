@@ -10,6 +10,8 @@ struct NotchMoment {
         let copy: NotchCopy
         /// The corner is away, as the cursor.
         let isCornerOut: Bool
+        /// How far the drawer reaches below the words.
+        var drawer: CGFloat = 0
     }
 
     /// In seconds since the reference date, like all times here.
@@ -53,8 +55,8 @@ struct NotchFace: View {
         NSAttributedString(string: text, attributes: [.font: font(face)]).size().width
     }
 
-    static func size(of state: NotchState, _ copy: NotchCopy, in layout: NotchLayout) -> CGSize {
-        state == .asleep ? layout.asleep : CGSize(width: layout.closed.width + 2 * wing, height: layout.closed.height + copy.height)
+    static func size(of state: NotchState, _ copy: NotchCopy, drawer: CGFloat = 0, in layout: NotchLayout) -> CGSize {
+        state == .asleep ? layout.asleep : CGSize(width: layout.closed.width + 2 * wing, height: layout.closed.height + copy.height + drawer)
     }
 }
 
@@ -97,13 +99,15 @@ struct NotchDrawing {
 
     // MARK: The black
 
-    private func size(_ event: NotchMoment.Event) -> CGSize { NotchFace.size(of: event.state, event.copy, in: m.layout) }
+    private func size(_ event: NotchMoment.Event) -> CGSize { NotchFace.size(of: event.state, event.copy, drawer: event.drawer, in: m.layout) }
     private func isOpen(_ event: NotchMoment.Event) -> CGFloat { event.state == .asleep ? 0 : 1 }
+    /// The corners of the drawer run along with those of its rows.
+    private func round(_ event: NotchMoment.Event) -> CGFloat { event.drawer > 0 ? Shelf.inset + Shelf.corner : 10 }
 
     func draw(_ c: GraphicsContext) {
         // On whole pixels, or the page would shine through between the black and the corner.
         let width = (2 * shape { size($0).width }).rounded() / 2, height = (2 * shape { size($0).height }).rounded() / 2
-        let open = shape(isOpen), black = outline(CGSize(width: width, height: height), open: open, hasHole: hasHole(current))
+        let open = shape(isOpen), black = outline(CGSize(width: width, height: height), open: open, round: shape(round), hasHole: hasHole(current))
         if !m.jobs.isEmpty { line(c, out: 1 - open) }
         if m.reduceMotion { fade(to: black, c) } else { c.fill(black, with: .color(Ink.ground)) }
         var inside = c
@@ -114,9 +118,9 @@ struct NotchDrawing {
     }
 
     /// Square at the top edge of the screen, where it flares the way the menu bar meets a notch, and round at the bottom.
-    private func outline(_ size: CGSize, open: CGFloat = 0, hasHole: Bool = false) -> Path {
+    private func outline(_ size: CGSize, open: CGFloat = 0, round: CGFloat = 10, hasHole: Bool = false) -> Path {
         let left = middle - size.width / 2, right = middle + size.width / 2, bottom = size.height
-        let ear = 8 * open, round = min(10, bottom / 2), hole = min(NotchFace.corner, bottom)
+        let ear = 8 * open, round = min(round, bottom / 2), hole = min(NotchFace.corner, bottom)
         return Path { p in
             p.move(to: CGPoint(x: left - ear, y: 0))
             p.addQuadCurve(to: CGPoint(x: left, y: ear), control: CGPoint(x: left, y: 0))

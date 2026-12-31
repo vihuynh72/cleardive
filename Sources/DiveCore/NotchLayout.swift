@@ -23,7 +23,7 @@ public struct NotchLayout: Equatable, Sendable {
 
     /// The panel keeps this frame in every state, so the shape can grow without moving a window.
     public func panelFrame(on screen: CGRect) -> CGRect {
-        let size = CGSize(width: 480, height: 340)
+        let size = CGSize(width: 480, height: 680)
         return CGRect(x: screen.midX - size.width / 2, y: screen.maxY - size.height,
                       width: size.width, height: size.height)
     }
