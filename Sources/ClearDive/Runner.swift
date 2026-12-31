@@ -38,7 +38,7 @@ final class Runner {
         try await work { [self] in
             while let action = next() {
                 try await perform(action, ticket)
-                try await Task.sleep(for: pause)
+                try await Task.sleep(for: pause, tolerance: .zero)
             }
         }
     }
