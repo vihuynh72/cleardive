@@ -16,6 +16,8 @@ Say what you want done. Commands it knows run at once, on your Mac, without any 
 | "play", "pause", "volume forty", "mute" | It changes what you hear |
 | "stop" | It ends whatever is going on |
 
+When you name something on the screen, as in "click Sign in" or "press the Save button", your Mac finds it and clicks it itself, half a second after your last word. It does that only when exactly one thing in view has that name. A button that may send, pay or delete something is shown for 0.6 seconds first, like everything that cannot be taken back.
+
 Everything else goes to an AI model, to Claude unless you choose another one: "open the comments of the top story", "search for B-trees and open the article", "fill this in: Sam Rivera, sam@example.com, Oakland, then save it". It looks at the window in front, and clicks and types with a cursor of its own while the notch says what it is doing. Your pointer stays yours. When you click or type, it steps back, and it goes on once you pause.
 
 It asks for no confirmation. "Stop", Escape or a click on the notch ends it at any moment. The microphone closes when you click the notch again, or after 30 seconds without a word.

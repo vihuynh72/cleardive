@@ -1,0 +1,66 @@
+import CoreGraphics
+
+/// Answers "click Sign in" without a model, when exactly one thing in view has that name. In doubt there is no answer, because
+/// a wrong click costs more than a short wait.
+enum ByName {
+    /// The steps, as a model would write them. `isClear` when nothing else in view begins with that name, so that nobody has to
+    /// wait whether more of it comes.
+    static func plan(for request: String, in scene: Scene) -> (steps: String, isClear: Bool)? {
+        guard let (click, name, kind) = wish(in: request), !letters(name).isEmpty else { return nil }
+        let inView = scene.controls.enumerated().filter { _, control in
+            scene.picture.map { !control.frame.intersection($0.area).isEmpty } ?? true
+        }
+        let wanted = letters(name)
+        // Only as it is written. By its sound "exit" is "accept", and "past" is "post".
+        let ways: [(Control) -> Bool] = [
+            // The name can have such a word in it, as in "Address box".
+            { letters($0.name) == letters(name + kind) },
+            { letters($0.name) == wanted && kinds[kind]?.contains($0.kind) == true },
+            { letters($0.name) == wanted },
+            // A number beside it changes all the time, as in "Inbox 12".
+            { letters($0.name.replacing(#/\b\d[\d.,]*\b/#, with: "")) == wanted },
+        ]
+        guard let same = ways.lazy.map({ way in inView.filter { way($0.element) } }).first(where: { !$0.isEmpty }),
+              let one = same.min(by: { $0.element.frame.width < $1.element.frame.width }),
+              // A button often lies in a link with the same name, and it does not matter which of them is clicked.
+              same.allSatisfy({ $0.offset == one.offset || $0.element.frame.intersects(one.element.frame) }) else { return nil }
+        // Whoever made the page has made the name, and a line of it must not become a step.
+        let label = one.element.name.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(40)
+        let isClear = !inView.contains { letters($0.element.name).count > letters(one.element.name).count && letters($0.element.name).starts(with: wanted) }
+        let notice = same.contains { mayBeFinal($0.element) } ? "careful Clicking \(label)\n" : ""
+        return ("\(notice)\(click) #\(one.offset + 1)\ndone Clicked \(label)", isClear)
+    }
+
+    /// Whether it is worth a look before a model is asked.
+    static func isPossible(_ request: String) -> Bool { wish(in: request) != nil }
+
+    private static let kinds: [String: Set<String>] = [
+        "button": ["button", "popup"], "link": ["link"], "tab": ["tab"], "field": ["field", "search"], "box": ["field", "search", "checkbox"],
+        "checkbox": ["checkbox"], "menu": ["popup", "menu", "button"],
+    ]
+
+    /// Whether a click on it may send, pay or delete something, and so is shown for a moment first. Buttons do such things under any
+    /// name and in any language ("OK", "Turn in", "Enviar"), apart from a few. Links mostly lead to another page.
+    private static func mayBeFinal(_ control: Control) -> Bool {
+        let name = control.name.lowercased()
+        return switch control.kind {
+        case "button", "menuitem": !harmless.contains(String(letters(name)))
+        case "link": name.contains(#/\b(?:send|submit|pay|buy|order|purchase|check ?out|book|donate|transfer|confirm|post|publish|delete|remove|erase|discard|empty|unsubscribe|sign ?out|log ?out)\b/#)
+        default: false
+        }
+    }
+    private static let harmless = Set("""
+        search back forward next previous prev menu play pause mute unmute more showmore seemore loadmore readmore showless close cancel \
+        home settings options edit new newtab add filter filters sort refresh reload signin login help info details expand collapse open skip \
+        fullscreen zoomin zoomout copy copylink view preview today undo redo reply compose share bold italic underline showsidebar hidesidebar
+        """.split(separator: " ").map(String.init))
+
+    private static func wish(in request: String) -> (click: String, name: String, kind: String)? {
+        let said = request.lowercased().replacing(#/[.,!?]+(?=\s|$)/#, with: "")
+        guard let match = said.wholeMatch(of: #/(?:(?:ok|okay|now|just|please|and|then|so|hey|yes|can you|could you) )*(double[ \-]click|right[ \-]click|click|press|tap|hit|select|choose|pick)(?: on)?(?: the| that)? (.+?)(?: (button|link|tab|field|box|checkbox|menu|icon))?(?: (?:please|now|for me|thanks|thank you))*/#) else { return nil }
+        let click = match.1.hasPrefix("double") ? "double" : match.1.hasPrefix("right") ? "right" : "click"
+        return (click, String(match.2), match.3.map(String.init) ?? "")
+    }
+
+    private static func letters(_ text: String) -> [Character] { text.lowercased().filter { $0.isLetter || $0.isNumber } }
+}

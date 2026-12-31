@@ -100,6 +100,12 @@ final class Assistant {
         Task { await correct(job, heard) }
     }
 
+    /// Whether what was guessed last can be done at once, because it names one thing on the screen.
+    func isClear(_ words: String) async -> Bool {
+        guard !isWorking, let job else { return false }
+        return await job.pilot.isClear(words)
+    }
+
     /// Starts on a request, or passes the words on to the work that is going on.
     func hear(_ heard: Heard) {
         let now = Date.timeIntervalSinceReferenceDate

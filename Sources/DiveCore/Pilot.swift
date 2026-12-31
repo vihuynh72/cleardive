@@ -33,6 +33,10 @@ public actor Pilot {
 
     private let desk: any Desk
     private let source: any DriverSource
+    /// Whoever writes the steps, and whether they know the background already.
+    private var driver: (any Driver)?, isIntroduced = false
+    /// Whether the last words name one thing in view. Nil until that is known.
+    private var clear: Bool?
     /// What everybody has to know who works on the request: `Prompt.start`.
     private let background: String
     /// Puts a question to a helper, with a picture of the screen, and returns its answer while it is being written.
@@ -81,6 +85,7 @@ public actor Pilot {
         self.words = .said(words, or: other)
         if !isMeant { said = [] }
         said.append(words)
+        clear = nil
         lookUp(words)
         if isMeant { isAtTheRequest = false }
         plan?.cancel()
@@ -99,10 +104,11 @@ public actor Pilot {
             isOver = true
             for question in asked { question.work.cancel() }
         }
+        defer { driver?.end() }
         do {
-            let driver = try await source.next()
-            defer { driver.end() }
-            try await work(with: driver)
+            // Whoever can do without a model must not use one up.
+            if !ByName.isPossible(request) { driver = try await source.next() }
+            try await work()
         } catch DeskError.stopped {
         } catch is CancellationError {
         } catch {
@@ -115,6 +121,16 @@ public actor Pilot {
     /// It happens while the screen is being read, so that nobody waits for it.
     private func lookUp(_ words: String) { noted = Task { [recall] in await recall(words, false) } }
 
+    /// Whether these words name exactly one thing in view, so that nobody has to wait for more of them. That takes one look.
+    public func isClear(_ words: String) async -> Bool {
+        guard ByName.isPossible(words) else { return false }
+        for _ in 0..<80 where !isOver {
+            if let clear, SentenceReader.areSame(said.last ?? "", words) { return clear }
+            try? await Task.sleep(for: .milliseconds(5), tolerance: .zero)
+        }
+        return false
+    }
+
     /// The request is meant as it was heard last.
     public func confirm() { isMeant = true }
 
@@ -125,7 +141,7 @@ public actor Pilot {
         while !isMeant { try await Task.sleep(for: .milliseconds(4), tolerance: .zero) }
     }
 
-    private func work(with driver: any Driver) async throws {
+    private func work() async throws {
         var before: Scene?, idle = 0
         // Far more than any sensible request needs. It keeps a model that goes round in circles from going on for ever.
         for number in 1...60 {
@@ -149,9 +165,7 @@ public actor Pilot {
             if !lines.isEmpty { news.append(.noted(lines)) }
             news += answers + asked.compactMap { if case .consult(_, let question) = $0.question { .asked(question) } else { nil } }
             answers = []
-            let message = (number == 1 ? background : "") + Prompt.look(at: scene, after: news)
-            news = []
-            switch try await follow(driver.look(message, picture: scene.picture?.jpeg), in: scene) {
+            switch try await follow(answer(to: scene), in: scene) {
             case .over:
                 return
             case .look where news.isEmpty && !asked.isEmpty:
@@ -173,6 +187,16 @@ public actor Pilot {
             }
         }
         tell(.failed("This took too many steps, so I stopped."))
+    }
+
+    private func answer(to scene: Scene) async throws -> AsyncThrowingStream<String, Error> {
+        let plan = isAtTheRequest ? said.last.flatMap { ByName.plan(for: $0, in: scene) } : nil
+        clear = plan?.isClear ?? false
+        if let plan { return AsyncThrowingStream { $0.yield(plan.steps); $0.finish() } }
+        if driver == nil { driver = try await source.next() }
+        let message = (isIntroduced ? "" : background) + Prompt.look(at: scene, after: news)
+        (isIntroduced, news) = (true, [])
+        return driver!.look(message, picture: scene.picture?.jpeg)
     }
 
     /// The person answers a question of macOS first, and nobody has to say the request again after that.
