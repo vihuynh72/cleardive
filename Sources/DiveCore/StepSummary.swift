@@ -12,8 +12,9 @@ extension Step {
         case .open(let name): "Opening \(name)"
         case .work(let project, let wish): wish.lowercased() == "stop" ? "Stopping the work on \(project)" : "Starting to work on \(project)"
         case .consult(.thinker, _): "Thinking it through"
+        case .consult(.finder, let question): "Looking up: \(Self.short(question))"
         case .paste(let text): "Putting in \(Self.short(text?.words ?? ""))"
-        case .careful, .look, .say, .ask, .done, .ignore, .heard, .learn: ""
+        case .careful, .look, .say, .ask, .done, .ignore, .heard, .learn, .remember: ""
         }
     }
 

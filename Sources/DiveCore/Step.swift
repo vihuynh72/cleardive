@@ -11,6 +11,8 @@ public enum Step: Equatable, Sendable {
     public enum Helper: Sendable {
         /// A stronger model that sees the screen too.
         case thinker
+        /// Reads in the person's own notes, mail, calendar and files, and on the web.
+        case finder
     }
 
     case click(Target, button: MouseButton = .left, count: Int = 1)
@@ -43,6 +45,8 @@ public enum Step: Equatable, Sendable {
     case consult(Helper, String)
     /// The text that came with the newest answer of a helper. Nil until the loop has filled it in.
     case paste(Answer.Text? = nil)
+    /// Something that the person has said about themselves, to know it from now on.
+    case remember(String)
     /// Work on one of the person's projects that goes on by itself, also when they leave. The wish "stop" ends it.
     case work(project: String, wish: String)
 }

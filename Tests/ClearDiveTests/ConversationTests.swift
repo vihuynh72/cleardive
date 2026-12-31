@@ -121,6 +121,7 @@ private final class PretendModel: DriverSource, Driver {
         /// The first model is the default, and the last one stands for all others.
         override func makeSource(_ engine: Engine) -> any DriverSource { engine.name == "Sonnet 5.6" ? models[0] : models.last! }
         override func makeAdviser() -> (any DriverSource)? { nil }
+        override func makeFinder() -> Finder? { nil }
         override func refresh() async -> Bool { false }
     }
 
@@ -144,7 +145,8 @@ private final class PretendModel: DriverSource, Driver {
             hearing: hearing, second: nil,
             runner: { [weak self] in self?.escape = $0; return Runner(gate: gate, hands: hands, watch: nil) },
             desk: { [weak self] in let desk = PretendDesk($0); self?.desk = desk; return desk },
-            isAllowed: { true }, log: WorkLog(folder: folder), vocabulary: Words(file: folder.appending(path: "words.txt"))))
+            isAllowed: { true }, log: WorkLog(folder: folder), vocabulary: Words(file: folder.appending(path: "words.txt")),
+            about: AboutMe(file: folder.appending(path: "about me.txt"))))
     }
 
     var done: Int { desk.done.count }

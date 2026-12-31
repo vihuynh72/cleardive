@@ -24,7 +24,8 @@ final class Assistant {
 
     private let desk: any WorkingDesk
     private let names: () -> [String], work: () -> [String]
-    private let source: () -> any DriverSource, adviser: () -> (any DriverSource)?
+    private let source: () -> any DriverSource, adviser: () -> (any DriverSource)?, finder: () -> Finder?
+    private let about: AboutMe
     private let tell: (NotchState, Duration?) -> Void
     private let log: WorkLog
     private let vocabulary: Words
@@ -36,13 +37,14 @@ final class Assistant {
     private var words = "", request = "", step = ""
 
     /// `source` is asked for every request, so that a switch to another model counts from the next one on, and so is
-    /// `adviser`. `names` are those of the apps, and `work` is how the work stands that goes on by itself.
+    /// `adviser` and `finder`. `names` are those of the apps, and `work` is how the work stands that goes on by itself.
     init(desk: any WorkingDesk, log: WorkLog = WorkLog(), vocabulary: Words = Words(), names: @escaping () -> [String],
          work: @escaping () -> [String] = { [] }, source: @escaping () -> any DriverSource,
-         adviser: @escaping () -> (any DriverSource)? = { nil }, show: @escaping (NotchState, Duration?) -> Void) {
+         adviser: @escaping () -> (any DriverSource)? = { nil }, finder: @escaping () -> Finder? = { nil }, about: AboutMe = AboutMe(),
+         show: @escaping (NotchState, Duration?) -> Void) {
         (self.desk, self.log, self.vocabulary) = (desk, log, vocabulary)
         (self.names, self.work) = (names, work)
-        (self.source, self.adviser) = (source, adviser)
+        (self.source, self.adviser, self.finder, self.about) = (source, adviser, finder, about)
         tell = show
     }
 
@@ -125,11 +127,15 @@ final class Assistant {
     }
 
     private func start(on heard: Heard) -> Job {
-        let (events, tell) = AsyncStream<Pilot.Event>.makeStream(), advice = Advice(adviser())
-        let ask: Pilot.Ask = { try await advice.answer($1, $2) }
-        let job = Job(words: heard.text, pilot: Pilot(desk: desk, source: source(), names: names() + vocabulary.all, work: work(), ask: ask) {
-            tell.yield($0)
-        })
+        let (events, tell) = AsyncStream<Pilot.Event>.makeStream(), advice = Advice(adviser()), finder = finder()
+        let ask: Pilot.Ask = { helper, question, picture in
+            guard helper == .finder else { return try await advice.answer(question, picture) }
+            guard let finder else { throw DriverError.missing("There is nobody who could look it up.") }
+            let answer = try await finder.answer(question)
+            return AsyncThrowingStream { $0.yield(answer); $0.finish() }
+        }
+        let job = Job(words: heard.text, pilot: Pilot(desk: desk, source: source(), names: names() + vocabulary.all, work: work(),
+                                                      about: about.facts, ask: ask) { tell.yield($0) })
         job.work = Task {
             let showing = Task { for await event in events { take(event, of: job) } }
             await job.pilot.run(heard.text, or: heard.second, isMeant: false)
@@ -151,7 +157,7 @@ final class Assistant {
         guard self.job === job, job.isMeant else { return }
         log.write(event, for: words)
         switch event {
-        case .looking, .heard, .steppedBack, .learned: break
+        case .looking, .heard, .steppedBack, .learned, .remembered: break
         // It had nothing to correct.
         default: if request.isEmpty { request = words }
         }
@@ -164,6 +170,7 @@ final class Assistant {
             request = words
             show(.working(request: request, step: step), nil)
         case .learned(let name): vocabulary.learn(name)
+        case .remembered(let fact, let said): about.remember(fact, said: said)
         case .steppedBack: show(.steppedBack, nil)
         case .asking(let question, let answers): show(.asking(([question] + answers).joined(separator: " ")), nil)
         // People also talk to each other, and nobody wants to read that on their screen.

@@ -14,7 +14,7 @@ final class Conversation {
         var desk: (@MainActor (Runner) -> any WorkingDesk)?
         var isAllowed: @MainActor () -> Bool = { Permissions.here().allowed.isSuperset(of: [.control, .microphone]) }
         var log = WorkLog()
-        var vocabulary = Words()
+        var vocabulary = Words(), about = AboutMe()
     }
 
     private let parts: Parts
@@ -64,7 +64,7 @@ final class Conversation {
                               names: { [apps = commands.apps] in apps.all }, work: { jobs.runners.suffix(5).map(\.news) }, source: {
             mac.showsScreen = engines.maySeeScreen
             return engines.source
-        }, adviser: { engines.makeAdviser() }) { [weak self] in self?.show($0, for: $1) }
+        }, adviser: { engines.makeAdviser() }, finder: { engines.makeFinder() }, about: parts.about) { [weak self] in self?.show($0, for: $1) }
         escape.act = { [weak self] in
             guard let self else { return }
             take(typed: nil)

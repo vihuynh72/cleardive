@@ -1,5 +1,6 @@
 import AppKit
 import DiveCore
+import UniformTypeIdentifiers
 
 /// Opens apps and well-known sites by name, and remembers which app was in front before.
 @MainActor
@@ -50,6 +51,19 @@ final class Apps {
         }
         return try await workspace.open(page, configuration: .init())
     }
+
+    /// The document at a path, such as "~/Downloads/plan.pdf". Nil for programs, scripts and installers: what is on the screen can
+    /// talk a model into opening one. Only the name is looked at, because macOS asks the person before an app may see more.
+    static func document(at path: String) -> URL? {
+        guard path.hasPrefix("/") || path.hasPrefix("~/") else { return nil }
+        let file = URL(filePath: (path as NSString).expandingTildeInPath)
+        let kinds: [UTType] = [.compositeContent, .text, .image, .audiovisualContent, .spreadsheet, .presentation, .epub, .calendarEvent]
+        guard let type = UTType(filenameExtension: file.pathExtension), !type.conforms(to: .script) else { return nil }
+        return kinds.contains(where: type.conforms) ? file : nil
+    }
+
+    /// In the app that opens such documents on this Mac.
+    func show(document: URL) async throws -> NSRunningApplication { try await NSWorkspace.shared.open(document, configuration: .init()) }
 
     func openLast() async throws {
         guard let before else { throw ActionError.refused("No other app has been in front yet.") }
