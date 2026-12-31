@@ -176,7 +176,8 @@ final class ClaudeProcess: Driver {
             // Its first steps may have been carried out already, so nobody must read them twice.
             look.answer.finish(throwing: Self.brokenConnection)
             stop(&state.looks[0])
-        case "message_start":
+        case "message_start",
+             "system" where line["subtype"] as? String == "thinking_tokens":
             state.looks[0].hasBegun = true
         case "content_block_delta":
             guard let text = (event?["delta"] as? [String: Any])?["text"] as? String else { break }
@@ -191,14 +192,18 @@ final class ClaudeProcess: Driver {
             // With extra usage switched on, Claude Code goes on after the plan is used up, and every answer costs money.
             if info?["isUsingOverage"] as? Bool == true { refuse(Self.usedUp(until: state.limitEnds), &state) }
         case "assistant":
+            state.looks[0].hasBegun = true
             state.trouble = line["error"] as? String
         case "result":
+            let whole = line["result"] as? String ?? "", isGood = line["is_error"] as? Bool != true
+            // Without partial messages, the answer comes only here. What was said between its tools is not part of it.
+            if isGood, !look.hasText { look.answer.yield(whole) }
             // The first sentence says what is wrong. The others are for people who use it in a terminal.
-            let said = (line["result"] as? String ?? "").components(separatedBy: ". ")[0]
+            let said = whole.components(separatedBy: ". ")[0]
             let error: DriverError? = switch (state.trouble, state.limitEnds) {
-            case _ where line["is_error"] as? Bool != true:
+            case _ where isGood:
                 // Sometimes it gets the rest of a broken answer in another way. That one is new from the beginning as well.
-                look.isWhole ? nil : Self.brokenConnection
+                look.isWhole || !look.hasText ? nil : Self.brokenConnection
             case ("authentication_failed", _):
                 .missing("Claude Code is not signed in. Open Terminal and type: claude auth login")
             case ("rate_limit", let end?):
