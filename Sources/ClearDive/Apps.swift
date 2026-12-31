@@ -22,6 +22,8 @@ final class Apps {
 
     func has(_ name: String) -> Bool { names[name] != nil }
 
+    func fullName(of name: String) -> String? { names[name]?.deletingPathExtension().lastPathComponent }
+
     func open(_ name: String) async throws {
         guard let app = names[name] else { throw ActionError.refused("There is no app called \"\(name)\".") }
         try await show(app)

@@ -11,6 +11,14 @@ final class CommandRunner {
 
     init(runner: Runner? = nil) { self.runner = runner ?? Runner() }
 
+    func stop() { runner.stop() }
+
+    /// What the notch says. An app gets its real name there, not the one that was heard.
+    func summary(of command: Command) -> String {
+        guard case .open(let heard) = command, let name = apps.fullName(of: heard) else { return command.summary }
+        return Command.open(name).summary
+    }
+
     /// Returns when the command is done. `keepScrolling` ends with `ActionError.stopped`.
     func run(_ command: Command) async throws {
         switch command {
@@ -59,8 +67,15 @@ final class CommandRunner {
     private func keepScrolling(_ direction: Command.Direction, _ ticket: Gate.Ticket) async throws {
         speed = 600
         try await runner.run(aim(at: frontWindow()), ticket: ticket)
-        try await runner.keepRunning(every: .milliseconds(16), ticket: ticket) { [weak self] in
-            Self.step(direction, (self?.speed ?? 0) * 0.016)
+        var last = ContinuousClock.now, owed = 0.0
+        try await runner.keepRunning(every: .milliseconds(8), ticket: ticket) { [weak self] in
+            // By the clock, because a pause always takes a little longer than asked for.
+            let now = ContinuousClock.now
+            owed += (self?.speed ?? 0) * ((now - last) / .seconds(1))
+            last = now
+            let pixels = owed.rounded(.down)
+            owed -= pixels
+            return Self.step(direction, pixels)
         }
     }
 

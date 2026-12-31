@@ -3,11 +3,15 @@ import AppKit
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var notch: NotchPanel?
+    private var conversation: Conversation?
     private var statusItem: NSStatusItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        notch = NotchPanel()
-        notch?.setup.openIfNeeded()
+        let notch = NotchPanel()
+        let conversation = Conversation(notch: notch.model, setup: notch.setup)
+        notch.onClick = conversation.toggle
+        notch.setup.openIfNeeded()
+        (self.notch, self.conversation) = (notch, conversation)
 
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = NSImage(systemSymbolName: "water.waves.and.arrow.down",
@@ -19,5 +23,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem = item
     }
 
-    @objc private func openSetup() { notch?.setup.open() }
+    @objc private func openSetup() {
+        conversation?.close()
+        notch?.setup.open()
+    }
 }

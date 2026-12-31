@@ -15,6 +15,8 @@ final class NotchModel: ObservableObject {
 final class NotchPanel {
     let model = NotchModel()
     let setup: SetupGuide
+    /// What a click on the notch does.
+    var onClick = {}
     private let panel = NonKeyPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                                     backing: .buffered, defer: false)
     private var screenWatch: NSObjectProtocol?
@@ -29,13 +31,15 @@ final class NotchPanel {
         // lower, so that the questions macOS asks appear on top of it.
         stateWatch = model.$state.sink { [panel] state in panel.level = state == .setup ? .floating : .screenSaver }
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        panel.contentView = FirstClickHostingView(rootView: NotchView(model: model, setup: setup))
+        // Before the view exists, or it would slide in from the corner at launch.
+        place()
+        panel.contentView = FirstClickHostingView(
+            rootView: NotchView(model: model, setup: setup, click: { [weak self] in self?.onClick() }))
         screenWatch = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.place() }
         }
-        place()
     }
 
     /// Sits on the screen with a notch, or at the top of the main screen when there is none.
@@ -64,6 +68,7 @@ private final class FirstClickHostingView<Content: View>: NSHostingView<Content>
 private struct NotchView: View {
     @ObservedObject var model: NotchModel
     @ObservedObject var setup: SetupGuide
+    let click: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -73,10 +78,9 @@ private struct NotchView: View {
         shape
             .fill(.black)
             .overlay(alignment: .bottom) {
-                if model.state == .peek {
-                    Text("Clear Dive · asleep")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.85))
+                if open, model.state != .setup {
+                    NotchLine(state: model.state)
+                        .padding(.horizontal, 28)
                         .padding(.bottom, 11)
                         .transition(.opacity)
                 }
@@ -94,12 +98,63 @@ private struct NotchView: View {
             }
             .frame(width: size.width, height: size.height)
             .clipShape(shape)
-            .onHover { if model.state != .setup { model.state = $0 ? .peek : .asleep } }
-            .animation(reduceMotion ? nil : .spring(duration: 0.31, bounce: 0), value: model.state)
+            .onHover { if model.state.isResting { model.state = $0 ? .peek : .asleep } }
+            .onTapGesture { if model.state != .setup { click() } }
+            // Only the shape moves. New words appear at once instead of fading in.
+            .animation(reduceMotion ? nil : .spring(duration: 0.31, bounce: 0), value: size)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .accessibilityElement(children: model.state == .setup ? .contain : .ignore)
-            .accessibilityLabel(model.state == .setup ? "Clear Dive setup" : "Clear Dive, asleep")
+            .accessibilityLabel(model.state == .setup ? "Clear Dive setup" : "Clear Dive, \(NotchLine(state: model.state).text)")
+            .accessibilityAddTraits(model.state == .setup ? [] : .isButton)
+            .accessibilityAction { if model.state != .setup { click() } }
     }
+}
+
+/// One line under the notch: what it hears, what it did, or what went wrong.
+private struct NotchLine: View {
+    let state: NotchState
+
+    var text: String {
+        switch state {
+        case .asleep, .setup: "asleep"
+        case .peek: "Click to talk"
+        case .loading(let part): part < 1 ? "Getting ready to listen, \(Int(part * 100))%" : "Starting"
+        case .listening(let words): words.isEmpty ? "Listening" : words
+        case .did(let what): what
+        case .missed(let words): words
+        case .trouble(let why): why
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Group {
+                switch state {
+                // It turns lime only once the microphone is open.
+                case .loading: Circle().fill(.white.opacity(0.35)).frame(width: 7, height: 7)
+                case .listening: Circle().fill(SetupCard.lime).frame(width: 7, height: 7)
+                case .did: Image(systemName: "checkmark").foregroundStyle(SetupCard.lime)
+                case .missed: Image(systemName: "questionmark")
+                case .trouble: Image(systemName: "exclamationmark")
+                case .asleep, .peek, .setup: EmptyView()
+                }
+            }
+            .font(.system(size: 10, weight: .bold))
+            .frame(width: state == .peek ? 0 : 12)
+            // The newest words matter most, so a long sentence loses its beginning.
+            Text(text)
+                .lineLimit(isTrouble ? 2 : 1)
+                .truncationMode(isTrouble ? .tail : .head)
+        }
+        .font(.system(size: 13, weight: .medium))
+        .foregroundStyle(.white.opacity(isMissed ? 0.6 : 0.9))
+        .frame(maxWidth: .infinity, alignment: state == .peek ? .center : .leading)
+        // The old words must not show through the new ones while the shape grows.
+        .transaction { $0.animation = nil }
+    }
+
+    private var isTrouble: Bool { if case .trouble = state { true } else { false } }
+    private var isMissed: Bool { if case .missed = state { true } else { false } }
 }
 
 /// The notch outline: square at the top edge of the screen, round at the bottom.
