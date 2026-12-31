@@ -1,0 +1,60 @@
+import AppKit
+import DiveCore
+
+/// Opens apps by name, and remembers which one was in front before.
+@MainActor
+final class Apps {
+    private var names = AppNames<URL>([])
+    private var front: URL?
+    private var before: URL?
+
+    init() {
+        refresh()
+        front = NSWorkspace.shared.frontmostApplication?.bundleURL
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            let url = app?.bundleURL
+            MainActor.assumeIsolated { self?.cameToFront(url) }
+        }
+    }
+
+    func has(_ name: String) -> Bool { names[name] != nil }
+
+    func open(_ name: String) async throws {
+        guard let app = names[name] else { throw ActionError.refused("There is no app called \"\(name)\".") }
+        try await show(app)
+    }
+
+    func openLast() async throws {
+        guard let before else { throw ActionError.refused("No other app has been in front yet.") }
+        try await show(before)
+    }
+
+    /// Reads the folders again, for apps that were added or removed.
+    func refresh() {
+        let files = FileManager.default
+        let folders = ["/Applications", "/Applications/Utilities", "/System/Applications",
+                       "/System/Applications/Utilities", NSHomeDirectory() + "/Applications"]
+        let found = folders.flatMap { folder in
+            ((try? files.contentsOfDirectory(atPath: folder)) ?? [])
+                .filter { $0.hasSuffix(".app") }.map { "\(folder)/\($0)" }
+        }
+        names = AppNames((found + ["/System/Library/CoreServices/Finder.app"]).map { path in
+            let url = URL(fileURLWithPath: path)
+            return (url.deletingPathExtension().lastPathComponent, url)
+        })
+    }
+
+    private func cameToFront(_ app: URL?) {
+        guard let app, app != front, app != Bundle.main.bundleURL else { return }
+        before = front
+        front = app
+    }
+
+    /// Through Launch Services, because macOS lets an app in the background bring up others only this way.
+    private func show(_ app: URL) async throws {
+        _ = try await NSWorkspace.shared.openApplication(at: app, configuration: .init())
+    }
+}
