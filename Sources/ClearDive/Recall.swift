@@ -1,3 +1,4 @@
+import DiveCore
 import Foundation
 import SQLite3
 
@@ -58,7 +59,7 @@ actor Recall {
     func passages(about said: String, most: Int = 8, isSure: Bool = true) -> [String] {
         // A rare word says more than a common one. The rarest are enough, and more would take too long.
         let count = Double(rows("SELECT count(*) FROM passages", in: index).first?[0] ?? "") ?? 0
-        let words = Self.words(in: said).map { word in
+        let words = KeyWords.of(said).map { word in
             let found = Double(rows("SELECT count(*) FROM passages WHERE passages MATCH ?", [Self.query(for: word)], in: index).first?[0] ?? "") ?? 0
             return (word: word, weight: log((count + 1) / (found + 0.5)))
         }.sorted { $0.weight > $1.weight }.prefix(6)
@@ -79,7 +80,7 @@ actor Recall {
         return [mine, theirs].flatMap { rows in
             let best = -(rows.first.flatMap { Double($0[5]) } ?? -1)
             return rows.compactMap { row -> (score: Double, line: String)? in
-                let text = "\(row[2]) \(row[0])".lowercased(), hits = words.filter { Self.has($0.word, text) }
+                let text = "\(row[2]) \(row[0])".lowercased(), hits = words.filter { KeyWords.has($0.word, in: text) }
                 let part = hits.reduce(0) { $0 + $1.weight } / all
                 guard !isSure || (hits.count > 1 && part >= 0.5) else { return nil }
                 let line = "\(row[0]), \(row[1]): " + Self.withoutKeys(isSure ? row[3] : row[2]) + (isSure || row[4].isEmpty ? "" : " [\(row[4])]")
@@ -131,43 +132,9 @@ actor Recall {
 
     // MARK: - Words
 
-    /// Those that say what something is about.
-    static func words(in said: String) -> [String] {
-        var seen = Set<String>()
-        return said.lowercased().replacing(#/['’]\w+/#, with: "").split { !$0.isLetter && !$0.isNumber }.map(String.init)
-            .filter { $0.count > 1 && !common.contains($0) && seen.insert($0).inserted }
-    }
-
-    private static let common = Set("""
-        about after again all also am an and any are as at be because been before being but by can could did do does doing done down \
-        even every few find first for from get give go going got had has have having he her here hers him his how if in into is it its just know last let like look made make many may maybe me mine more most much must my need new next no nor not \
-        now of off on once one only open or other our out over own please project projects put said same say see she should show so \
-        some something still such take tell than that the their them then there these they thing things think this those through time \
-        to today together too two under until up us use used very want was we were what when where which while who whom whose why will \
-        with work would write yes yesterday yet you your
-        """.split(separator: " ").map(String.init))
-
-    /// "Judge", "judges" and "judging" begin the same. Of a short word only these forms count, because "car" is not in "care".
-    private static func forms(of word: String) -> (start: Substring, all: [String]) {
-        var start = word[...]
-        if let end = ["ing", "ers", "er", "ed", "es", "s"].first(where: { word.hasSuffix($0) && word.count - $0.count > 2 }) {
-            start = word.dropLast(end.count)
-            // "Running" comes from "run".
-            if end != "s", let last = start.last, start.count > 3, start.dropLast().last == last { start.removeLast() }
-        } else if word.count > 5, word.hasSuffix("e") {
-            start.removeLast()
-        }
-        return (start, start.count > 3 ? [] : [word, String(start), start + "s"])
-    }
-
     private static func query(for word: String) -> String {
-        let forms = forms(of: word)
+        let forms = KeyWords.forms(of: word)
         return forms.all.isEmpty ? "\"\(forms.start)\"*" : forms.all.map { "\"\($0)\"" }.joined(separator: " OR ")
-    }
-
-    private static func has(_ word: String, _ text: String) -> Bool {
-        let forms = forms(of: word), pattern = forms.all.isEmpty ? "\\b\(forms.start)" : "\\b(\(forms.all.joined(separator: "|")))\\b"
-        return text.range(of: pattern, options: .regularExpression) != nil
     }
 
     /// What is new counts more, because things change.

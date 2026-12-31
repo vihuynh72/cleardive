@@ -11,6 +11,8 @@ actor ControlReader: TextPlace {
         /// The title of the window.
         let title: String
         let controls: [Control]
+        /// The text that is selected where the keyboard is.
+        let selection: String
         /// False when the time was up before everything was read.
         let isComplete: Bool
         let time: Duration
@@ -86,8 +88,47 @@ actor ControlReader: TextPlace {
             }
             queue += children.prefix(500).map { ($0, inside) }
         }
-        return Reading(title: copy(window, kAXTitleAttribute) as? String ?? "", controls: controls,
+        return Reading(title: copy(window, kAXTitleAttribute) as? String ?? "", controls: controls, selection: selectedText(in: app),
                        isComplete: next == queue.count, time: start.duration(to: .now))
+    }
+
+    /// Everything that is written on the page or in the document of an app, also what is not in view. A browser has it in a
+    /// few hundredths of a second, however long it is.
+    func wholeText(_ pid: pid_t) -> String? {
+        let app = AXUIElementCreateApplication(pid), start = ContinuousClock.now
+        AXUIElementSetMessagingTimeout(app, 1)
+        guard let window = element(app, kAXFocusedWindowAttribute) ?? element(app, kAXMainWindowAttribute) else { return nil }
+        var queue = [window], next = 0, documents: [String] = [], labels: [String] = []
+        while next < queue.count, start.duration(to: .now) < .milliseconds(600) {
+            let node = queue[next]
+            next += 1
+            let v = values(of: node, [kAXRoleAttribute, kAXSubroleAttribute, kAXChildrenAttribute])
+            switch v[0] as? String {
+            case "AXWebArea":
+                var range: CFTypeRef?
+                AXUIElementCopyParameterizedAttributeValue(node, "AXTextMarkerRangeForUIElement" as CFString, node, &range)
+                if let range, let text = text(between: range, in: node) { return text }
+            case kAXTextAreaRole: (copy(node, kAXValueAttribute) as? String).map { documents.append($0) }
+            case kAXStaticTextRole: (copy(node, kAXValueAttribute) as? String).map { labels.append($0) }
+            default: break
+            }
+            queue += v[2] as? [AXUIElement] ?? []
+        }
+        // A document counts more than the labels around it.
+        return documents.max { $0.count < $1.count }.flatMap { $0.isEmpty ? nil : $0 } ?? labels.joined(separator: "\n")
+    }
+
+    /// On a page it goes from mark to mark, and elsewhere the field knows it.
+    private func selectedText(in app: AXUIElement) -> String {
+        guard let focus = element(app, kAXFocusedUIElementAttribute), copy(focus, kAXSubroleAttribute) as? String != kAXSecureTextFieldSubrole else { return "" }
+        if let text = copy(focus, kAXSelectedTextAttribute) as? String, !text.isEmpty { return text }
+        return copy(focus, "AXSelectedTextMarkerRange").flatMap { text(between: $0, in: focus) } ?? ""
+    }
+
+    private func text(between marks: CFTypeRef, in page: AXUIElement) -> String? {
+        var text: CFTypeRef?
+        AXUIElementCopyParameterizedAttributeValue(page, "AXStringForTextMarkerRange" as CFString, marks, &text)
+        return text as? String
     }
 
     /// Asks an app for its page before anybody needs it, because a browser takes about two seconds the first time.

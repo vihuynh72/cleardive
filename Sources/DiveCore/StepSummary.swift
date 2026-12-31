@@ -15,6 +15,7 @@ extension Step {
         case .consult(.finder, let question): "Looking up: \(Self.short(question))"
         case .paste(let text): "Putting in \(Self.short(text?.words ?? ""))"
         case .save(let name, _): "Opening \(name)"
+        case .read: "Reading the page"
         case .careful, .look, .say, .ask, .done, .ignore, .heard, .learn, .remember, .dictate: ""
         }
     }

@@ -2,16 +2,26 @@ import Foundation
 import IOKit.ps
 import ServiceManagement
 
-/// What a job needs from this Mac for a whole night.
+/// How this Mac is doing, and what a job needs from it for a whole night.
 enum Power {
     /// How full the battery is, from 0 to 1. Nil while the Mac is plugged in, or has none.
-    static var battery: Double? {
+    static var battery: Double? { charge.flatMap { $0.isPluggedIn ? nil : $0.part } }
+
+    /// For questions such as "how much battery do I have?"
+    static var status: String {
+        let disk = try? URL.homeDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey])
+        let free = disk?.volumeAvailableCapacityForImportantUsage.map { $0 / 1_000_000_000 }, all = disk?.volumeTotalCapacity.map { $0 / 1_000_000_000 }
+        let room = if let free, let all { "\(free) of \(all) GB free on the disk" } else { String?.none }
+        return [charge.map { "battery at \(Int(($0.part * 100).rounded())) %, \($0.isPluggedIn ? "plugged in" : "not plugged in")" }, room]
+            .compactMap(\.self).joined(separator: ", ")
+    }
+
+    private static var charge: (part: Double, isPluggedIn: Bool)? {
         guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
-              IOPSGetProvidingPowerSourceType(info)?.takeUnretainedValue() as String? == kIOPMBatteryPowerKey,
               let source = (IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef])?.first,
               let about = IOPSGetPowerSourceDescription(info, source)?.takeUnretainedValue() as? [String: Any],
               let now = about[kIOPSCurrentCapacityKey] as? Double, let all = about[kIOPSMaxCapacityKey] as? Double, all > 0 else { return nil }
-        return now / all
+        return (now / all, IOPSGetProvidingPowerSourceType(info)?.takeUnretainedValue() as String? != kIOPMBatteryPowerKey)
     }
 
     /// Whether it falls asleep when somebody closes the lid. Some tools that keep a Mac awake have switched that off.

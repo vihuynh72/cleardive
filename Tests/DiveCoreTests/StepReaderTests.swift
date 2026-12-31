@@ -68,7 +68,7 @@ private func read(_ answer: String) -> [Step?] {
     /// Whether carrying out the line as it stands would do nothing to the Mac.
     static func isHarmless(_ line: String) -> Bool {
         switch read(line).first ?? nil {
-        case .none, .look, .careful, .say, .ask, .done, .ignore, .heard, .learn("NAME"), .type("TEXT"), .open("NAME"),
+        case .none, .look, .read, .careful, .say, .ask, .done, .ignore, .heard, .learn("NAME"), .type("TEXT"), .open("NAME"),
              .work("PROJECT", "TEXT"), .consult(_, "QUESTION"), .remember("SUBJECT: FACT"), .paste, .save, .dictate: true
         default: false
         }

@@ -21,9 +21,11 @@ public struct Scene: Equatable, Sendable {
     public let controls: [Control]
     /// Nil when the model may not see the screen.
     public let picture: Picture?
+    /// The text that is selected.
+    public let selection: String
 
-    public init(app: String, title: String, controls: [Control], picture: Picture?) {
-        (self.app, self.title, self.controls, self.picture) = (app, title, controls, picture)
+    public init(app: String, title: String, controls: [Control], picture: Picture?, selection: String = "") {
+        (self.app, self.title, self.controls, self.picture, self.selection) = (app, title, controls, picture, selection)
     }
 
     /// Where a target is, in global points. Nil when there is no such control, or the place is not in the picture.

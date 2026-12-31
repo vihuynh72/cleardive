@@ -168,7 +168,7 @@ final class Assistant {
         // The person can have changed the page by hand.
         if about.isShared { about.share() }
         let background = Prompt.start(names: names() + vocabulary.all, work: work(), about: about.facts,
-                                      earlier: earlier.filter { $0.time > .now - 3600 }.map(\.what))
+                                      earlier: earlier.filter { $0.time > .now - 3600 }.map(\.what), mac: Power.status)
         let recall: Pilot.Recall = { [recall = recall()] words, isWide in
             await recall?.passages(about: words, most: isWide ? 24 : 8, isSure: !isWide) ?? []
         }

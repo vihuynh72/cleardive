@@ -93,7 +93,12 @@ final class MacDesk: WorkingDesk {
         // Those in the title bar come from macOS.
         drawsItself = (reading?.controls ?? []).allSatisfy { $0.frame.maxY < window.minY + 40 }
         return Scene(app: app.localizedName ?? "", title: reading?.title ?? "", controls: reading?.controls ?? [],
-                     picture: showsScreen ? eyes.picture() : nil)
+                     picture: showsScreen ? eyes.picture() : nil, selection: showsScreen ? reading?.selection ?? "" : "")
+    }
+
+    func text() async -> String? {
+        guard showsScreen, let app else { return nil }
+        return await reader.wholeText(app.processIdentifier)
     }
 
     func hasReacted() async -> Bool {
@@ -187,7 +192,7 @@ final class MacDesk: WorkingDesk {
             try await wait(for: make(name, of: text.words))
         case .work(let project, let wish): try work(project, wish)
         // Those are words for the person, which the loop passes on itself.
-        case .careful, .look, .say, .ask, .done, .ignore, .heard, .learn, .remember, .consult, .dictate: break
+        case .careful, .look, .read, .say, .ask, .done, .ignore, .heard, .learn, .remember, .consult, .dictate: break
         }
     }
 

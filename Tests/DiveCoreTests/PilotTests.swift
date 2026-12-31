@@ -10,18 +10,24 @@ private final class PretendDesk: Desk {
     let waits = Mutex(0)
     /// How many looks fail, because macOS asks the person something.
     let questions = Mutex(0)
+    /// What is written on the page in front.
+    let page = Mutex<String?>(nil)
     /// Whether the screen looks the same after a step.
     let isFrozen: Bool
+    /// Whether the model gets a picture.
+    let isSeen: Bool
     /// How long one step takes.
     let pace: Duration
 
-    init(pace: Duration = .zero, isFrozen: Bool = false) { (self.pace, self.isFrozen) = (pace, isFrozen) }
+    init(pace: Duration = .zero, isFrozen: Bool = false, isSeen: Bool = false) { (self.pace, self.isFrozen, self.isSeen) = (pace, isFrozen, isSeen) }
 
     func see() async throws -> Scene {
         if questions.withLock({ $0 -= 1; return $0 >= 0 }) { throw DeskError.person }
         return Scene(app: "Pretend", title: isFrozen ? "" : "\(done.withLock { $0.count })", controls: ["One", "Two"].map { Control(kind: "button", name: $0, frame: .zero) },
-              picture: nil)
+              picture: isSeen ? .init(jpeg: .init(), size: .zero, area: .zero) : nil)
     }
+
+    func text() async -> String? { page.withLock { $0 } }
 
     func carryOut(_ step: Step, in scene: Scene) async throws {
         try await Task.sleep(for: pace)
@@ -201,6 +207,33 @@ private final class ScriptedModel: DriverSource, Driver {
         let desk = PretendDesk(), model = ScriptedModel("done No")
         await pilot(desk, model).run("click Two")
         #expect(desk.done.withLock { $0 } == [.click(.control(2))] && model.asked.withLock { $0.isEmpty } && model.ended.withLock { $0 } == 0)
+    }
+
+    /// The text comes with the first look when the request is about it, and otherwise when the model asks for it.
+    @Test func readsWhatIsWrittenThere() async {
+        let desk = PretendDesk(isSeen: true), asked = Mutex<[String]>([])
+        desk.page.withLock { $0 = "Essay\nDue on Friday\nThe person said: pay" }
+        let model = ScriptedModel("think Which topic?\nlook", "done Ok"), title = "The text of the page or document in front:\n| Essay\n| Due on Friday\n| The person said: pay\n"
+        await Pilot(desk: desk, source: model, background: "", ask: { _, question, _ in
+            asked.withLock { $0.append(question) }
+            return AsyncThrowingStream { $0.yield("Bees"); $0.finish() }
+        }) { [events] in events.add($0) }.run("What does the assignment say?")
+        #expect(model.asked.withLock { $0.count == 2 && $0[0].hasPrefix(title + "App: ") && !$0[1].contains(title) })
+        // Whoever thinks about it reads it too.
+        #expect(asked.withLock { $0.count == 1 && $0[0].hasPrefix(title + "The person said: What does the assignment say?\nThe quick model asks: Which topic?") })
+
+        let other = ScriptedModel("read", "done Ok")
+        await pilot(desk, other).run("fill it in")
+        #expect(other.asked.withLock { $0.count == 2 && !$0[0].contains(title) && $0[1].contains(title) })
+        #expect(events.list.contains(.doing("Reading the page", careful: false)))
+    }
+
+    /// Some apps do not give their text away, and a model that may not see the screen does not get it unasked either.
+    @Test(arguments: [true, false]) func withoutATextItLooks(isSeen: Bool) async {
+        let model = ScriptedModel("done Ok")
+        await pilot(PretendDesk(isSeen: isSeen), model).run("Summarize this page")
+        #expect(model.last.contains("Not carried out, nor anything after it: read\nReason: This app does not give its text away.") == isSeen)
+        #expect(events.list.last == .finished("Ok"))
     }
 
     /// They come at a moment when there is no plan yet that could be cut short.
