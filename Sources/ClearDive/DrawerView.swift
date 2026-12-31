@@ -132,7 +132,7 @@ private struct FactRow: View {
         // When and from where it is known matters less than what it is.
         let parts = fact.replacing(#/ \([^()]*\)$/#, with: "").split(separator: ": ", maxSplits: 1).map(String.init)
         (parts.count > 1 ? Text("\(Text(parts[0]).foregroundStyle(Ink.ink))  \(parts[1])") : Text(parts.first ?? ""))
-            .foregroundStyle(Ink.muted)
+            .foregroundStyle(parts.count > 1 ? Ink.muted : Ink.ink)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 8).padding(.vertical, 6)

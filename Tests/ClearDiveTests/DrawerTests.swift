@@ -10,12 +10,13 @@ import Testing
     private lazy var defaults = UserDefaults(suiteName: folder.lastPathComponent)!
     private lazy var log = WorkLog(folder: folder.appending(path: "log"))
     private lazy var about = AboutMe(file: folder.appending(path: "about me.txt"), copy: folder.appending(path: "copy.md"))
+    private lazy var words = Words(file: folder.appending(path: "words.txt"))
     private lazy var jobs = Jobs(folder: folder.appending(path: "jobs"), projects: { [] })
     private lazy var drawer = {
         notch.announce = { _ in }
         notch.layout = NotchLayout(screenWidth: 1512, left: 663.5, right: 663.5, inset: 32, menuBar: 33)
         let drawer = Drawer(notch: notch, setup: SetupGuide(notch: notch), engines: Engines(defaults: defaults, keychain: Keychain(service: "app.cleardive.tests.none")),
-                            jobs: jobs, log: log, about: about, defaults: defaults, isReady: { true })
+                            jobs: jobs, log: log, about: about, words: words, defaults: defaults, isReady: { true })
         drawer.acts = .init(checkVoice: { [unowned self] in called.append("check") }, doze: { [unowned self] in called.append("doze") }, setUp: { [unowned self] in called.append("set up") })
         return drawer
     }()
@@ -98,6 +99,10 @@ import Testing
         for case .fact(let fact, let forget) in drawer.sheet(of: .about).list where fact.hasPrefix("Team") { forget() }
         #expect(about.facts.count == 1 && about.facts[0].hasPrefix("Coffee"))
         say("Claude Code knows it too")
+        for word in ["Cognee", "Paradev"] { words.learn(word) }
+        for page in ["back", "voice", "my words"] { say(page) }
+        for case .fact("Cognee", let forget) in drawer.sheet(of: .words).list { forget() }
+        #expect(words.all == ["Paradev"])
         #expect(try about.isShared && String(contentsOf: about.copy, encoding: .utf8).contains("- Coffee"))
     }
 

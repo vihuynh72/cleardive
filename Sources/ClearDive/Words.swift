@@ -17,6 +17,11 @@ struct Words {
         }
     }
 
+    func forget(_ name: String) {
+        let rest = all.filter { $0 != name }
+        try? (rest + [""]).joined(separator: "\n").write(to: file, atomically: true, encoding: .utf8)
+    }
+
     /// A name that is there already changes nothing.
     func learn(_ name: String) {
         // It goes into every request from now on, so nothing that reads like an order may get in.
