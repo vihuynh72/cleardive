@@ -74,6 +74,9 @@ final class Conversation {
     private var hasStoppedTheAI = false
     /// The AI has brought the caret to where they want to dictate.
     private var dictatesNext = false
+    /// What a line of the app's menu does that is called like this, while the menu is open, and how it opens.
+    /// The second one says whether the name may be misheard.
+    var menuLine: (String, Bool) -> (@MainActor () -> Void)? = { _, _ in nil }, openMenu = {}
     /// How many commands are going on.
     private var running = 0
     /// What the words so far mean, worked out at the last pause.
@@ -469,6 +472,8 @@ final class Conversation {
     private func match(_ text: String) -> Command? {
         if commands.numbers.isShown, let pick = CommandMatcher.pick(in: text) { return pick }
         let command = CommandMatcher.match(text, isApp: commands.apps.has) { engines.named($0) != nil }
+        // While the menu is open its lines come first, and short words alone are often misheard.
+        if command != .stop, menuLine(text, command == nil) != nil { return .menu(text) }
         // In a call they mean their microphone, and only the AI finds the button for that.
         return [.mute, .unmute].contains(command) && parts.isInACall() ? nil : command
     }
@@ -577,6 +582,7 @@ final class Conversation {
         latest += 1
         switch command {
         case .model(let name): return switchModel(to: name)
+        case .menu(let name): return name.isEmpty ? openMenu() : menuLine(name, true)?() ?? ()
         case .news: return tell(jobs.news)
         case .stopWork:
             tell(jobs.going.isEmpty ? jobs.news : command.summary)

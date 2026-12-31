@@ -36,6 +36,7 @@ import Testing
     private func say(_ words: String) { drawer.act(named: words)?() ?? { Issue.record("nothing is called \(words)") }() }
 
     @Test func everythingHasItsPlace() {
+        #expect(AppDelegate.icon?.size == CGSize(width: 18, height: 18) && AppDelegate.icon?.isTemplate == true)
         #expect(names.isEmpty && drawer.act(named: "Model") == nil)
         drawer.open()
         #expect(names == ["Today", "Jobs", "-", "Model", "Voice", "About me", "Permissions", "-", "Quit Clear Dive"])

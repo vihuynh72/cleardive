@@ -27,7 +27,7 @@ It asks for no confirmation. "Stop", Escape or a click on the notch ends it at a
 
 You can also call it. Switch on "Listen for “Clear Dive”" under "Voice" in the menu, and "Clear Dive, open the top story" works from across the room, in one breath. After that the microphone stays open for what you say next. While a film or music plays, every request needs the phrase, because films talk too. When you have called it that way, it says answers aloud: "Clear Dive, how long does it take to drive to Santa Cruz?" The voice runs on your Mac as well.
 
-When you cannot talk, move the pointer onto the notch and press the keyboard beside "Click to talk". The icon next to it begins a dictation. The three dots open the menu, and so does a right-click on the notch.
+When you cannot talk, move the pointer onto the notch and press the keyboard beside "Click to talk". The icon next to it begins a dictation. The three dots open the menu: what was done today, the jobs and the settings. So do a right-click on the notch, the icon in the menu bar, and "show me your settings". While the menu is open, you can say its lines: "model", "Opus 5.6", "back", "close".
 
 It looks things up while it works. "Draft a task list for my team since the last meeting, in Word": while Word opens, a second Claude reads your meeting notes, and then the list goes in. It can read what you have connected at claude.ai (Granola, Gmail, Google Calendar and Google Drive), your documents, your projects with their notes, and the web. It cannot send or change anything there.
 
@@ -35,15 +35,15 @@ It reads. "When is this assignment due, and what do I have to write?" gets its a
 
 It makes things too. "Make me a quiz game about the planets": Opus writes it in the background, and then it opens in your browser. "Add a timer to every question" changes it, and for ten minutes you need not explain it again. Everything made that way is in the folder "Clear Dive" in your home.
 
-It knows what you tell it about yourself. "Remember that my mails are short" adds a line to a page about you, which goes along with every request. "About me…" in the menu opens the page, and you can change it as you like. With "Claude Code knows it too", every new session of Claude Code reads it as well.
+It knows what you tell it about yourself. "Remember that my mails are short" adds a line to a page about you, which goes along with every request. "About me" in the menu shows all of it. The trash can beside a line forgets it, and the pencil opens the page as a text. With "Claude Code knows it too", every new session of Claude Code reads it as well.
 
 It knows what you worked on. "Which database does the shop use?" takes two seconds: while you still speak, your Mac searches the README and docs of the projects in which you use Claude Code, the notes that Claude Code has taken there, and [claude-mem](https://github.com/thedotmack/claude-mem) if you have it, and the few passages that fit go along with your words. "What did I finish yesterday?" is looked up in what you have committed.
 
 It knows what is next. "What's my next meeting?" takes a second, and "join my next meeting" opens its link, because the coming week in your Google Calendar is read before you ask: when the app starts, when you unlock the Mac, and at most every 20 minutes while you use it. For that you need Google Calendar connected at claude.ai.
 
-It learns your words. Spell a name once, or correct it, and it is understood from then on. "My words…" in the menu opens the list, and you can change it as you like.
+It learns your words. Spell a name once, or correct it, and it is understood from then on. "My words", under "Voice" in the menu, opens the list, and you can change it as you like.
 
-With a Bluetooth headset on, it listens with the microphone of your Mac. That one is ready at once, and the headset keeps its full sound. The "Voice" menu lets you choose another one.
+With a Bluetooth headset on, it listens with the microphone of your Mac. That one is ready at once, and the headset keeps its full sound. Under "Voice" in the menu you can choose another one.
 
 ## Dictate
 
@@ -71,7 +71,7 @@ What you dictate stays on your Mac. The corrections are made by the model that c
 
 ## Which model does it
 
-The menu bar icon has a "Model" menu, and you can also just say it: "switch to Haiku", "use Opus". The next request goes to the new one.
+You choose the model in the menu, or you just say it: "switch to Haiku", "use Opus". The next request goes to the new one.
 
 - **Your Claude plan:** Sonnet 5.6 to start with, or Sonnet 5.5, Haiku 5.5, Opus 5.6 or Fable 5.2.
 - **With a key:** the same models through the Claude API, three from OpenAI, and any other server that speaks OpenAI's chat completions. These cost what the provider asks. The key stays in the keychain of your Mac.
@@ -81,7 +81,7 @@ On your Claude plan, it asks Opus 5.6 in the background when something takes tho
 
 ## What leaves your Mac
 
-- Your Mac turns speech into text itself. No sound leaves it, and none is kept, unless you turn on "Keep recordings for 3 days" in the menu. Then your sentences stay in a folder on this Mac for that long, so that you can check what was misheard.
+- Your Mac turns speech into text itself. No sound leaves it, and none is kept, unless you turn on "Keep recordings for 3 days" under "Voice" in the menu. Then your sentences stay in a folder on this Mac for that long, so that you can check what was misheard.
 - In a call, or while another app records, it listens for one request at a time: the microphone closes after each, and what you say to the others goes nowhere. Then it takes another click, or "Clear Dive". It never speaks into a call.
 - While it listens for "Clear Dive", the microphone is on, and macOS shows its orange dot. Only the last two seconds are kept, in memory, and nothing leaves this Mac or is written down. It stops while the screen is locked.
 - For a request that goes to a model, whoever runs that model gets your words, a picture of the screen, the names of the buttons, links and fields in the window in front with what the fields hold, the text that is selected, how full the battery and the disk are, the names of your apps and which are open, the words from "My words", and how your last jobs stand. When you ask about what is written there, the text of the whole page or document goes along too. That is Anthropic to start with, and nobody when the model runs on your Mac. A server that you add gets no picture, no selected text, no page, no open apps and no earlier answers until you allow it in the menu. For a known command nobody gets anything.
@@ -102,7 +102,7 @@ You need an Apple silicon Mac with macOS 26 or later, Xcode 27, and [Claude Code
 ./build.sh install
 ```
 
-This builds the app, signs it with your Apple Development identity if you have one, puts it in Applications and opens it. Quit it from its menu bar icon.
+This builds the app, signs it with your Apple Development identity if you have one, puts it in Applications and opens it. You quit it from its menu.
 
 The first time, it downloads two speech models (1.1 GB), and the notch opens and asks for three permissions: control of the Mac, the microphone and screen recording. "Open the list" opens the right one in System Settings, and a strip under that window says what to press and moves on by itself. On macOS 27.3 or later, control is under Privacy & Security, "System & App Protection Override": press +, choose Clear Dive, then "Override System Protections". Once the screen is allowed, macOS asks once more whether Clear Dive may "directly access your screen": press Allow.
 

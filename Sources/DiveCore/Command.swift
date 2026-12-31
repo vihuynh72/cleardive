@@ -59,6 +59,8 @@ public enum Command: Equatable, Sendable {
     case mute, unmute
     /// An AI model, by the name that was heard.
     case model(String)
+    /// A line of the app's own menu, by its name. Without one it opens.
+    case menu(String)
     /// About the work that goes on by itself: how it stands, that it should stop, or go on again.
     case news, stopWork, goOnWork
 

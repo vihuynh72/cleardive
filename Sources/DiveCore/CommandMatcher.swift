@@ -257,6 +257,9 @@ public enum CommandMatcher {
                 }
             }
         }
+        for what in ["your menu", "the clear dive menu", "your settings", "the clear dive settings", "clear dive settings"] {
+            add(.menu(""), "\(what)|open \(what)|show \(what)|show me \(what)")
+        }
         add(.showNumbers, "show numbers|show the numbers|show me numbers|show me the numbers|numbers|number everything|show number")
         add(.hideNumbers, "hide numbers|hide the numbers|no numbers|numbers off|hide number")
         for what in ["window", "the window", "this window"] {
