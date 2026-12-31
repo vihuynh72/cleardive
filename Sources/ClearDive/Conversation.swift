@@ -23,6 +23,8 @@ final class Conversation {
         /// The field that has the keyboard, and who carries out what somebody corrects while they dictate.
         var place: any TextPlace = ControlReader()
         var corrected: @MainActor (String) async -> String = { [proofreader = Proofreader()] in await proofreader.corrected($0) }
+        /// Whether the mouse was moved a moment ago. After a click on the notch the pointer often just stays there.
+        var isMouseInUse: @MainActor () -> Bool = { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .mouseMoved) < 20 }
         /// Whether something happens for one of the first five times, so that the notch says more about it.
         var isNew: @MainActor (_ what: String) -> Bool = { what in
             let count = UserDefaults.standard.integer(forKey: what)
@@ -608,7 +610,7 @@ final class Conversation {
         fading = Task {
             try await Task.sleep(for: stay)
             // Nobody takes away what is just being read.
-            while time == nil, notch.isPointerOn, case .did = state { try await Task.sleep(for: .milliseconds(100)) }
+            while time == nil, notch.isPointerOn, parts.isMouseInUse(), case .did = state { try await Task.sleep(for: .milliseconds(100)) }
             hush()
             show(resting)
         }

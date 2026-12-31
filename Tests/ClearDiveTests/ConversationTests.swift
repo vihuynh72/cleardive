@@ -148,8 +148,8 @@ private final class PretendModel: DriverSource, Driver {
     private(set) var conversation: Conversation!
     private var desk: PretendDesk!, escape: (@MainActor () -> Void)?
 
-    /// Whether a film plays.
-    var isLoud = false
+    /// Whether a film plays, and whether the mouse was moved lately.
+    var isLoud = false, isMouseInUse = true
 
     init(_ models: PretendModel..., isNew: Bool = false, wakes: Bool = false) {
         let folder = FileManager.default.temporaryDirectory.appending(path: "conversation-\(UUID())")
@@ -169,7 +169,7 @@ private final class PretendModel: DriverSource, Driver {
             isAllowed: { true }, log: WorkLog(folder: folder), vocabulary: Words(file: folder.appending(path: "words.txt")),
             about: AboutMe(file: folder.appending(path: "about me.txt"), copy: folder.appending(path: "rules/about.md")), recall: nil, wakes: { wakes }, isLoud: { [weak self] in self?.isLoud == true },
             mouth: { [mouth] in mouth },
-            place: field, corrected: { $0 },
+            place: field, corrected: { $0 }, isMouseInUse: { [weak self] in self?.isMouseInUse == true },
             isNew: { _ in isNew }))
     }
 
@@ -571,8 +571,8 @@ private final class PretendModel: DriverSource, Driver {
         watch.cancel()
     }
 
-    /// Until then nothing takes it away.
-    @Test func aResultStaysUnderThePointer() async {
+    /// Nothing takes away what somebody reads. But a pointer that only lies there reads nothing.
+    @Test(arguments: [true, false]) func aResultStaysUnderThePointer(isLeft: Bool) async {
         let stage = Stage(PretendModel { _ in "done Ok" })
         stage.notch.pointer(true) { .peek }
         #expect(await stage.soon { stage.notch.isPointerOn })
@@ -581,7 +581,7 @@ private final class PretendModel: DriverSource, Driver {
         #expect(await stage.soon { stage.says == "Ok" })
         try? await Task.sleep(for: .seconds(2.8))
         #expect(stage.says == "Ok")
-        stage.notch.pointer(false) { .peek }
+        if isLeft { stage.notch.pointer(false) { .peek } } else { stage.isMouseInUse = false }
         #expect(await stage.soon { stage.notch.state == .asleep })
     }
 }
