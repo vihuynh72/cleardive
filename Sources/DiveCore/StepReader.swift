@@ -101,6 +101,7 @@ public struct StepReader: Sendable {
         case "find" where !text.isEmpty: return .consult(.finder, text)
         case "remember" where !text.isEmpty: return .remember(withoutStop(text))
         case "paste" where text.isEmpty: return .paste()
+        case "save" where !text.isEmpty: return .save(withoutStop(text))
         case "work":
             let parts = text.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
             guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else { return nil }

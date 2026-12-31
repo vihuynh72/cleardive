@@ -144,6 +144,15 @@ private final class ScriptedModel: DriverSource, Driver {
         #expect(events.list.last == .finished("Written"))
     }
 
+    @Test func whatAHelperWroteBecomesAFile() async {
+        let desk = PretendDesk(), model = ScriptedModel("save a.html", "think A game?\nlook", "save a.html\nclick #1", "done Open")
+        await Pilot(desk: desk, source: model, ask: { _, _, _ in
+            AsyncThrowingStream { $0.yield("Save it.\n<<<\n<p>\n>>>"); $0.finish() }
+        }) { [events] in events.add($0) }.run("make a game")
+        #expect(desk.done.withLock { $0 } == [.save("a.html", Answer.Text("<p>"))])
+        #expect(model.asked.withLock { $0.count == 4 && $0[1].contains("No answer has brought a text.") && $0[3].contains("Something else is in front now.") })
+    }
+
     /// The request is not lost while a question of macOS is on the screen, neither at its beginning nor later.
     @Test func goesOnAfterAQuestionOfMacOS() async {
         let desk = PretendDesk(), model = ScriptedModel("click #1\ndone Ok")

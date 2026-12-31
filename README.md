@@ -24,6 +24,8 @@ When you cannot talk, right-click the notch and type.
 
 It looks things up while it works. "Draft a task list for my team since the last meeting, in Word": while Word opens, a second Claude reads your meeting notes, and then the list goes in. It can read what you have connected at claude.ai (Granola, Gmail, Google Calendar and Google Drive), your documents, and the web. It cannot send or change anything there.
 
+It makes things too. "Make me a quiz game about the planets": Opus writes it in the background, and then it opens in your browser. "Add a timer to every question" changes it, and for ten minutes you need not explain it again. Everything made that way is in the folder "Clear Dive" in your home.
+
 It knows what you tell it about yourself. "Remember that my mails are short" adds a line to a page about you, which goes along with every request. "About me…" in the menu opens the page, and you can change it as you like.
 
 It learns your words. Spell a name once, or correct it, and it is understood from then on. "My words…" in the menu opens the list, and you can change it as you like.
