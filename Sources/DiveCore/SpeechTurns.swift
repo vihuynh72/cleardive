@@ -64,6 +64,9 @@ public struct SpeechTurns: Sendable {
         return speaking ? .speaking : .waiting
     }
 
+    /// From here on somebody listens, so the time without a word begins again.
+    public mutating func wake() { framesSinceWords = 0 }
+
     /// Takes the words of the sentence so far.
     public mutating func read(_ newText: String) {
         guard newText != text else { return }

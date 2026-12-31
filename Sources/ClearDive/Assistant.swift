@@ -31,6 +31,8 @@ final class Assistant {
     private let log: WorkLog
     private let vocabulary: Words
     private var job: Job?
+    /// Called whenever a request is over, however it ended.
+    var onEnd = {}
     private var relaxing: Task<Void, Never>?, changing: Task<Void, Error>?
     /// Everything that was said for the job, as it was understood.
     private var said: [String] = []
@@ -170,6 +172,7 @@ final class Assistant {
         guard self.job === job else { return }
         self.job = nil
         desk.end()
+        onEnd()
     }
 
     private func take(_ event: Pilot.Event, of job: Job) {

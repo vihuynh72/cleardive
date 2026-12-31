@@ -17,7 +17,7 @@ final class Microphone: SoundSource, @unchecked Sendable {
     private var current: (device: InputDevice, reader: AudioDeviceIOProcID)?
     /// Counts how often a device was opened, so that a look that was meant for an earlier one does nothing.
     private var opened = 0
-    private var timer: DispatchSourceTimer?
+    private var timer: DispatchSourceTimer?, isCalm = false
     /// Whether sound has arrived since somebody last looked.
     private var hasHeard = false
 
@@ -39,6 +39,17 @@ final class Microphone: SoundSource, @unchecked Sendable {
             self.wanted = false
             self.close()
         }
+    }
+
+    func calm(_ isCalm: Bool) {
+        queue.async {
+            self.isCalm = isCalm
+            if let timer = self.timer { self.pace(timer) }
+        }
+    }
+
+    private func pace(_ timer: DispatchSourceTimer) {
+        timer.schedule(deadline: .now(), repeating: .milliseconds(isCalm ? 80 : 10), leeway: .milliseconds(isCalm ? 20 : 0))
     }
 
     /// Tries more than once, because a device that was just connected is not ready at once.
@@ -70,7 +81,7 @@ final class Microphone: SoundSource, @unchecked Sendable {
         hasHeard = false
         // Strict, or macOS slows it down while the app seems to do nothing.
         let timer = DispatchSource.makeTimerSource(flags: .strict, queue: queue)
-        timer.schedule(deadline: .now(), repeating: .milliseconds(10))
+        pace(timer)
         timer.setEventHandler { [self] in
             let samples = ring.take()
             guard !samples.isEmpty else { return }

@@ -5,6 +5,8 @@ import os
 enum ListenerEvent: Equatable, Sendable {
     /// The models are being downloaded, from 0 to 1.
     case loading(Double)
+    /// Somebody has said "Clear Dive". What they want can follow in the same breath.
+    case woken
     /// The microphone is open, and speech is heard from now on.
     case open
     /// The words so far in a sentence that is not over. After `goesOn` only the new ones.
@@ -23,6 +25,12 @@ enum ListenerEvent: Equatable, Sendable {
 protocol SoundSource: Sendable {
     func start()
     func stop()
+    /// Sends the sound in larger pieces while nobody waits for an answer, because every piece costs power.
+    func calm(_ isCalm: Bool)
+}
+
+extension SoundSource {
+    func calm(_ isCalm: Bool) {}
 }
 
 /// Turns what the microphone hears into text, on this Mac.
@@ -40,6 +48,9 @@ actor Listener {
         }
     }
 
+    /// Whether the person wants to call it with "Clear Dive".
+    static let setting = "listensForClearDive"
+
     /// Everything that happens, in order, for one reader.
     nonisolated let events: AsyncStream<ListenerEvent>
     /// How loud it is, a few hundredths of a second after it was heard and long before the words are known.
@@ -56,6 +67,10 @@ actor Listener {
     private var microphone: (any SoundSource)?
     private var listening: Task<Void, Never>?
     private var wanted = false
+    /// Whether it only waits for "Clear Dive". What it hears until then is gone after two seconds.
+    private var isAsleep = false
+    /// Whether somebody who goes on at once is taken to go on with the same sentence.
+    private var joins = true
     /// Counts the sessions, so that a late failure of an earlier microphone does not close the one in use.
     private var session = 0
 
@@ -79,14 +94,26 @@ actor Listener {
 
     /// Opens the microphone, after asking for permission if needed. What is said while the models are still loading waits
     /// for them. `joins` is whether somebody who goes on at once is taken to go on with the same sentence.
-    func start(joins: Bool = true) async {
+    func start(joins: Bool = true) async { await open(joins: joins, asleep: false) }
+
+    /// Waits for "Clear Dive" with the microphone open, and drops an unfinished sentence.
+    func doze() async {
+        // The models are only downloaded for somebody who wants to speak.
+        guard parts.ears.areThere(in: parts.models) else { return stop() }
+        await open(joins: true, asleep: true)
+    }
+
+    private func open(joins: Bool, asleep: Bool) async {
         wanted = true
+        (self.joins, isAsleep) = (joins, asleep)
         // The first time ever they have to be downloaded, and that takes minutes.
         if !parts.ears.areThere(in: parts.models) { guard await load(), wanted else { return } }
         guard await parts.mayListen() else {
             report.yield(.failed("Clear Dive may not use the microphone. Allow it in System Settings, under Privacy & Security."))
             return
         }
+        // When it is on already, it only listens in another way from now on.
+        microphone?.calm(asleep)
         // A session that was stopped has to be over first.
         if microphone == nil { await listening?.value }
         guard wanted, microphone == nil else { return }
@@ -103,8 +130,9 @@ actor Listener {
             { [session] reason in Task { await self.fail(reason, in: session) } })
         self.microphone = microphone
         listening = Task(priority: .userInitiated) { [session] in
-            await listen(to: audio, in: session, joins: joins) { await self.load() }
+            await listen(to: audio, in: session, joins: self.joins, asleep: isAsleep) { await self.load() }
         }
+        microphone.calm(asleep)
         microphone.start()
     }
 
@@ -124,9 +152,9 @@ actor Listener {
 
     /// Gives the memory of the models back. They come back with the next `start`, which takes a third of a second.
     func rest() async {
-        guard !wanted, loading != nil else { return }
+        guard !wanted || isAsleep, loading != nil else { return }
         loading = nil
-        await parts.ears.rest()
+        await parts.ears.rest(keepsGlance: isAsleep)
     }
 
     private func loadModels() async -> Bool {
@@ -164,6 +192,8 @@ actor Listener {
         var heard: Heard?
         /// Whether it is known to be complete at this pause.
         var isComplete = false
+        /// How much of the sound was there when it turned out to hold "Clear Dive". 0 without that.
+        var woken = 0
     }
 
     /// Whoever goes on so soon has not finished before, however much it sounded like it. That is true for four in five
@@ -177,15 +207,47 @@ actor Listener {
     private static let leadIn = SpeechTurns.sampleRate * 36 / 100
     /// How often it glances at the words while somebody speaks.
     private static let glance = SpeechTurns.sampleRate * 16 / 100
+    /// The same while it is asleep, and how much it remembers then. The phrase takes less than a second.
+    private static let drowsy = SpeechTurns.sampleRate * 40 / 100, memory = SpeechTurns.sampleRate * 24 / 10
 
     /// `ready` returns once the models are there, or false when they cannot be had.
-    func listen(to audio: AsyncStream<[Float]>, in session: Int, joins: Bool = true, ready: () async -> Bool = { true }) async {
+    func listen(to audio: AsyncStream<[Float]>, in session: Int, joins: Bool = true, asleep: Bool = false,
+                ready: () async -> Bool = { true }) async {
+        (self.joins, isAsleep) = (joins, asleep)
         var turns = SpeechTurns(), sentence = Sentence(), recent: [Float] = [], isOpen = false
+        /// What it remembers while it is asleep, and how much of that it has not looked at.
+        var dream: [Float] = [], unseen = 0
         /// The last sentence, unless it was complete, and how much was heard since.
-        var last: (sound: [Float], age: Int)?
+        var last: (sound: [Float], age: Int, woken: Int)?
         do {
             for await samples in audio where !samples.isEmpty {
+                if isAsleep {
+                    (isOpen, last, recent, sentence) = (false, nil, [], Sentence())
+                    dream = (dream + samples).suffix(Self.memory)
+                    unseen += samples.count
+                    _ = turns.hear(samples)
+                    // It looks only while somebody speaks, or has just finished.
+                    guard turns.silence < 0.5, unseen >= Self.drowsy else { continue }
+                    unseen = 0
+                    try await parts.ears.loadGlance(from: parts.models)
+                    guard let rest = try await WakePhrase.rest(of: parts.ears.glance(dream)), isAsleep else { continue }
+                    isAsleep = false
+                    microphone?.calm(false)
+                    sentence = Sentence(sound: dream, glanced: dream.count, text: rest, woken: dream.count)
+                    dream = []
+                    turns.wake()
+                    turns.read(rest)
+                    report.yield(.woken)
+                    isOpen = true
+                    guard await ready() else { return }
+                    if !rest.isEmpty { report.yield(.hearing(rest)) }
+                    continue
+                }
                 if !isOpen {
+                    // Whatever went on while it was asleep.
+                    (dream, unseen) = ([], 0)
+                    _ = turns.end()
+                    turns.wake()
                     // Only the first sound proves that the microphone works.
                     report.yield(.open)
                     isOpen = true
@@ -201,11 +263,11 @@ actor Listener {
                     report.yield(.quiet)
                 case .speaking:
                     if sentence.sound.isEmpty, let last, last.age < Self.stillTheSame, await isUnderway() {
-                        (sentence.sound, sentence.start) = (last.sound + recent, last.sound.count)
+                        (sentence.sound, sentence.start, sentence.woken) = (last.sound + recent, last.sound.count, last.woken)
                     } else {
                         sentence.sound += sentence.sound.isEmpty ? recent : samples
                     }
-                    if sentence.text.isEmpty, sentence.heard == nil, sentence.sound.count - sentence.start >= Self.longestNoise {
+                    if sentence.text.isEmpty, sentence.heard == nil, sentence.sound.count - max(sentence.start, sentence.woken) >= Self.longestNoise {
                         sentence = Sentence(sound: recent)
                     }
                     try await follow(&sentence, &turns)
@@ -214,7 +276,7 @@ actor Listener {
                     guard !Task.isCancelled else { return }
                     if let heard = sentence.heard, !heard.text.isEmpty {
                         report.yield(.said(heard, sentence.sound, isMore: sentence.start > 0))
-                        last = joins && !sentence.isComplete ? (sentence.sound, 0) : nil
+                        last = self.joins && !sentence.isComplete ? (sentence.sound, 0, sentence.woken) : nil
                     }
                     recent = recent.suffix(turns.end())
                     sentence = Sentence()
@@ -234,7 +296,8 @@ actor Listener {
             let new = sentence.sound[sentence.start...]
             guard new.count >= Self.leadIn, sentence.sound.count - sentence.glanced >= Self.glance else { return }
             sentence.glanced = sentence.sound.count
-            let text = try await parts.ears.glance(Array(new))
+            // Only the first part of a sentence has the phrase in it.
+            let text = try await Heard(text: parts.ears.glance(Array(new)), other: "").asked(isWoken: sentence.woken > 0 && sentence.start == 0).text
             guard !text.isEmpty, text != sentence.text, !Task.isCancelled else { return }
             if sentence.start > 0, sentence.text.isEmpty { report.yield(.goesOn) }
             (sentence.text, sentence.heard, sentence.isComplete) = (text, nil, false)
@@ -244,7 +307,7 @@ actor Listener {
         // In a loud room it never gets silent, but a second without a new word means the same.
         if sentence.heard == nil, turns.silence >= 0.3 || turns.sameWords >= 1 {
             let isNoise = sentence.start > 0 && sentence.text.isEmpty
-            let heard = isNoise ? Heard(text: "", other: "") : try await parts.ears.read(sentence.sound)
+            let heard = isNoise ? Heard(text: "", other: "") : try await parts.ears.read(sentence.sound).asked(isWoken: sentence.woken > 0)
             sentence.heard = heard
             guard !heard.text.isEmpty, !Task.isCancelled else { return }
             turns.read(sentence.text.isEmpty ? heard.text : sentence.text)
@@ -263,8 +326,18 @@ actor Listener {
         guard TurnEnd.isOver(silence: turns.silence, sameWords: turns.sameWords, sinceWord: turns.sinceWord, text: text,
                              isCommand: sentence.isComplete,
                              sure: { judge?(sentence.sound) ?? 0 }) else { return false }
-        if sentence.heard == nil { sentence.heard = try await parts.ears.read(sentence.sound) }
+        if sentence.heard == nil { sentence.heard = try await parts.ears.read(sentence.sound).asked(isWoken: sentence.woken > 0) }
         return true
+    }
+}
+
+private extension Heard {
+    /// Without the phrase that somebody has called the app with. After `isWoken` it is in there somewhere.
+    func asked(isWoken: Bool) -> Heard {
+        guard isWoken else { return Heard(text: WakePhrase.without(text), other: WakePhrase.without(other)) }
+        let one = WakePhrase.rest(of: text), two = WakePhrase.rest(of: other)
+        // Whoever has not understood the phrase does not know where the request begins.
+        return Heard(text: one ?? two ?? "", other: two ?? "")
     }
 }
 
