@@ -87,6 +87,7 @@ public struct StepReader: Sendable {
         case "scroll": return scroll(words)
         // An address can end in a full stop, a name does not.
         case "open" where !text.isEmpty: return .open(text.contains("/") ? text : withoutStop(text))
+        case "window": return Command.Place(rawValue: withoutStop(text).lowercased()).map { .window($0) }
         case "careful": return .careful(withoutStop(text))
         case "look" where text.isEmpty: return .look
         case "read" where text.isEmpty: return .read

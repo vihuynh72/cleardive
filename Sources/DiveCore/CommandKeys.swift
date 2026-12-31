@@ -19,10 +19,13 @@ extension Command {
         case .undo(let times): Array(repeating: "cmd+z", count: min(times, 20))
         case .redo: ["cmd+shift+z"]
         case .playPause: ["play pause"]
-        // One press is a sixteenth of the range, which is hard to hear.
+        case .minimize: ["cmd+m"]
+        // One press is a sixteenth of the range, which is hard to see or to hear.
+        case .brighter: ["brightness up", "brightness up"]
+        case .dimmer: ["brightness down", "brightness down"]
         case .volumeUp: ["volume up", "volume up"]
         case .volumeDown: ["volume down", "volume down"]
-        case .stop, .scroll, .keepScrolling, .faster, .slower, .open, .lastApp, .volume, .mute, .unmute, .model, .news, .stopWork, .goOnWork: nil
+        case .stop, .scroll, .keepScrolling, .faster, .slower, .open, .lastApp, .window, .volume, .mute, .unmute, .model, .news, .stopWork, .goOnWork: nil
         }
     }
 }

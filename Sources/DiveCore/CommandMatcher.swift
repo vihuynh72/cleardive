@@ -215,6 +215,39 @@ public enum CommandMatcher {
         add(.mute, "mute|meet|mute it|mute the sound|mute the volume|mute the audio")
         add(.unmute, "unmute|un mute|unmute it|unmute the sound|unmute the volume|unmute the audio")
 
+        let sides: [Command.Place: [String]] = [.left: ["left"], .right: ["right"], .top: ["top", "upper"], .bottom: ["bottom", "lower"]]
+        for (place, names) in sides {
+            for name in names {
+                let half = "\(name) half|\(name) half of the screen", side = "\(half)|\(name)|\(name) side|\(name) side of the screen"
+                add(.window(place), half)
+                for to in ["to the", "on the"] {
+                    for end in side.components(separatedBy: "|") {
+                        for lead in ["", "put ", "move ", "snap "] {
+                            for what in ["window", "the window", "this window"] { add(.window(place), "\(lead)\(what) \(to) \(end)") }
+                            // "Move it to the left" can mean anything that is on the screen.
+                            if !lead.isEmpty, end.hasSuffix("screen") { add(.window(place), "\(lead)it \(to) \(end)|\(lead)this \(to) \(end)") }
+                        }
+                    }
+                }
+            }
+        }
+        for what in ["window", "the window", "this window"] {
+            add(.window(.full), "maximize \(what)|maximise \(what)|make \(what) fill the screen|make \(what) as big as possible")
+            add(.window(.middle), "center \(what)|centre \(what)")
+            for place in ["middle", "center", "centre"] { add(.window(.middle), "put \(what) in the \(place)|move \(what) to the \(place)") }
+            add(.minimize, "minimize \(what)|minimise \(what)")
+        }
+        add(.window(.full), "maximize|maximise|fill the screen|make it fill the screen")
+        add(.minimize, "minimize|minimise|minimize it|minimise it")
+        for end in ["", " a bit", " a little"] {
+            for thing in ["brightness", "the brightness", "screen brightness", "the screen brightness"] {
+                add(.brighter, "turn \(thing) up\(end)|turn up \(thing)\(end)|\(thing) up\(end)")
+                add(.dimmer, "turn \(thing) down\(end)|turn down \(thing)\(end)|\(thing) down\(end)")
+            }
+            add(.brighter, "make the screen brighter\(end)|make the screen\(end) brighter")
+            add(.dimmer, "make the screen dimmer\(end)|make the screen\(end) dimmer|make the screen darker\(end)|make the screen\(end) darker|dim the screen\(end)")
+        }
+
         add(.news, "how is it going|hows it going|how is the job going|hows the job going|how are the jobs going|status")
         add(.news, "how is the work going|hows the work going|how far is the job|how far is the work|how far are you with it")
         add(.stopWork, "stop the job|stop the jobs|stop all jobs|end the job|cancel the job|stop the work|stop working|stop working on it")

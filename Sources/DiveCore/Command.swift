@@ -1,3 +1,5 @@
+import CoreGraphics
+
 /// Something said that can be done without working out what was meant.
 public enum Command: Equatable, Sendable {
     public enum Direction: String, CaseIterable, Sendable {
@@ -6,6 +8,25 @@ public enum Command: Equatable, Sendable {
 
     public enum Distance: Sendable {
         case bit, normal, page
+    }
+
+    /// Where a window can go on its screen.
+    public enum Place: String, CaseIterable, Sendable {
+        case left, right, top, bottom, full, middle
+
+        /// Its frame there. `area` is the screen without the menu bar and the Dock, and `size` how large the window is now.
+        public func frame(in area: CGRect, size: CGSize) -> CGRect {
+            let half = CGSize(width: (area.width / 2).rounded(.down), height: (area.height / 2).rounded(.down))
+            return switch self {
+            case .left: CGRect(x: area.minX, y: area.minY, width: half.width, height: area.height)
+            case .right: CGRect(x: area.maxX - half.width, y: area.minY, width: half.width, height: area.height)
+            case .top: CGRect(x: area.minX, y: area.minY, width: area.width, height: half.height)
+            case .bottom: CGRect(x: area.minX, y: area.maxY - half.height, width: area.width, height: half.height)
+            case .full: area
+            case .middle: CGRect(x: max(area.minX, area.midX - size.width / 2), y: max(area.minY, area.midY - size.height / 2),
+                                 width: min(size.width, area.width), height: min(size.height, area.height))
+            }
+        }
     }
 
     case stop
@@ -27,6 +48,9 @@ public enum Command: Equatable, Sendable {
     case undo(times: Int)
     case redo
     case playPause
+    /// The window in front.
+    case window(Place), minimize
+    case brighter, dimmer
     case volumeUp, volumeDown
     /// 0 to 100.
     case volume(Int)

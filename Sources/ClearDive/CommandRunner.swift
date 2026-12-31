@@ -37,6 +37,7 @@ final class CommandRunner {
         case .keepScrolling(let direction): try await keepScrolling(direction, ticket)
         case .open(let name): try await apps.open(name)
         case .lastApp: try await apps.openLast()
+        case .window(let place): try await Windows.put(place)
         case .volume(let percent): setVolume("output volume \(percent)")
         case .mute: setVolume("output muted true")
         case .unmute: setVolume("output muted false")
