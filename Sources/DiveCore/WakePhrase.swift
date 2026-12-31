@@ -20,6 +20,21 @@ public enum WakePhrase {
         return found.rest
     }
 
+    /// What somebody who dictates wants from the app itself, as in "Clear Dive, scroll down". Nil when they write about it, as in
+    /// "Clear Dive is an app" or "Clear Dive types what you say".
+    public static func call(in text: String) -> String? {
+        let rest = without(text)
+        guard rest != text else { return nil }
+        let next = rest.prefix { !$0.isWhitespace }.lowercased().filter { $0.isLetter }
+        let isVerb = next.hasSuffix("s") && !["ss", "us"].contains(where: next.hasSuffix)
+        // A comma or a full stop after the phrase says it too.
+        let isApart = text.dropLast(rest.count).last { !$0.isWhitespace }?.isPunctuation == true
+        return isApart || rest.isEmpty || !isVerb && !abouts.contains(next) ? rest : nil
+    }
+
+    private static let abouts: Set = ["can", "cant", "could", "will", "wont", "would", "should", "had", "did", "never", "always", "also", "only", "just", "and", "or",
+                                      "for", "in", "on", "at", "with", "made", "came", "got", "became", "app", "team", "itself"]
+
     /// The first two words next to each other that it is true for, with what stands before and after them.
     private static func find(in text: String, where isPhrase: (String, String) -> Bool) -> (before: [String], rest: String)? {
         let words = text.split(whereSeparator: \.isWhitespace), plain = words.map { $0.lowercased().filter(\.isLetter) }

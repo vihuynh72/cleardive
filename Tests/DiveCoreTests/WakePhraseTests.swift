@@ -19,4 +19,13 @@ import Testing
         #expect(WakePhrase.without("Hey, Clear Dive, open my mail") == "open my mail" && WakePhrase.without("Clear Dive") == "")
         for text in ["Clear time machine backups", "Find a clear dive spot", "open my mail", ""] { #expect(WakePhrase.without(text) == text) }
     }
+
+    @Test func tellsACallFromATextAboutTheApp() {
+        for (text, wish) in [("Clear Dive, how late is it?", "how late is it?"), ("Clear dive scroll down a bit.", "scroll down a bit."), ("Clear Dive.", ""),
+                             ("Hey Clear Dive, press enter.", "press enter."), ("Clear dive press enter.", "press enter.")] {
+            #expect(WakePhrase.call(in: text) == wish, "\(text)")
+        }
+        for text in ["Clear Dive is a voice agent for the Mac.", "ClearDive is a voice agent.", "Clear Dive types what you say.", "Clear Dive never asks.",
+                     "I built Clear Dive, and it works.", "It is clear."] { #expect(WakePhrase.call(in: text) == nil, "\(text)") }
+    }
 }
