@@ -6,6 +6,8 @@ public protocol Desk: Sendable {
     func see() async throws -> Scene
     /// Carries out one step that does something. It makes sure first that what it aims at is still there.
     func carryOut(_ step: Step, in scene: Scene) async throws
+    /// The whole text of the page or document in front, also what is not in view. Nil when the app does not give it away.
+    func text() async -> String?
     /// Whether the last step has changed something on the screen. It waits for that a moment, because apps take their time.
     func hasReacted() async -> Bool
     /// Returns once the person has left the mouse and the keyboard alone for a moment, and has answered what macOS asks.
@@ -15,6 +17,7 @@ public protocol Desk: Sendable {
 }
 
 extension Desk {
+    public func text() async -> String? { nil }
     public func giveNotice(of step: Step, in scene: Scene, for time: Duration) async throws { try await Task.sleep(for: time) }
 }
 

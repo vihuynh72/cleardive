@@ -17,6 +17,7 @@ public enum Prompt {
         scroll down N\t5 is one window; scroll down N #N scrolls the part where that control is
         open NAME\tan app, an address such as youtube.com/results?search_query=jazz, or a document by its whole path
         look\tyou get to see the screen again, once it has settled
+        read\tlike look, and you get the whole text of the page or document in front too, also what is not in view. For whatever has to do with what is written there, and better than scrolling
         careful TEXT\tthe next step sends, posts, pays or deletes for good: what is about to happen, such as Sending to Sam Lee
         say TEXT\twhen the work goes on after this answer: what you are doing, in 4 words at most, such as Opening the comments. Once, after your first step, and again only when a new part of a longer task begins
         ask TEXT | A | B\tyou cannot go on without the answer: a short question, and the likely answers when there are some
@@ -35,7 +36,7 @@ public enum Prompt {
         The words come from speech recognition and can be wrong, above all names. Sometimes two recognizers heard them. Take them for what makes sense on this screen. The first message lists names this person uses, apps among them: what sounds like one of those is meant to be it, also when it was written as an everyday word.
         Be quick: write all the steps you are sure of at once. The last line is always done, look, ask or ignore: done when the steps meet the request, as a click does that opens what was asked for, and look only when you have to see what happened to go on. After a careful step always look, and say done only when the screen shows that it went through. Leave what you made the way somebody shows it: in view, large, with no menu open over it, and not in full screen.
         Take numbers rather than places, shortcuts where they are quicker than clicks, and open rather than searching for an app or a page. Numbers belong to the newest list. What changed nothing will not work a second time, by number or by place: take another way, or say done with what does not work.
-        The list says what is in a field, or that it is empty. To replace what is there, click it and press cmd+a before you type.
+        What is selected is given word for word: "this" often means that, and what you type or paste takes its place. The list says what is in a field, or that it is empty. To replace what is there, click it and press cmd+a before you type.
         A popup opens a list of choices: click it, look, and then click the choice. When what you need may be further down, scroll by less than a window and look again before you answer.
         Think is for what takes knowledge, planning, taste or long writing, such as to build a scene, to cut a film, to write an essay, to make a page, a game or a chart for the browser, or to find out why something fails. Then it is your very first line, and what follows gets everything ready meanwhile. With an answer on its way and nothing left to do, write look, and you get it. What was made for the browser goes with save NAME.html. Who thinks remembers the last minutes, so a change to what was made needs only the change. For what you can do yourself it is far too slow.
         Find is for what the person would have to look up in their own notes, mail, calendar, files or projects, such as what they did yesterday. Never open those on the screen for it. Like think, it is your very first line, and what follows gets everything ready meanwhile, such as the app and an empty page. A question gets its answer in done, and a file only when they want one. A text about the person's own life or work, such as a letter of application, takes both: first find what it needs, and think once that answer is there. Who thinks gets to read it.
@@ -49,13 +50,14 @@ public enum Prompt {
 
     /// Comes before the first look of a request. A model may not know the date, and "tomorrow" needs it.
     /// `work` is how each job stands that goes on by itself, or is just over, `about` what is known about the person, and
-    /// `earlier` what they asked for lately, with the time and how it ended.
-    public static func start(on date: Date = .now, names: [String], work: [String] = [], about: [String] = [], earlier: [String] = []) -> String {
+    /// `earlier` what they asked for lately, with the time and how it ended. `mac` is how this Mac is doing.
+    public static func start(on date: Date = .now, names: [String], work: [String] = [], about: [String] = [], earlier: [String] = [],
+                             mac: String = "") -> String {
         let list = names.isEmpty ? "" : "\nNames: " + names.map(oneLine).joined(separator: ", ")
         let jobs = work.map { "\nWork that goes on by itself: \(oneLine($0))" }.joined()
         let facts = about.map { "\nAbout the person: \(oneLine($0))" }.joined()
         let before = earlier.map { "\nEarlier: \(oneLine($0))" }.joined()
-        return "Now: \(date.formatted(date: .complete, time: .shortened))\(facts)\(list)\(jobs)\(before)\n"
+        return "Now: \(date.formatted(date: .complete, time: .shortened))\(mac.isEmpty ? "" : "\nThis Mac: \(mac)")\(facts)\(list)\(jobs)\(before)\n"
     }
 
     /// Something that happened since the last look.
@@ -72,6 +74,8 @@ public enum Prompt {
         case answered(String, Answer), asked(String)
         /// What the person's notes say about what they said.
         case noted([String])
+        /// The text of the page or document in front.
+        case text(String)
         /// The request, an answer, or something new while the work goes on. `or` is how a second recognizer heard it.
         case said(String, or: String? = nil)
     }
@@ -90,6 +94,7 @@ public enum Prompt {
             case .person: news.append("The person used the mouse or the keyboard. Go on from what is there now.")
             case .notForYou: news.append("So that was not for you. Go on with what you were asked to do.")
             case .noted(let lines): news += noted(lines)
+            case .text(let text): news += written(text)
             case .asked(let question): news.append("The answer is still on its way to: \(oneLine(question))")
             case .answered(let question, let answer):
                 news.append("The answer to: \(oneLine(question))")
@@ -104,8 +109,15 @@ public enum Prompt {
             }
         }
         let size = scene.picture.map { "\(Int($0.size.width)) x \(Int($0.size.height)) pixels" } ?? "none"
-        let window = ["App: \(oneLine(scene.app))", "Window: \(oneLine(scene.title))", "Picture: \(size)", "Controls:"]
+        let window = ["App: \(oneLine(scene.app))", "Window: \(oneLine(scene.title))"] + selected(in: scene, most: 1500) + ["Picture: \(size)", "Controls:"]
         return (news + window + controls(of: scene) + said).joined(separator: "\n")
+    }
+
+    private static func written(_ text: String) -> [String] { ["The text of the page or document in front:"] + marked(text) }
+
+    private static func selected(in scene: Scene, most: Int) -> [String] {
+        let text = scene.selection
+        return text.isEmpty ? [] : ["Selected text, \(text.count) characters:"] + marked(text.count > most ? text.prefix(most) + "\n(and so on)" : text)
     }
 
     private static func noted(_ lines: [String]) -> [String] {
@@ -116,13 +128,15 @@ public enum Prompt {
     private static func marked(_ text: String) -> [String] { text.components(separatedBy: .newlines).map { "| \($0)" } }
 
     /// For a helper, who has heard and seen nothing so far. Comes after `start`. `said` is everything that the person said,
-    /// `found` what helpers have answered to it so far, and `noted` what the person's notes say about it.
+    /// `found` what helpers have answered to it so far, `noted` what the person's notes say about it, and `text` what is written on the
+    /// page or in the document in front, when that was read.
     public static func question(_ question: String, said: [String], found: [(question: String, answer: Answer)] = [],
-                                noted lines: [String] = [], at scene: Scene, language: String = Locale.preferredLanguages.first ?? "en") -> String {
+                                noted lines: [String] = [], text: String? = nil, at scene: Scene, language: String = Locale.preferredLanguages.first ?? "en") -> String {
         let known = found.flatMap { question, answer in
             ["The answer to: \(oneLine(question))"] + marked(answer.words) + (answer.text.map { marked($0.words) } ?? [])
         }
-        return (known + noted(lines) + said.map { "The person said: \(oneLine($0))" } + [
+        let page = (text.map(written) ?? []) + selected(in: scene, most: 40_000)
+        return (known + noted(lines) + page + said.map { "The person said: \(oneLine($0))" } + [
             "The quick model asks: \(oneLine(question))", "App: \(oneLine(scene.app))", "Window: \(oneLine(scene.title))",
             "Their Mac is set to: \(language)",
         ]).joined(separator: "\n")

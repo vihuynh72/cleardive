@@ -63,6 +63,8 @@ public actor Pilot {
     private var asked: [(question: Step, work: Task<Void, Never>, isWriting: Bool)] = [], answers: [Prompt.Event] = [], text: Answer.Text?
     /// All answers so far, because the next helper can need them.
     private var found: [(question: String, answer: Answer)] = []
+    /// What is written on the page or in the document in front, and whether it goes along with the next look.
+    private var page: String?, isReading = false
     /// Said by the person since the last look, and what is noted about that.
     private var words: Prompt.Event?, noted: Task<[String], Never>?, known: Set<String> = []
     /// The plan that is being carried out. New words cut it short.
@@ -148,6 +150,8 @@ public actor Pilot {
             try Task.checkCancellation()
             tell(.looking(number))
             let scene = try await see()
+            if page == nil, isAtTheRequest, scene.picture != nil, WholeText.isNeeded(for: said.last ?? "") { isReading = true }
+            if isReading { await read() }
             if scene == before { sayThatNothingChanged() }
             before = scene
             // Somebody can go on speaking meanwhile, and then there is a new one.
@@ -197,6 +201,15 @@ public actor Pilot {
         let message = (isIntroduced ? "" : background) + Prompt.look(at: scene, after: news)
         (isIntroduced, news) = (true, [])
         return driver!.look(message, picture: scene.picture?.jpeg)
+    }
+
+    private func read() async {
+        isReading = false
+        guard let text = await desk.text(), !text.isEmpty else {
+            return news.append(.failed("read", why: "This app does not give its text away. Look at it instead, and scroll."))
+        }
+        page = WholeText.excerpt(of: text, for: said.joined(separator: " "))
+        news.append(.text(page!))
     }
 
     /// The person answers a question of macOS first, and nobody has to say the request again after that.
@@ -290,6 +303,10 @@ public actor Pilot {
             news.append(.failed(line.text, why: asked.isEmpty ? "No answer has brought a text." : "The answer is still on its way. Write look, and you get it."))
             return .look
         case .look: return .look
+        case .read:
+            tell(.doing(step.summary(in: plan.scene), careful: false))
+            isReading = true
+            return .look
         case .careful(let what): plan.careful = what
         case .say(let text): tell(.saying(text))
         case .heard(let request): tell(.heard(request))
@@ -356,11 +373,11 @@ public actor Pilot {
 
     /// The answer comes with the next look after it has arrived. Meanwhile the work goes on.
     private func consult(_ helper: Step.Helper, _ question: String, _ step: Step, at scene: Scene) {
-        asked.append((step, Task { [said, found] in
+        asked.append((step, Task { [said, found, page] in
             var written = "", answer: Answer
             do {
                 let noted = helper == .finder ? await recall("\(question) \(said.joined(separator: " "))", true) : []
-                let message = background + Prompt.question(question, said: said, found: found, noted: noted, at: scene)
+                let message = background + Prompt.question(question, said: said, found: found, noted: noted, text: page, at: scene)
                 for try await piece in try await ask(helper, message, helper == .thinker ? scene.picture?.jpeg : nil) {
                     let hadText = written.contains("\n<<<")
                     written += piece

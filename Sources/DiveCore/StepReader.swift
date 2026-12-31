@@ -89,6 +89,7 @@ public struct StepReader: Sendable {
         case "open" where !text.isEmpty: return .open(text.contains("/") ? text : withoutStop(text))
         case "careful": return .careful(withoutStop(text))
         case "look" where text.isEmpty: return .look
+        case "read" where text.isEmpty: return .read
         case "say" where !text.isEmpty: return .say(text)
         case "ask":
             let parts = text.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }

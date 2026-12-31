@@ -31,6 +31,8 @@ public enum Step: Equatable, Sendable {
     case careful(String)
     /// The plan ends here until the model has seen the screen again.
     case look
+    /// Like a look, and the whole text of the page or document in front comes with it.
+    case read
     /// What it is doing, for the person: first the whole task, and later the part it is at.
     case say(String)
     /// The work cannot go on without an answer. With the likely ones.
