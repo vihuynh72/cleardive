@@ -7,6 +7,8 @@ enum Ink {
     static let ink = color(0xECE8DF)
     static let muted = color(0x8E8A80)
     static let hairline = color(0x2E2D29)
+    /// What lies under the pointer, and what counts even less than the quiet words.
+    static let raised = color(0x1E1D1A), faint = color(0x66635B)
     static let lime = color(0xC5F24A)
     static let onLime = color(0x111110)
 

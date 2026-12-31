@@ -33,39 +33,8 @@ final class ModelMenu: NSObject, NSMenuDelegate {
         if chosen.kind == .server, !chosen.isOnThisMac {
             menu.add("May see pictures of my screen", isOn: engines.maySeeScreen) { [engines] in engines.toggleSight() }
         }
-        for provider in ["Claude API", "OpenAI"] { menu.add("Add a key for \(provider)…") { [weak self] in self?.askForKey(provider) } }
-        menu.add("Add another server…") { [weak self] in self?.askForKey(nil) }
+        for provider in ["Claude API", "OpenAI"] { menu.add("Add a key for \(provider)…") { [engines] in KeyDialog.ask(provider, for: engines) } }
+        menu.add("Add another server…") { [engines] in KeyDialog.ask(nil, for: engines) }
         for provider in engines.providers { menu.add("Remove key for \(provider)") { [engines] in engines.removeKey(for: provider) } }
-    }
-
-    /// Without a provider it is for another server, which also needs an address and a model.
-    private func askForKey(_ provider: String?) {
-        let key = NSSecureTextField(), address = NSTextField(string: "https://"), model = NSTextField()
-        (key.placeholderString, model.placeholderString) = ("Key", "Model")
-        let fields = provider == nil ? [address, model, key] : [key], stack = NSStackView(views: fields)
-        stack.orientation = .vertical
-        stack.frame.size = CGSize(width: 260, height: 30 * fields.count)
-        for field in fields { field.widthAnchor.constraint(equalToConstant: 260).isActive = true }
-        let alert = NSAlert()
-        alert.messageText = "Key for \(provider ?? "another server")"
-        alert.informativeText = "It stays in the keychain of this Mac."
-        alert.accessoryView = stack
-        alert.window.initialFirstResponder = fields[0]
-        for title in ["Save", "Cancel"] { alert.addButton(withTitle: title) }
-        // An app without a menu bar has no Edit menu, and without one Command-V does nothing.
-        let edit = NSMenuItem()
-        edit.submenu = NSMenu(title: "Edit")
-        edit.submenu?.addItem(withTitle: "Paste", action: #selector(NSText.paste), keyEquivalent: "v")
-        NSApp.mainMenu = NSMenu()
-        NSApp.mainMenu?.addItem(edit)
-        NSApp.activate()
-        // When something is wrong it comes back with what was typed.
-        while alert.runModal() == .alertFirstButtonReturn {
-            let typed = [address, model, key].map { $0.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }
-            do {
-                if let provider { return try engines.keychain.save(typed[2], for: provider) }
-                return try engines.addServer(at: typed[0], model: typed[1], key: typed[2])
-            } catch { alert.informativeText = error.localizedDescription }
-        }
     }
 }

@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let notch = NotchPanel()
         let conversation = Conversation(notch: notch.model, setup: notch.setup, engines: engines, jobs: jobs)
         notch.onClick = conversation.toggle
+        notch.onDictate = { conversation.dictate() }
         notch.onType = conversation.type
         notch.field.onEnd = conversation.take(typed:)
         notch.setup.openIfNeeded()

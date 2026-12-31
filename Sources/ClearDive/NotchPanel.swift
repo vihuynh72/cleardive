@@ -14,6 +14,8 @@ final class NotchModel: ObservableObject {
     @Published private(set) var isPointerOn = false { didSet { if isPointerOn != oldValue { note() } } }
     /// While the AI clicks on something that lies below the notch. A click on the notch itself would end its work.
     @Published var letsClicksThrough = false
+    /// What a click does where the pointer is, when it is not to talk.
+    var hint: String? { didSet { if hint != oldValue { note() } } }
     /// How many lines have been typed.
     var typed = 0 { didSet { note() } }
     /// The middle of the upper edge of its screen, counted from the top left as in events.
@@ -82,7 +84,7 @@ final class NotchModel: ObservableObject {
     }
 
     private func note() {
-        copy = NotchCopy(state, jobs: jobs, typed: typed, isPointerOn: isPointerOn, room: NotchFace.room(in: layout.closed), width: NotchFace.width)
+        copy = NotchCopy(state, jobs: jobs, hint: hint, typed: typed, isPointerOn: isPointerOn, room: NotchFace.room(in: layout.closed), width: NotchFace.width)
         onChange()
         speak()
         guard isCornerOut, state.comesWithTheCorner, events.last!.state != state else { return draw() }
@@ -141,9 +143,9 @@ final class NotchModel: ObservableObject {
 final class NotchPanel {
     let model = NotchModel()
     let setup: SetupGuide
-    /// What a click on the notch does, and one on "Type instead".
-    var onClick = {}, onType = {}
-    /// Everything else. The menu bar can be too full to show it, so the notch leads there too: its corner, and the second button.
+    /// What a click on the notch does, and what its icons do.
+    var onClick = {}, onDictate = {}, onType = {}
+    /// Everything else. The menu bar can be too full to show it, so the notch leads there too: its last icon, and the second button.
     var menu: NSMenu?
     let field = TypingField()
     /// One window shows the notch, and one feels it. The first is larger than the notch, so that the shape can grow without moving a
@@ -168,7 +170,8 @@ final class NotchPanel {
         place()
         picture.contentView = NSHostingView(rootView: NotchPicture(model: model))
         let view = TouchView(rootView: NotchTouch(model: model, setup: setup, click: { [weak self] in self?.onClick() },
-                                                  type: { [weak self] in self?.onType() }, send: field.send, more: { [weak self] in self?.openMenu() }))
+                                                  dictate: { [weak self] in self?.onDictate() }, type: { [weak self] in self?.onType() },
+                                                  send: field.send, more: { [weak self] in self?.openMenu() }))
         view.sizingOptions = []
         view.secondClick = { [weak self] in self?.openMenu() }
         view.onPointer = { [weak self] in self?.pointer($0) }
@@ -290,7 +293,7 @@ struct NotchPicture: View {
 struct NotchTouch: View {
     @ObservedObject var model: NotchModel
     @ObservedObject var setup: SetupGuide
-    let click: () -> Void, type: () -> Void, send: () -> Void, more: () -> Void
+    let click: () -> Void, dictate: () -> Void, type: () -> Void, send: () -> Void, more: () -> Void
 
     var body: some View {
         let isSetup = model.state == .setup
@@ -299,6 +302,10 @@ struct NotchTouch: View {
                 SetupCard(report: setup.report, top: model.layout.closed.height, setUp: setup.goOn, later: setup.close).transition(.opacity)
             } else {
                 places
+                // What leaves is gone at once, because the black below it goes too.
+                if [.peek, .halfway].contains(model.state) {
+                    icons.transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.12)), removal: .identity))
+                }
             }
         }
         .frame(width: model.size.width, height: model.size.height, alignment: .top)
@@ -306,7 +313,26 @@ struct NotchTouch: View {
         .animation(.easeOut(duration: 0.15), value: isSetup)
     }
 
-    /// Where the notch can be clicked: all of it, and in it the second thing to do, the answers, or the key that sends.
+    /// The other things to do, at the right of "Click to talk". What each of them does stands in its place.
+    private var icons: some View {
+        HStack(spacing: 0) {
+            if model.state == .peek {
+                icon("character.cursor.ibeam", "Dictate", dictate)
+                icon("keyboard", "Type instead", type)
+            }
+            icon("ellipsis", "More", more)
+        }
+        .padding(.trailing, 9)
+        .frame(width: model.size.width, alignment: .trailing)
+        .offset(y: model.layout.closed.height + 1.5)
+        .onDisappear { model.hint = nil }
+    }
+
+    private func icon(_ icon: String, _ name: String, _ act: @escaping () -> Void) -> some View {
+        IconButton(icon: icon, name: name, onHover: { model.hint = $0 ? name : nil }, act: act)
+    }
+
+    /// Where the notch can be clicked: all of it, and in it the answers, or the key that sends.
     private var places: some View {
         ZStack(alignment: .topLeading) {
             // Below the others, so that a click on one of them is not one on the notch too.
@@ -317,17 +343,12 @@ struct NotchTouch: View {
                 .accessibilityLabel("Clear Dive, \(model.spoken)")
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction(.default, click)
-            let closed = model.layout.closed.height, room = NotchFace.room(in: model.layout.closed)
-            if !model.copy.side.isEmpty, let row = model.copy.rows.first {
-                let wide = NotchFace.width(model.copy.side, .quiet)
-                place(model.copy.side, CGRect(x: NotchFace.margin + room - wide, y: closed + row.y - 14, width: wide, height: 20), type)
-            }
+            let closed = model.layout.closed.height
             ForEach(answers, id: \.text) { answer in
                 place(answer.text, answer.frame.offsetBy(dx: NotchFace.margin, dy: closed)) { model.onAnswer(answer.text) }
             }
             let side = NotchFace.corner, corner = CGRect(x: model.size.width - side, y: model.size.height - side, width: side, height: side)
             if case .typing = model.state { place("Send", corner, send) }
-            if [.peek, .halfway].contains(model.state) { place("Menu", corner, more) }
             // It hangs out below the notch, and whoever aims at the one lit thing there means it.
             if model.state.isUnderway, !model.isCornerOut { place("Stop", corner.offsetBy(dx: 0, dy: 16), click) }
         }
