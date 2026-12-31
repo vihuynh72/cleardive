@@ -11,9 +11,11 @@ public struct Commentary: Sendable {
     private var start: Double, pausedAt: Double?
     /// When something was done for the last words first.
     private var firstStep: Double?
-    /// What is about to happen that cannot be undone.
-    private var careful: String?
-    private var question: String?
+    /// The part it is at, and the one that takes over at a time.
+    private var part: (text: String, from: Double)?, next: (text: String, from: Double)?
+    /// The text that was typed last, and what is about to happen that cannot be undone.
+    private var typed: String?, careful: String?
+    private var question: (words: String, answers: [String], picked: String?)?
     private var end: NotchState?
     private let model: String
 
@@ -26,8 +28,19 @@ public struct Commentary: Sendable {
     /// The person has said something while the work goes on. The clock begins again, because it is about their last wish.
     public mutating func hear(_ words: String, at now: Double) {
         (start, pausedAt, firstStep, careful) = (now, nil, nil, nil)
-        if question == nil { (wish, needsTitle) = (words, true) }
-        question = nil
+        if let asked = question {
+            question = Self.pick(words, from: asked.answers).map { (asked.words, asked.answers, $0) }
+        } else {
+            (wish, needsTitle, typed) = (words, true, nil)
+        }
+    }
+
+    /// The answer that these words mean, when it is clear which one.
+    private static func pick(_ words: String, from answers: [String]) -> String? {
+        if answers.contains(words) { return words }
+        let said = words.trimmingCharacters(in: .punctuationCharacters.union(.whitespaces))
+        let meant = answers.filter { $0.localizedStandardContains(said) || said.localizedStandardContains($0) }
+        return meant.count == 1 ? meant[0] : nil
     }
 
     public mutating func take(_ event: Pilot.Event, at now: Double) {
@@ -37,24 +50,44 @@ public struct Commentary: Sendable {
             pausedAt = nil
         case .heard(let words): wish = words
         case .steppedBack: (pausedAt, careful) = (now, nil)
-        case .asking(let words, let answers): question = ([words] + answers).joined(separator: " ")
+        case .asking(let words, let answers): question = (words, answers, nil)
         case .finished(let text): end = .did(text.isEmpty ? "Done" : text, took: elapsed(at: now))
         case .failed(let reason): end = .trouble(reason, after: elapsed(at: now))
         case .saying(let text):
             (question, careful) = (nil, nil)
-            if needsTitle { (title, needsTitle) = (text, false) }
+            if needsTitle { (title, needsTitle, part, next) = (text, false, nil, nil) } else { turn(to: text, at: now) }
         case .doing(let step, let isCareful):
-            (question, careful, firstStep) = (nil, isCareful ? step : nil, firstStep ?? now)
+            (careful, firstStep) = (isCareful ? step : nil, firstStep ?? now)
+            // Without a title the notch would close here, and open again a moment later.
+            if !needsTitle || isCareful { question = nil }
+            typed = Step.typed(in: step) ?? typed
+            // That only matters while nothing else happens.
+            if Step.asksAHelper(step) { turn(to: step, at: now + 1) } else if Step.asksAHelper(next?.text ?? "") { next = nil }
         default: break
         }
     }
 
+    /// Nobody can read what is gone at once. So a part is not named before the work takes a while, and each one stays a moment.
+    private mutating func turn(to text: String, at now: Double) {
+        if let next, next.from <= now { part = next }
+        guard text != next?.text else { return }
+        next = (text, max(now, start + 3, (part?.from ?? 0) + 1.2))
+    }
+
     public func state(at now: Double) -> NotchState {
         if let end { return end }
-        if let question { return .asking(question) }
+        if let question, question.picked == nil || now < min(start + Self.patience, (firstStep ?? now) + 1) {
+            return .asking(question.words, answers: question.answers, picked: question.picked)
+        }
         if let pausedAt { return .paused(name(at: now) ?? wish, after: pausedAt - start) }
-        guard let name = careful ?? name(at: now) else { return .thinking(since: start, model: now < start + 5 ? nil : model) }
-        return .working(name, since: start)
+        let part = next.flatMap { $0.from <= now ? $0.text : nil } ?? part?.text
+        if let careful {
+            // What is sent can be checked while it waits. A number or a name that went into a form says less than the part.
+            let text = typed.flatMap { $0.contains(" ") || part == nil ? "“\($0)”" : nil }
+            return .working(careful, part: text ?? part ?? "", since: start)
+        }
+        guard let name = name(at: now) else { return .thinking(since: start, model: now < start + 5 ? nil : model) }
+        return .working(name, part: part ?? "", since: start)
     }
 
     /// The title usually comes right after the first step. When it does not, the person's own words have to do.
@@ -65,6 +98,11 @@ public struct Commentary: Sendable {
     /// When it says something else without anything new, if it does.
     public func change(after now: Double) -> Double? {
         guard end == nil else { return nil }
-        return [firstStep.map { $0 + 1 }, start + 5].compactMap { $0 }.filter { $0 > now }.min()
+        let times = [question?.picked.map { _ in start + Self.patience }, firstStep.map { $0 + 1 }, next?.from, start + 5]
+        return times.compactMap { $0 }.filter { $0 > now }.min()
     }
+
+    /// How long the answer that was picked stays on show, if nothing else is said. Most models have gone on by then, and the
+    /// notch does not close and open again in between.
+    private static let patience = 2.0
 }

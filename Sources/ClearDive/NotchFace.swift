@@ -44,6 +44,7 @@ struct NotchFace: View {
         switch face {
         case .main: Ink.main
         case .quiet: Ink.quiet
+        case .block: Ink.block
         }
     }
 
@@ -169,7 +170,12 @@ struct NotchDrawing {
         case .number(let number):
             let isDone = if case .did = current.state { true } else { false }
             draw(Ink.figure(number), isDone ? Ink.ink : Ink.muted, at: left, y, c)
-        case nil: break
+        case .word(let word): draw(text(word, .quiet), Ink.ink, at: left - 2, y, c)
+        case nil:
+            guard case .word(let word) = old?.copy.figure else { return }
+            var c = c
+            c.opacity = 1 - part(of: 0.15)
+            draw(text(word, .quiet), Ink.ink, at: left - 2, y, c)
         }
     }
 
@@ -201,6 +207,12 @@ struct NotchDrawing {
         case .main: draw(text(row.text, .main), Ink.ink, at: left, y, c)
         case .grey: draw(text(row.text, .main), Ink.muted, at: left, y, c)
         case .quiet: draw(text(row.text, .quiet), Ink.muted, at: left, y, c)
+        case .answers(let answers):
+            for answer in answers {
+                let frame = answer.frame.offsetBy(dx: left, dy: closed.height)
+                c.fill(Block().path(in: frame), with: .color(answer.isPicked ? Ink.ink : Ink.hairline))
+                draw(text(answer.label, .block), answer.isPicked ? Ink.onLime : Ink.ink, at: frame.minX + 12, frame.minY + 18.5, c)
+            }
         }
     }
 
@@ -213,7 +225,7 @@ struct NotchDrawing {
         switch event.state {
         case .asleep, .setup: nil
         case .peek, .halfway, .loading, .listening(_, _, isReady: false): (Ink.hairline, nil)
-        case .listening, .thinking, .working, .paused, .reading: (Ink.lime, nil)
+        case .listening, .command, .thinking, .working, .paused, .asking(_, _, picked: .some), .reading: (Ink.lime, nil)
         case .typing: (Ink.lime, .send)
         case .asking: (Ink.lime, .question)
         case .did: (Ink.lime, .check)
@@ -263,7 +275,7 @@ struct NotchDrawing {
 
     private var waitsForAVoice: Bool {
         switch current.state {
-        case .listening, .asking, .reading: true
+        case .listening, .command, .asking(_, _, picked: nil), .reading: true
         default: false
         }
     }

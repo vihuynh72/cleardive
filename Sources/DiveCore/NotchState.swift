@@ -9,21 +9,23 @@ public enum NotchState: Equatable, Sendable {
     /// The card that leads to the missing permissions.
     case setup
     /// The person types what they want, or the answer to a question.
-    case typing(String = "")
+    case typing(String = "", answers: [String] = [])
     /// The speech models are on their way, from 0 to 1.
     case loading(Double)
     /// The microphone is open, or about to be as long as it is not ready. The words are not shown while they are spoken, only
     /// that there is a voice. It can say how to begin.
     case listening(String = "", such: String = "", isReady: Bool = true)
+    /// A known command, in one word. Nothing opens for it.
+    case command(String)
     /// It has heard a request. The words can be wrong until the model has made something of them, so they are not shown.
     /// When the model is slow, it says which one it waits for.
     case thinking(since: Double, model: String? = nil)
-    /// What it does.
-    case working(String, since: Double)
+    /// What it does, and the part it is at.
+    case working(String, part: String = "", since: Double)
     /// It makes way for the person, and goes on when they pause.
     case paused(String, after: Double)
-    /// It cannot go on without an answer.
-    case asking(String)
+    /// It cannot go on without an answer. The one that was given stays on show for a moment.
+    case asking(String, answers: [String] = [], picked: String? = nil)
     /// What is true now, and what proves it. With the time it took when that matters.
     case did(String, proof: String = "", took: Double? = nil)
     /// Everything was stopped, after so many seconds of work.
@@ -49,7 +51,7 @@ public enum NotchState: Equatable, Sendable {
     /// A request is worked on, so its corner is ready to leave.
     public var isUnderway: Bool {
         switch self {
-        case .thinking, .working: true
+        case .thinking, .working, .asking(_, _, picked: .some): true
         default: false
         }
     }
@@ -65,6 +67,7 @@ public enum NotchState: Equatable, Sendable {
     /// How long it stays before it makes room again: for as long as it takes to read. Nil for what stays until something happens.
     public var stay: Duration? {
         switch self {
+        case .command: .milliseconds(900)
         case .did(let text, let proof, _): .seconds(max(2.5, 1.5 + 0.06 * Double(text.count + proof.count)))
         case .stopped: .seconds(1.5)
         case .missed: .milliseconds(700)

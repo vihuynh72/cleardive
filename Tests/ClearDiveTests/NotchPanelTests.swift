@@ -26,15 +26,29 @@ import Testing
     }
 
     @Test func thePanelHoldsEveryState() {
-        let model = model(), words = Array(repeating: "word", count: 80).joined(separator: " ")
+        let model = model(), words = Array(repeating: "word", count: 80).joined(separator: " "), answers = Array(repeating: "an answer", count: 9)
         let panel = model.layout.panelFrame(on: CGRect(x: 0, y: 0, width: 1512, height: 982))
         model.news = Array(repeating: words, count: 6)
-        for state in [.asleep, .peek, .halfway, .setup, .typing(), .typing(words), .loading(0.5), .listening(),
-                      .listening(words, such: words), .thinking(since: 0, model: words), .working(words, since: 0),
-                      .paused(words, after: 3), .asking(words), .did(words, proof: words, took: 9000), .stopped(after: 3),
+        for state in [.asleep, .peek, .halfway, .setup, .typing(), .typing(words, answers: answers), .loading(0.5), .listening(),
+                      .listening(words, such: words), .command("Down"), .thinking(since: 0, model: words), .working(words, part: words, since: 0),
+                      .paused(words, after: 3), .asking(words, answers: answers), .did(words, proof: words, took: 9000), .stopped(after: 3),
                       .missed(words), .trouble("\(words). \(words)"), .reading(say: words, heard: words, progress: "60 of 60")] as [NotchState] {
             model.state = state
             #expect(model.size.width + 16 <= panel.width && model.size.height + 20 <= panel.height, "\(state)")
+        }
+    }
+
+    /// There are 42.5 points between the edge of the notch and the camera.
+    @Test func everyCommandHasAWordThatFitsBesideTheCamera() {
+        for name in ["Geist", "GeistMono"] {
+            let file = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Fonts/\(name).ttf")
+            CTFontManagerRegisterFontsForURL(file as CFURL, .process, nil)
+        }
+        let keys = ["return", "escape", "tab", "space", "delete", "up", "down", "left", "right", "pageup", "pagedown", "home", "end", "cmd+shift+s"]
+        let commands = ReadAloud.commands.map(\.means) + keys.map { .press($0) } + [.forward, .bottom, .slower, .volume(100), .undo(times: 12)]
+        for command in commands where command != .stop {
+            let width = NSAttributedString(string: command.word, attributes: [.font: Ink.sans(13)]).size().width
+            #expect(width > 0 && width <= 42.5, "\(command)")
         }
     }
 

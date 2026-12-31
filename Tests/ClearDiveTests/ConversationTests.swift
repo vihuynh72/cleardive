@@ -305,7 +305,7 @@ private final class PretendModel: DriverSource, Driver {
 
         stage.conversation.type()
         stage.conversation.take(typed: "zoom in")
-        #expect(await stage.soon { stage.says == "Pressed ⌘=" })
+        #expect(await stage.soon { stage.notch.state == .command("⌘=") })
         #expect(await stage.soon { stage.notch.state == .asleep })
         stage.conversation.type()
         stage.conversation.type()
@@ -354,7 +354,7 @@ private final class PretendModel: DriverSource, Driver {
         let stage = Stage(click)
         await stage.open()
         await stage.say("scroll down a bit and zoom in")
-        #expect(await stage.soon { stage.says == "Pressed ⌘=" })
+        #expect(await stage.soon { stage.notch.state == .command("⌘=") })
         #expect(click.asked.withLock { $0 } == [])
     }
 
@@ -377,5 +377,46 @@ private final class PretendModel: DriverSource, Driver {
         #expect(await stage.soon { stage.says == "Stopped" })
         try? await Task.sleep(for: .milliseconds(500))
         #expect(stage.done == 0)
+    }
+
+    /// A click on an answer goes to the model like a spoken one, also when it is a command otherwise.
+    @Test(arguments: [true, false]) func aClickAnswersAQuestion(isSpoken: Bool) async {
+        let model = PretendModel { $0 == "Top" ? "click #1\ndone Ok" : "ask Which one? | Top | Bottom" }, stage = Stage(model)
+        if isSpoken {
+            await stage.open()
+            await stage.say("open the story")
+        } else {
+            stage.conversation.type()
+            stage.conversation.take(typed: "open the story")
+        }
+        #expect(await stage.soon { stage.notch.copy.rows.contains { $0.text == "Top|Bottom" } })
+        stage.notch.onAnswer("Top")
+        #expect(stage.notch.state == .asking("Which one?", answers: ["Top", "Bottom"], picked: "Top"))
+        #expect(await stage.soon { stage.done == 1 && stage.says == "Ok" })
+        #expect(model.asked.withLock { $0 } == ["open the story", "Top"])
+    }
+
+    @Test func aCommandShowsItsWordAndNothingOpens() async {
+        let stage = Stage(click)
+        await stage.open()
+        await stage.say("new tab")
+        #expect(await stage.soon { stage.notch.state == .command("New") })
+        #expect(stage.notch.size.height == stage.notch.layout.closed.height)
+        #expect(await stage.soon { stage.notch.state == .listening() })
+    }
+
+    @Test func aCommandDuringTheWorkLeavesTheTitle() async {
+        let stage = Stage(PretendModel(thinking: .seconds(1)) { _ in "say Reading the story\nlook" })
+        await stage.open()
+        await stage.say("read the story")
+        #expect(await stage.soon { stage.says == "Reading the story" })
+        var shown: [NotchState] = []
+        let watch = stage.notch.$state.sink { shown.append($0) }
+        // Without a pause it would belong to the sentence before it.
+        await stage.say("", 2)
+        await stage.say("new tab")
+        #expect(await stage.soon { stage.recorder.types.contains(.keyDown) })
+        #expect(!shown.contains(.command("New")) && stage.says == "Reading the story")
+        watch.cancel()
     }
 }
