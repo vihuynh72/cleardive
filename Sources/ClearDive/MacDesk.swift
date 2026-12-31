@@ -10,7 +10,7 @@ final class MacDesk: WorkingDesk {
     private let apps: Apps
     private let eyes = Eyes()
     private let reader = ControlReader()
-    private let cursor = AgentCursor()
+    private let cursor: AgentCursor
     /// Whether the model in use may see the screen.
     var showsScreen = true
     /// Begins or ends work on a project that goes on by itself.
@@ -32,9 +32,10 @@ final class MacDesk: WorkingDesk {
     /// pointer has left. So there the pointer stays where the work is until the end, and this is where the person had it.
     private var drawsItself = false, home: CGPoint?
 
-    init(runner: Runner, apps: Apps) {
+    init(runner: Runner, apps: Apps, notch: NotchModel) {
         self.runner = runner
         self.apps = apps
+        cursor = AgentCursor(notch: notch)
         ticket = runner.ticket()
     }
 
@@ -53,6 +54,7 @@ final class MacDesk: WorkingDesk {
         _ = runner.watch?.start()
         runner.watch?.begin(usesPointer: false)
         isWorking = true
+        cursor.getReady()
     }
 
     func end() {
@@ -62,7 +64,7 @@ final class MacDesk: WorkingDesk {
         runner.watch?.end(usesPointer: false)
         isWorking = false
         lastStep = nil
-        cursor.hide()
+        cursor.comeHome()
         if let home { Task { try? await runner.run([.move(to: home)], ticket: ticket) } }
         home = nil
     }

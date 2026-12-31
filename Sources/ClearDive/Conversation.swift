@@ -58,7 +58,7 @@ final class Conversation {
         let escape = Relay()
         let runner = parts.runner { escape.act() }
         commands = CommandRunner(runner: runner)
-        let mac = MacDesk(runner: runner, apps: commands.apps)
+        let mac = MacDesk(runner: runner, apps: commands.apps, notch: notch)
         mac.work = { try jobs.work(on: $0, $1) }
         assistant = Assistant(desk: parts.desk?(runner) ?? mac, log: parts.log, vocabulary: parts.vocabulary,
                               names: { [apps = commands.apps] in apps.all }, work: { jobs.runners.suffix(5).map(\.news) }, source: {

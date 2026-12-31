@@ -1,32 +1,82 @@
 import AppKit
+import DiveCore
 import Testing
 @testable import ClearDive
 
 /// Without a screen Core Animation does not say where things are.
-@MainActor @Suite(.enabled(if: !NSScreen.screens.isEmpty)) struct AgentCursorTests {
+@MainActor @Suite(.enabled(if: !NSScreen.screens.isEmpty)) final class AgentCursorTests {
     /// Never comes on screen. Core Animation still works out where everything in it is.
     final class Unseen: NSPanel {
-        override func orderFrontRegardless() {}
+        private(set) var isUp = false
+        override var isVisible: Bool { isUp }
+        override func orderFrontRegardless() { isUp = true }
+        override func orderOut(_ sender: Any?) { isUp = false }
     }
+
+    private let notch = NotchModel()
+    private let panel = Unseen(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
+    /// Stands still until a test moves it on, so that nothing depends on how busy the Mac is.
+    private var time = 1000.0
 
     private func make(reducesMotion: Bool = false) -> AgentCursor {
         _ = NSApplication.shared
-        let panel = Unseen(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
-        return AgentCursor(panel: panel, reducesMotion: { reducesMotion })
+        notch.layout = NotchLayout(screenWidth: 1512, left: 663.5, right: 663.5, inset: 32, menuBar: 33)
+        notch.top = CGPoint(x: 756, y: 0)
+        let agent = AgentCursor(notch: notch, panel: panel, clock: { [unowned self] in time }, reducesMotion: { reducesMotion })
+        agent.stage.speed = 0
+        return agent
     }
 
-    /// Where it is seen at this moment, to a thousandth of a point, because its way adds up with a little rounding.
-    private func seen(_ agent: AgentCursor) throws -> CGPoint {
+    /// Lets it set out, and comes back at that moment.
+    private func send(_ agent: AgentCursor, to point: CGPoint) async -> Task<Void, Error> {
+        let glide = Task { try await agent.glide(to: point) }
+        await Task.yield()
+        return glide
+    }
+
+    /// What it looks like at a time, counted from now.
+    private func seen(_ layer: CAShapeLayer, in agent: AgentCursor, after wait: TimeInterval = 0) throws -> CGRect {
+        agent.stage.timeOffset = time + wait
         CATransaction.flush()
-        let place = try #require(agent.cursor.presentation()).position
-        return CGPoint(x: (place.x * 1000).rounded() / 1000, y: (place.y * 1000).rounded() / 1000)
+        let layer = try #require(layer.presentation()), box = try #require(layer.path).boundingBoxOfPath
+        return box.offsetBy(dx: layer.position.x, dy: layer.position.y)
+    }
+
+    private func isClose(_ a: CGRect, _ b: CGRect, within most: CGFloat = 0.01) -> Bool {
+        zip([a.minX, a.minY, a.width, a.height], [b.minX, b.minY, b.width, b.height]).allSatisfy { abs($0 - $1) < most }
+    }
+
+    private func arrow(at x: CGFloat, _ y: CGFloat) -> CGRect { CGRect(x: x, y: y, width: 18.25, height: 18.25) }
+
+    private func soon(_ isTrue: () -> Bool) async -> Bool {
+        for _ in 0..<400 where !isTrue() { try? await Task.sleep(for: .milliseconds(5)) }
+        return isTrue()
+    }
+
+    @Test func leavesTheNotchAsItsCornerAndComesHomeAsThat() async throws {
+        let agent = make(), glide = await send(agent, to: CGPoint(x: 100, y: 300))
+        #expect(notch.isCornerOut && agent.cursor.opacity == 1)
+        #expect(try isClose(seen(agent.cursor, in: agent), notch.corner))
+        #expect(try isClose(seen(agent.cursor, in: agent, after: 1), arrow(at: 100, 300)))
+        try await glide.value
+
+        // The notch has another size by then.
+        time += 1
+        agent.comeHome()
+        notch.state = .did("The comments are open")
+        #expect(notch.isCornerOut)
+        #expect(await soon { !notch.isCornerOut })
+        #expect(try isClose(seen(agent.cursor, in: agent), arrow(at: 100, 300)))
+        #expect(try isClose(seen(agent.cursor, in: agent, after: 1), notch.corner))
+        #expect(await soon { agent.cursor.opacity == 0 && !panel.isUp })
     }
 
     @Test func isThereWhenItSaysSo() async throws {
-        let agent = make()
+        let agent = AgentCursor(notch: notch, panel: panel, reducesMotion: { false })
         try await agent.glide(to: CGPoint(x: 100, y: 300))
         try await agent.glide(to: CGPoint(x: 800.4, y: 300.6))
-        #expect(try abs(seen(agent).x - 800) < 3)
+        CATransaction.flush()
+        #expect(try abs(#require(agent.cursor.presentation()).position.x - 800) < 3)
         #expect(agent.cursor.position == CGPoint(x: 800, y: 301))
     }
 
@@ -35,69 +85,117 @@ import Testing
         #expect(AgentCursor.time(for: 3000) == 0.22)
     }
 
-    @Test func aNewTargetOnTheWayDoesNotMakeItJump() async throws {
+    /// Neither on its way to another place, nor when it is called back on its way home.
+    @Test(arguments: [false, true]) func aNewTargetOnTheWayDoesNotMakeItJump(isGoingHome: Bool) async throws {
         let agent = make()
-        try await agent.glide(to: CGPoint(x: 100, y: 300))
-        let first = Task { try await agent.glide(to: CGPoint(x: 900, y: 300)) }
-        try await Task.sleep(for: .milliseconds(60))
-        // Time stands still from here, so that nothing but the new target can move it.
-        (agent.stage.speed, agent.stage.timeOffset) = (0, CACurrentMediaTime())
-        let before = try seen(agent)
-        let second = Task { try await agent.glide(to: CGPoint(x: 400, y: 700)) }
-        await Task.yield()
-        #expect(agent.cursor.position == CGPoint(x: 400, y: 700))
-        #expect(try seen(agent) == before)
-        agent.stage.timeOffset += 1
-        #expect(try seen(agent) == CGPoint(x: 400, y: 700))
-        _ = try await (first.value, second.value)
+        _ = try await send(agent, to: CGPoint(x: 100, y: 300)).value
+        time += 1
+        let first = isGoingHome ? nil : await send(agent, to: CGPoint(x: 900, y: 300))
+        if isGoingHome {
+            agent.comeHome()
+            await Task.yield()
+        }
+        time += 0.12
+        let before = try [agent.cursor, agent.line[0]].map { try seen($0, in: agent) }
+        #expect(before[0].minX > 110 && before[1].width > 10)
+        let second = await send(agent, to: CGPoint(x: 400, y: 700))
+        let after = try [agent.cursor, agent.line[0]].map { try seen($0, in: agent) }
+        #expect(isClose(before[0], after[0], within: 1) && isClose(before[1], after[1], within: 1))
+        #expect(try isClose(seen(agent.cursor, in: agent, after: 1), arrow(at: 400, 700)))
+        // It was on its way home, but now it has something to do.
+        _ = try await (first?.value, second.value)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(notch.isCornerOut && agent.cursor.opacity == 1)
     }
 
-    @Test func saysWhenItIsCalledOffOnTheWay() async throws {
-        let agent = make()
-        try await agent.glide(to: CGPoint(x: 100, y: 300))
-        let glide = Task { try await agent.glide(to: CGPoint(x: 900, y: 300)) }
+    @Test func whatWasCalledOffDoesNotArrive() async throws {
+        let agent = make(), late = Task { try await agent.glide(to: CGPoint(x: 100, y: 300)) }
+        late.cancel()
+        await #expect(throws: CancellationError.self) { try await late.value }
+        #expect(!notch.isCornerOut)
+        let glide = await send(agent, to: CGPoint(x: 900, y: 300))
         glide.cancel()
         await #expect(throws: CancellationError.self) { try await glide.value }
     }
 
-    @Test func aSquareOpensWhereItIs() async throws {
-        let agent = make(), place = CGPoint(x: 400, y: 300)
-        try await agent.glide(to: place)
+    @Test func aStopMakesItVanishAtOnce() async throws {
+        let agent = make()
+        _ = await send(agent, to: CGPoint(x: 100, y: 300))
         agent.press()
-        #expect(agent.square.position == place && agent.square.animation(forKey: "press") != nil)
+        // Whoever stops the work also ends it, which would bring the cursor home.
+        agent.comeHome()
+        notch.state = .stopped
+        #expect(!notch.isCornerOut && agent.cursor.opacity == 0)
+        #expect(([agent.cursor, agent.square] + agent.line).allSatisfy { $0.animationKeys() == nil })
+        #expect(await soon { !panel.isUp })
+        #expect(!notch.isCornerOut && agent.cursor.animationKeys() == nil)
+        // The next one leaves the notch again.
+        _ = await send(agent, to: CGPoint(x: 100, y: 300))
+        #expect(notch.isCornerOut && agent.cursor.opacity == 1)
+        #expect(try isClose(seen(agent.cursor, in: agent), notch.corner))
     }
 
-    @Test func withReducedMotionItIsThereAtOnce() async throws {
+    /// Without a microphone the answer is typed.
+    @Test(arguments: [NotchState.asking("Which Sam?"), .typing("Which Sam?")]) func aQuestionBringsItHome(_ question: NotchState) async {
+        let agent = make()
+        _ = await send(agent, to: CGPoint(x: 100, y: 300))
+        notch.state = question
+        #expect(await soon { !notch.isCornerOut })
+        #expect(agent.cursor.position == notch.corner.origin)
+    }
+
+    /// There is work that needs no cursor.
+    @Test func thePanelGoesWithTheWork() async {
+        let agent = make()
+        agent.getReady()
+        #expect(panel.isUp && !notch.isCornerOut)
+        agent.comeHome()
+        #expect(await soon { !panel.isUp })
+    }
+
+    @Test func withReducedMotionNothingTravels() async throws {
         let agent = make(reducesMotion: true)
-        for place in [CGPoint(x: 100, y: 300), CGPoint(x: 900, y: 300)] {
-            let glide = Task { try await agent.glide(to: place) }
-            await Task.yield()
-            #expect(try seen(agent) == place)
-            try await glide.value
+        for x in [100.0, 900] {
+            _ = await send(agent, to: CGPoint(x: x, y: 300))
+            #expect(try isClose(seen(agent.cursor, in: agent), arrow(at: x, 300)) && notch.isCornerOut)
+        }
+        agent.comeHome()
+        #expect(await soon { !notch.isCornerOut })
+        #expect(agent.cursor.position == CGPoint(x: 900, y: 300) && agent.line.allSatisfy { $0.animationKeys() == nil })
+    }
+
+    @Test func pullsALineOnlyOnLongWays() async throws {
+        let agent = make()
+        // A short way out has one, and so has what follows before its end is there.
+        for (wait, x, hasLine) in [(0.0, 800.0, true), (0.2, 700, true), (1, 600, false), (1, 300, true)] {
+            time += wait
+            _ = await send(agent, to: CGPoint(x: x, y: 60))
+            #expect(agent.line.allSatisfy { ($0.animation(forKey: "path")?.beginTime == time) == hasLine }, "\(x)")
         }
     }
 
-    @Test func showsWhomItWaitsFor() {
-        let agent = make(), atWork = (agent.face.fillColor, agent.face.strokeColor)
+    @Test func showsWhomItWaitsFor() async throws {
+        let agent = make()
+        // The notch still has it, and shows that itself.
+        agent.show(.waits)
+        #expect(agent.cursor.opacity == 0)
+        _ = await send(agent, to: CGPoint(x: 100, y: 300))
+        let atWork = (agent.face.fillColor, agent.face.strokeColor)
         agent.show(.waits)
         #expect((agent.face.strokeColor, agent.face.fillColor) == atWork && agent.cursor.opacity == 1)
         agent.show(.rests)
         #expect(agent.face.strokeColor == atWork.0 && agent.cursor.opacity == 0.5)
-        agent.show(.works)
-        #expect((agent.face.fillColor, agent.face.strokeColor) == atWork && agent.cursor.opacity == 1)
+        agent.comeHome()
+        #expect(await soon { !notch.isCornerOut })
+        #expect((agent.face.fillColor, agent.face.strokeColor) == atWork)
     }
 
-    @Test func comesOutOfTheNotch() async throws {
+    @Test func aSquareOpensWithAClick() async throws {
         let agent = make()
-        // Time stands still, so that it is seen where it starts.
-        (agent.stage.speed, agent.stage.timeOffset) = (0, CACurrentMediaTime())
-        let glide = Task { try await agent.glide(to: CGPoint(x: 100, y: 300)) }
-        await Task.yield()
-        #expect(try seen(agent) == CGPoint(x: NSScreen.screens[0].frame.width / 2, y: 0))
-        #expect(agent.stage.opacity == 1)
-        try await glide.value
-        agent.hide()
-        #expect(agent.stage.opacity == 0)
+        _ = await send(agent, to: CGPoint(x: 400, y: 300))
+        agent.press()
+        #expect(try isClose(seen(agent.square, in: agent), CGRect(x: 393.5, y: 293.5, width: 13, height: 13)))
+        #expect(try seen(agent.square, in: agent, after: 0.239).width > 30)
     }
 
     @Test func countsFromTheTopOnEveryScreen() {
@@ -113,7 +211,8 @@ import Testing
         _ = NSApplication.shared
         let panel = AgentCursor.sheet()
         #expect(panel.ignoresMouseEvents && !panel.canBecomeKey)
-        #expect(panel.level > .popUpMenu)
+        // Below the notch, or the line would cross its words.
+        #expect(panel.level > .popUpMenu && panel.level < .screenSaver)
         #expect(panel.collectionBehavior.isSuperset(of: [.canJoinAllSpaces, .fullScreenAuxiliary]))
     }
 }
