@@ -1,32 +1,23 @@
-import AVFoundation
+import Foundation
 import Testing
 @testable import ClearDive
 
 @Suite struct SpeechConverterTests {
-    /// Plays a tone on one of the channels and returns how loud it comes out, as the highest sample.
-    private func level(channels: Int, voiceOn voice: Int, rate: Double) throws -> Float {
-        let layout = try #require(AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_DiscreteInOrder | UInt32(channels)))
-        let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate, interleaved: false, channelLayout: layout)
+    /// The tone comes in pieces as small as the microphone's, and no click may show where two of them meet.
+    @Test(arguments: [16_000.0, 24_000, 44_100, 48_000, 96_000]) func keepsAToneWholeFromAnyRate(rate: Double) {
         let converter = SpeechConverter()
-        var out: [Float] = []
-        for part in 0..<10 {
-            let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1024))
-            buffer.frameLength = 1024
-            for channel in 0..<channels {
-                for i in 0..<1024 {
-                    let time = Double(part * 1024 + i) / rate
-                    buffer.floatChannelData![channel][i] = channel == voice ? 0.2 * Float(sin(2 * .pi * 440 * time)) : 0
-                }
-            }
-            out += converter.convert(buffer)
+        let tone = (0..<Int(rate)).map { 0.2 * Float(sin(2 * .pi * 440 * Double($0) / rate)) }
+        let out = stride(from: 0, to: tone.count, by: 480).flatMap {
+            converter.convert(Array(tone[$0..<min($0 + 480, tone.count)]), from: rate)
         }
-        #expect(abs(Double(out.count) - 10_240 * 16_000 / rate) < 200)
-        return out.map(abs).max() ?? 0
+        #expect(abs(out.count - 16_000) < 200)
+        #expect(abs((out.max() ?? 0) - 0.2) < 0.02)
+        #expect(zip(out, out.dropFirst()).allSatisfy { abs($0 - $1) < 0.04 })
     }
 
-    @Test(arguments: [(1, 0), (2, 1), (4, 2), (18, 17)]) func hearsAVoiceOnAnyChannel(channels: Int, voice: Int) throws {
-        for rate in [44_100.0, 48_000, 96_000] {
-            #expect(abs(try level(channels: channels, voiceOn: voice, rate: rate) - 0.2) < 0.02)
-        }
+    @Test func followsADeviceWithAnotherRate() {
+        let converter = SpeechConverter()
+        _ = converter.convert([Float](repeating: 0, count: 4800), from: 48_000)
+        #expect(abs(converter.convert([Float](repeating: 0, count: 2400), from: 24_000).count - 1600) < 200)
     }
 }
