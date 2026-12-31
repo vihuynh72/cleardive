@@ -11,6 +11,7 @@ final class Conversation {
     private let commands: CommandRunner
     private let claude = ClaudePlan(model: "claude-sonnet-5-6", effort: "low", system: Prompt.system)
     private var assistant: Assistant!
+    private let recordings = Recordings()
     private var sentence = SentenceReader()
     private var check: VoiceCheck?
     private var isOpen = false
@@ -123,7 +124,7 @@ final class Conversation {
             meaning = nil
             Task {
                 let meaning = if let known, known.heard == heard { known } else { await understand(heard, sound) }
-                if mine == sentences, isOpen { hear(meaning, isMore: isMore) }
+                if mine == sentences, isOpen { hear(meaning, sound, isMore: isMore) }
             }
         case .quiet: if !assistant.isWorking { close() }
         case .failed(let reason): close(showing: .trouble(reason))
@@ -162,10 +163,12 @@ final class Conversation {
         return meaning.command != nil
     }
 
-    private func hear(_ meaning: Meaning, isMore: Bool) {
+    private func hear(_ meaning: Meaning, _ sound: [Float], isMore: Bool) {
         let heard = meaning.heard
         if let check { return hear(meaning, in: check) }
-        guard sentence.hear(heard.text, isOver: true, isApp: commands.apps.has) != .done else { return }
+        let isDone = sentence.hear(heard.text, isOver: true, isApp: commands.apps.has) == .done
+        keep(sound, [heard.text, heard.other], isDone ? "done early" : meaning.command.map(commands.summary) ?? "asked the model")
+        if isDone { return }
         // What became of its beginning is with the model by now, so the whole goes there too.
         if let command = meaning.command, !isMore { carryOut(command) } else { assistant.hear(heard) }
     }
@@ -178,6 +181,11 @@ final class Conversation {
         } catch {
             close(showing: .trouble(error.localizedDescription))
         }
+    }
+
+    private func keep(_ sound: [Float], _ heard: [String], _ outcome: String) {
+        guard recordings.isOn else { return }
+        Task.detached(priority: .utility) { [recordings] in recordings.keep(sound, heard: heard, outcome: outcome) }
     }
 
     // MARK: Doing

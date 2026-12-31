@@ -51,7 +51,7 @@ final class VoiceCheck {
         let isRight = isSame(command, means)
         results.append(Result(say: say, heard: sentence, again: again, isRight: isRight))
         let name = String(format: "%02d %@.wav", results.count, say)
-        try write(tape.cut(), to: folder.appending(path: name))
+        try SpeechConverter.write(tape.cut(), to: folder.appending(path: name))
         // After every command, so that a check given up half way still counts.
         let encoder = JSONEncoder()
         encoder.outputFormatting = .prettyPrinted
@@ -62,12 +62,5 @@ final class VoiceCheck {
     private func isSame(_ heard: Command?, _ wanted: Command) -> Bool {
         if case .open(let a)? = heard, case .open(let b) = wanted { return apps.fullName(of: a) == apps.fullName(of: b) }
         return heard == wanted
-    }
-
-    private func write(_ samples: [Float], to url: URL) throws {
-        guard !samples.isEmpty else { return }
-        let settings: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: SpeechTurns.sampleRate,
-                                       AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16]
-        try AVAudioFile(forWriting: url, settings: settings).write(from: SpeechConverter.buffer(of: samples))
     }
 }
