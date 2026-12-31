@@ -1,11 +1,13 @@
 import CoreGraphics
 
 /// What the notch is showing.
-public enum NotchState: Equatable, Sendable {
+public enum NotchState: Equatable, CaseIterable, Sendable {
     /// Nothing but the notch itself.
     case asleep
     /// The pointer is on the notch, so it says what it is.
     case peek
+    /// The card that asks for the missing permissions.
+    case setup
 }
 
 /// How big the black shape is in each state, and where its panel sits, in points.
@@ -29,12 +31,13 @@ public struct NotchLayout: Equatable, Sendable {
         switch state {
         case .asleep: closed
         case .peek: CGSize(width: max(closed.width, 280), height: closed.height + 34)
+        case .setup: CGSize(width: max(closed.width, 460), height: closed.height + 252)
         }
     }
 
     /// The panel keeps this frame in every state, so the shape can grow without moving a window.
     public func panelFrame(on screen: CGRect) -> CGRect {
-        let size = CGSize(width: 480, height: 200)
+        let size = CGSize(width: 480, height: 340)
         return CGRect(x: screen.midX - size.width / 2, y: screen.maxY - size.height,
                       width: size.width, height: size.height)
     }

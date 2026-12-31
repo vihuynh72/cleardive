@@ -32,6 +32,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 	<string>26.0</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Clear Dive listens for your commands. Speech is turned into text on this Mac.</string>
 </dict>
 </plist>
 PLIST
