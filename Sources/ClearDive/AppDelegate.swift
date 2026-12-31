@@ -24,6 +24,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem = item
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        conversation?.close()
+        ClaudeProcess.endAll()
+    }
+
     @objc private func checkVoice() { conversation?.checkVoice() }
 
     @objc private func openSetup() {
