@@ -72,10 +72,12 @@ public struct StepReader: Sendable {
         case "scroll": return scroll(words)
         // An address can end in a full stop, a name does not.
         case "open" where !text.isEmpty: return .open(text.contains("/") ? text : withoutStop(text))
-        case "careful" where text.isEmpty: return .careful
+        case "careful": return .careful(withoutStop(text))
         case "look" where text.isEmpty: return .look
         case "say" where !text.isEmpty: return .say(text)
-        case "ask" where !text.isEmpty: return .ask(text)
+        case "ask":
+            let parts = text.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            return parts.first.map { .ask($0, Array(parts.dropFirst())) }
         case "done": return .done(text)
         case "ignore" where text.isEmpty: return .ignore
         case "heard" where !text.isEmpty: return .heard(text)

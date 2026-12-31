@@ -165,7 +165,7 @@ final class Assistant {
             show(.working(request: request, step: step), nil)
         case .learned(let name): vocabulary.learn(name)
         case .steppedBack: show(.steppedBack, nil)
-        case .asking(let question): show(.asking(question), nil)
+        case .asking(let question, let answers): show(.asking(([question] + answers).joined(separator: " ")), nil)
         // People also talk to each other, and nobody wants to read that on their screen.
         case .ignored: show(.listening, nil)
         // An answer stays for as long as it takes to read.

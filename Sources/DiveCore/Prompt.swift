@@ -16,10 +16,10 @@ public enum Prompt {
         scroll down N\t5 is one window; scroll down N #N scrolls the part where that control is
         open NAME\tan app, or an address such as youtube.com/results?search_query=jazz
         look\tyou get to see the screen again, once it has settled
-        careful\tthe next step sends, posts, pays or deletes for good
-        say TEXT\ta word to the person while you go on, seldom needed
-        ask TEXT\tyou cannot go on without the answer, such as: Sam Lee or Sam Ortiz?
-        done TEXT\tthe request is met: what you did in 4 words at most, or the answer to a question
+        careful TEXT\tthe next step sends, posts, pays or deletes for good: what is about to happen, such as Sending to Sam Lee
+        say TEXT\twhen the work goes on after this answer: what you are doing, in 4 words at most, such as Opening the comments. Once, after your first step, and again only when a new part of a longer task begins
+        ask TEXT | A | B\tyou cannot go on without the answer: a short question, and the likely answers when there are some
+        done TEXT\tthe request is met: what is true now, in 6 words at most, such as The comments are open, or the answer to a question
         ignore\twhat you heard was not meant for the computer
         heard TEXT\tonly as the very first line, and only when the words were misheard: what the person must have said
         learn NAME\ta name that was misheard and is not in the list of names, as soon as you know how it is spelled
@@ -97,9 +97,11 @@ public enum Prompt {
     private static func marked(_ text: String) -> [String] { text.components(separatedBy: .newlines).map { "| \($0)" } }
 
     /// For a helper, who has heard and seen nothing so far. `said` is everything that the person said.
-    public static func question(_ question: String, said: [String], at scene: Scene) -> String {
-        (said.map { "The person said: \(oneLine($0))" } + ["The quick model asks: \(oneLine(question))", "App: \(oneLine(scene.app))",
-                                                         "Window: \(oneLine(scene.title))"]).joined(separator: "\n")
+    public static func question(_ question: String, said: [String], at scene: Scene, language: String = Locale.preferredLanguages.first ?? "en") -> String {
+        (said.map { "The person said: \(oneLine($0))" } + [
+            "The quick model asks: \(oneLine(question))", "App: \(oneLine(scene.app))", "Window: \(oneLine(scene.title))",
+            "Their Mac is set to: \(language)",
+        ]).joined(separator: "\n")
     }
 
     /// What the thinker is told before its first question.

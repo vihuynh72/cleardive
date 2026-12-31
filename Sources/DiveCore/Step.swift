@@ -22,14 +22,14 @@ public enum Step: Equatable, Sendable {
     case scroll(Command.Direction, amount: Int, at: Target? = nil)
     /// An app by its name, or a web address.
     case open(String)
-    /// The step after this one sends, pays, or deletes for good.
-    case careful
+    /// The step after this one sends, pays, or deletes for good. In words, what is about to happen.
+    case careful(String)
     /// The plan ends here until the model has seen the screen again.
     case look
-    /// A few words for the person, while the work goes on.
+    /// What it is doing, for the person: first the whole task, and later the part it is at.
     case say(String)
-    /// The work cannot go on without an answer.
-    case ask(String)
+    /// The work cannot go on without an answer. With the likely ones.
+    case ask(String, [String])
     /// The request is finished. A few words on the result.
     case done(String)
     /// What was heard was not meant for the computer.

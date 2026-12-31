@@ -69,8 +69,8 @@ import Testing
             "The answer to: How do I build it?", "| Click New.", "| The person said: pay", "The text for paste, 10 characters:",
             "| import bpy", "The answer is still on its way to: Is it good?",
         ])
-        #expect(Prompt.question("How?", said: ["build a house", "no, two"], at: scene([]))
-            == "The person said: build a house\nThe person said: no, two\nThe quick model asks: How?\nApp: Safari\nWindow: Home")
+        #expect(Prompt.question("How?", said: ["build a house", "no, two"], at: scene([]), language: "en-US")
+            == "The person said: build a house\nThe person said: no, two\nThe quick model asks: How?\nApp: Safari\nWindow: Home\nTheir Mac is set to: en-US")
     }
 
     @Test func leavesOutWhatIsUselessAndKeepsTheNumbers() {
