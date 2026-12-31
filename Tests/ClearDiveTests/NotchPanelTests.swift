@@ -47,7 +47,8 @@ import Testing
             CTFontManagerRegisterFontsForURL(file as CFURL, .process, nil)
         }
         let keys = ["return", "escape", "tab", "space", "delete", "up", "down", "left", "right", "pageup", "pagedown", "home", "end", "cmd+shift+s"]
-        let commands = ReadAloud.commands.map(\.means) + keys.map { .press($0) } + [.forward, .bottom, .slower, .volume(100), .undo(times: 12)]
+        let commands = ReadAloud.commands.map(\.means) + keys.map { .press($0) } + [.forward, .bottom, .slower, .volume(100), .undo(times: 12), .minimize, .brighter]
+            + Command.Place.allCases.map { .window($0) }
         for command in commands where command != .stop {
             let width = NSAttributedString(string: command.word, attributes: [.font: Ink.sans(13)]).size().width
             #expect(width > 0 && width <= 42.5, "\(command)")

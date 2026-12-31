@@ -16,6 +16,7 @@ public enum ReadAloud {
         ("Next tab", .nextTab), ("Previous tab", .previousTab), ("New tab", .newTab), ("Close tab", .closeTab),
         ("Reopen the tab", .reopenTab), ("Tab three", .tab(3)), ("Go to tab two", .tab(2)),
         ("Go back", .back), ("Go forward", .forward),
+        ("Put the window on the left", .window(.left)), ("Maximize the window", .window(.full)), ("Turn the brightness down", .dimmer),
         ("Press enter", .press("return")), ("Press escape", .press("escape")), ("Press space", .press("space")),
         ("Press command S", .press("cmd+s")), ("Press command shift T", .press("cmd+shift+t")), ("Hit delete", .press("delete")),
         ("Undo", .undo(times: 1)), ("Undo that", .undo(times: 1)), ("Undo three times", .undo(times: 3)), ("Redo", .redo),

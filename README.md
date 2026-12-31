@@ -11,9 +11,11 @@ Say what you want done. Commands it knows run at once, on your Mac, without any 
 | "open Chrome", "go to Messages", "last app" | It opens or switches apps |
 | "open YouTube", "go to Gmail" | It opens a well-known site, in the browser that is in front |
 | "next tab", "new tab", "close tab", "tab three" | It changes tabs |
+| "left half", "maximize the window", "minimize" | It moves the window in front |
 | "go back", "undo", "copy", "paste", "refresh the page", "zoom in" | What the words say |
 | "press enter", "press command S" | It presses any key |
 | "play", "pause", "volume forty", "mute" | It changes what you hear |
+| "turn the brightness down" | It changes the brightness of the screen |
 | "stop" | It ends whatever is going on |
 
 When you name something on the screen, as in "click Sign in" or "press the Save button", your Mac finds it and clicks it itself, half a second after your last word. It does that only when exactly one thing in view has that name. A button that may send, pay or delete something is shown for 0.6 seconds first, like everything that cannot be taken back.

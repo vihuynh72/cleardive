@@ -16,6 +16,7 @@ public enum Prompt {
         key KEYS\tsuch as cmd+t, return, escape or pagedown; signs as they are: cmd+- cmd+= cmd+,
         scroll down N\t5 is one window; scroll down N #N scrolls the part where that control is
         open NAME\tan app, an address such as youtube.com/results?search_query=jazz, or a document by its whole path
+        window PLACE\tputs the window in front on a part of its screen: left, right, top, bottom, full or middle. For two apps side by side, open one, put it left, open the other and put it right
         look\tyou get to see the screen again, once it has settled
         read\tlike look, and you get the whole text of the page or document in front too, also what is not in view. For whatever has to do with what is written there, and better than scrolling
         careful TEXT\tthe next step sends, posts, pays or deletes for good: what is about to happen, such as Sending to Sam Lee

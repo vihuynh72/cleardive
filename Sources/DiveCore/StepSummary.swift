@@ -10,6 +10,8 @@ extension Step {
         case .key(let chord): "Pressing \(chord.signs)"
         case .scroll(let direction, _, _): "Scrolling \(direction)"
         case .open(let name): "Opening \(name)"
+        case .window(.full): "Making the window fill the screen"
+        case .window(let place): "Putting the window \(place == .middle ? "in the middle" : ["left", "right"].contains(place.rawValue) ? "on the \(place)" : "at the \(place)")"
         case .work(let project, let wish): wish.lowercased() == "stop" ? "Stopping the work on \(project)" : "Starting to work on \(project)"
         case .consult(.thinker, _): "Thinking it through"
         case .consult(.finder, let question): "Looking up: \(Self.short(question))"

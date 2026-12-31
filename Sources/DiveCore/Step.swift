@@ -27,6 +27,8 @@ public enum Step: Equatable, Sendable {
     case scroll(Command.Direction, amount: Int, at: Target? = nil)
     /// An app by its name, or a web address.
     case open(String)
+    /// Puts the window in front somewhere on its screen.
+    case window(Command.Place)
     /// The step after this one sends, pays, or deletes for good. In words, what is about to happen.
     case careful(String)
     /// The plan ends here until the model has seen the screen again.

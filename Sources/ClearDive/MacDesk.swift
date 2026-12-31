@@ -119,6 +119,7 @@ final class MacDesk: WorkingDesk {
     private static func patience(after step: Step, in scene: Scene) -> TimeInterval {
         switch step {
         case .open, .save: 3
+        case .window: 0.6
         case .key(let chord) where chord.key == .code(UInt16(kVK_Return)): 2
         // It opens behind this one, or only selects.
         case .click(_, _, _, let held) where !held.isEmpty: little
@@ -191,6 +192,8 @@ final class MacDesk: WorkingDesk {
         case .save(let name, let text):
             guard let text else { break }
             try await wait(for: make(name, of: text.words))
+        case .window(let place):
+            do { try await Windows.put(place) } catch { throw DeskError.refused(error.localizedDescription) }
         case .work(let project, let wish): try work(project, wish)
         // Those are words for the person, which the loop passes on itself.
         case .careful, .look, .read, .say, .ask, .done, .ignore, .heard, .learn, .remember, .consult, .dictate: break
