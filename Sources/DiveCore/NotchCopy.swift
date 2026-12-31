@@ -19,9 +19,11 @@ public struct NotchCopy: Equatable, Sendable {
         public let y: CGFloat
     }
 
+    /// Beside the camera: the clock that runs since a time, or a number that stands.
+    public enum Figure: Equatable, Sendable { case clock(since: Double), number(String) }
+
     public private(set) var rows: [Row] = []
-    /// How far along it is, beside the camera.
-    public private(set) var figure = ""
+    public private(set) var figure: Figure?
     /// How far the open notch reaches below the closed one.
     public private(set) var height: CGFloat = 0
 
@@ -44,7 +46,7 @@ public struct NotchCopy: Equatable, Sendable {
         }
 
         switch state {
-        case .asleep, .listening, .loading(1): break
+        case .asleep: break
         // The card has its own words.
         case .setup: height = 90
         case .peek:
@@ -58,26 +60,40 @@ public struct NotchCopy: Equatable, Sendable {
             y += 3 * 22
             below = 14
         case .loading(let part):
-            add("Getting ready to listen")
-            figure = "\(Int(part * 100)) %"
-        case .working(let request, let step):
-            add(Self.tidy(request), most: 2)
-            add(step, .quiet)
-        case .steppedBack:
-            add("Your turn")
-            add("I go on when you pause", .quiet)
+            add("Almost ready")
+            add("The speech models are loading", .quiet)
+            figure = .number("\(Int(part * 100)) %")
+        case .listening(let how, let such, _):
+            add(how)
+            add(such, .quiet)
+        case .thinking(let since, let model):
+            if let model { add("Waiting for \(model)") }
+            figure = .clock(since: since)
+        case .working(let title, let since):
+            add(Self.tidy(title), most: 2)
+            figure = .clock(since: since)
+        case .paused(let title, let after):
+            add(Self.tidy(title), .grey, most: 2)
+            add("Paused while you use the mouse", .quiet)
+            figure = .number(Self.clock(after))
         case .asking(let question): add(question, most: 4)
-        case .did(let text): add(Self.tidy(text), most: 5)
-        case .stopped: add("Stopped")
+        case .did(let text, let proof, let took):
+            add(Self.tidy(text), most: 5)
+            addQuiet(proof)
+            figure = took.map { .number(Self.took($0)) }
+        case .stopped(let after):
+            add("Stopped")
+            figure = after.map { .number(Self.took($0)) }
         case .missed(let words): add(words.trimmingSuffix { "?.".contains($0) }, .grey, most: 2)
         case .reading(let say, let heard, let progress):
             add(say, most: 2)
             add(heard.isEmpty ? "Read it aloud" : heard, .quiet)
-            figure = progress
-        case .trouble(let why):
+            figure = .number(progress)
+        case .trouble(let why, let after):
             let parts = Self.sentences(in: why)
             add(Self.tidy(parts.first ?? ""), most: 3)
             addQuiet(Self.tidy(parts.dropFirst().joined(separator: " ")))
+            figure = after.map { .number(Self.took($0)) }
         }
         if y > 0 { height = y + below }
     }

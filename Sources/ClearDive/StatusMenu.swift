@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 import DiveCore
 
 /// The menu in the menu bar: what is going on, the jobs, what was done today, and the settings with their values.
@@ -22,32 +21,34 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     let menu = NSMenu()
     private let notch: NotchModel, engines: Engines, log: WorkLog, acts: Acts
     private let jobs: JobMenu, models: ModelMenu, voice: VoiceMenu
-    /// Since when it has been at work. Nil when it is not.
-    private var began: Date?
-    private var watch: AnyCancellable?
 
     init(notch: NotchModel, engines: Engines, jobs: Jobs, log: WorkLog = WorkLog(), acts: Acts) {
         (self.notch, self.engines, self.log, self.acts) = (notch, engines, log, acts)
         (self.jobs, models, voice) = (JobMenu(jobs: jobs), ModelMenu(engines: engines), VoiceMenu(check: acts.checkVoice))
         super.init()
         menu.delegate = self
-        watch = notch.$state.map { switch $0 { case .working, .steppedBack, .asking: true; default: false } }.removeDuplicates()
-            .sink { [weak self] in self?.began = $0 ? .now : nil }
     }
+
+    private var isWorking: Bool { switch notch.state { case .thinking, .working, .paused, .asking: true; default: false } }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        if let began {
-            let title = notch.spoken
-            menu.addItem(withTitle: (title.prefix(1).uppercased() + title.dropFirst()).short, action: nil, keyEquivalent: "")
-                .badge = NSMenuItemBadge(string: Self.clock(Int(-began.timeIntervalSinceNow)))
+        if isWorking {
+            let title = notch.copy.rows.filter { [.main, .grey].contains($0.kind) }.map(\.text).joined(separator: " ")
+            let line = menu.addItem(withTitle: title.isEmpty ? "Thinking" : title.short, action: nil, keyEquivalent: "")
+            let time: String? = switch notch.copy.figure {
+            case .clock(let since): NotchCopy.clock(Date.timeIntervalSinceReferenceDate - since)
+            case .number(let time): time
+            default: nil
+            }
+            line.badge = time.map { NSMenuItemBadge(string: $0) }
             // It can have finished while the menu was open, and then a click would open the microphone.
-            menu.add("Stop", value: "esc esc") { [weak self] in if self?.began != nil { self?.acts.click() } }
+            menu.add("Stop", value: "esc esc") { [weak self] in if self?.isWorking == true { self?.acts.click() } }
             menu.addItem(.separator())
         }
         let isListening = if case .listening = notch.state { true } else { false }
         let talk = menu.add("Talk", isOn: isListening, act: acts.click)
-        if began != nil { talk.action = nil }
+        if isWorking { talk.action = nil }
         menu.add("Type…", act: acts.type)
 
         menu.addItem(.separator())
@@ -72,12 +73,6 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.add("Permissions…", act: acts.setUp)
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Clear Dive", action: #selector(NSApplication.terminate), keyEquivalent: "q")
-    }
-
-    /// Such as 12 s, 1:04 and 2 h 10.
-    private static func clock(_ seconds: Int) -> String {
-        let small = String(format: "%02d", (seconds < 3600 ? seconds : seconds / 60) % 60)
-        return seconds < 60 ? "\(seconds) s" : seconds < 3600 ? "\(seconds / 60):\(small)" : "\(seconds / 3600) h \(small)"
     }
 
     /// In a text editor, where it can be searched and copied.

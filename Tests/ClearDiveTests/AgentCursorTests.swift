@@ -131,7 +131,7 @@ import Testing
         agent.press()
         // Whoever stops the work also ends it, which would bring the cursor home.
         agent.comeHome()
-        notch.state = .stopped
+        notch.state = .stopped()
         #expect(!notch.isCornerOut && agent.cursor.opacity == 0)
         #expect(([agent.cursor, agent.square] + agent.line).allSatisfy { $0.animationKeys() == nil })
         // The click was on its way already.

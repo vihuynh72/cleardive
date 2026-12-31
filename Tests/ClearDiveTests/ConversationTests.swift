@@ -154,7 +154,7 @@ private final class PretendModel: DriverSource, Driver {
     var isWatching: Bool { desk.isWatching }
     /// The first line on the notch.
     var says: String? { notch.copy.rows.first?.text }
-    var isThinking: Bool { notch.state == .working(request: "", step: "") }
+    var isThinking: Bool { if case .thinking = notch.state { true } else { false } }
 
     func open() async {
         conversation.toggle()
@@ -291,7 +291,7 @@ private final class PretendModel: DriverSource, Driver {
     @Test func aTypedRequestNeedsNoMicrophone() async {
         let model = PretendModel { $0 == "the first" ? "click #1\ndone Ok" : "ask Which one?" }, stage = Stage(model)
         stage.conversation.type()
-        #expect(stage.notch.state == .typing(""))
+        #expect(stage.notch.state == .typing())
         stage.conversation.take(typed: "open the comments\n")
         #expect(await stage.soon { stage.notch.state == .typing("Which one?") })
         stage.conversation.take(typed: nil)
@@ -322,7 +322,7 @@ private final class PretendModel: DriverSource, Driver {
                 #expect(await stage.soon { slow.asked.withLock { $0.count } == 2 })
                 stage.conversation.toggle()
             } else {
-                #expect(await stage.soon { stage.notch.state == .did("$210") })
+                #expect(await stage.soon { stage.says == "$210" })
             }
         }
         let ends = slow.earlier.withLock { $0 }.map { String($0.drop { $0 != "," }) }

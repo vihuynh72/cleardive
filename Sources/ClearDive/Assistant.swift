@@ -17,49 +17,56 @@ final class Assistant {
         var words: String
         let pilot: Pilot
         var work: Task<Void, Never>?
-        /// False while the person may still go on speaking.
-        var isMeant = false
+        /// What the notch says about it. Nil while the person may still go on speaking, because then nothing is shown or done.
+        var commentary: Commentary?
 
         init(words: String, pilot: Pilot) { (self.words, self.pilot) = (words, pilot) }
     }
 
     private let desk: any WorkingDesk
-    private let names: () -> [String], work: () -> [String]
+    private let names: () -> [String], work: () -> [String], model: () -> String
     private let source: () -> any DriverSource, adviser: () -> (any DriverSource)?, finder: () -> Finder?
     private let about: AboutMe, advice = Advice()
-    private let tell: (NotchState) -> Void
+    private let show: (NotchState) -> Void
     private let log: WorkLog
     private let vocabulary: Words
     private var job: Job?
-    private var relaxing: Task<Void, Never>?
-    /// What the notch shows of the work while it goes on, so that it can come back after something else.
-    private(set) var state: NotchState?
-    /// What was heard last, what was understood, and what is being done for it.
-    private var words = "", request = "", step = ""
+    private var relaxing: Task<Void, Never>?, changing: Task<Void, Error>?
     /// Everything that was said for the job, as it was understood.
     private var said: [String] = []
     /// What was asked for lately, and how it ended. "And the day after?" means nothing without it.
     private var earlier: [(time: Date, what: String)] = []
 
-    /// `source` is asked for every request, so that a switch to another model counts from the next one on, and so is
-    /// `adviser` and `finder`. `names` are those of the apps, and `work` is how the work stands that goes on by itself.
+    /// `source` is asked for every request, so that a switch to another model counts from the next one on, and so are its name in
+    /// `model`, `adviser` and `finder`. `names` are those of the apps, and `work` is how the work stands that goes on by itself.
     init(desk: any WorkingDesk, log: WorkLog = WorkLog(), vocabulary: Words = Words(), names: @escaping () -> [String],
-         work: @escaping () -> [String] = { [] }, source: @escaping () -> any DriverSource,
-         adviser: @escaping () -> (any DriverSource)? = { nil }, finder: @escaping () -> Finder? = { nil }, about: AboutMe = AboutMe(),
-         show: @escaping (NotchState) -> Void) {
+         work: @escaping () -> [String] = { [] }, model: @escaping () -> String = { "" },
+         source: @escaping () -> any DriverSource, adviser: @escaping () -> (any DriverSource)? = { nil },
+         finder: @escaping () -> Finder? = { nil }, about: AboutMe = AboutMe(), show: @escaping (NotchState) -> Void) {
         (self.desk, self.log, self.vocabulary) = (desk, log, vocabulary)
-        (self.names, self.work) = (names, work)
-        (self.source, self.adviser, self.finder, self.about) = (source, adviser, finder, about)
-        tell = show
+        (self.names, self.work, self.model) = (names, work, model)
+        (self.source, self.adviser, self.finder, self.about, self.show) = (source, adviser, finder, about, show)
     }
 
-    var isWorking: Bool { job?.isMeant == true }
+    var isWorking: Bool { job?.commentary != nil }
     /// Whether it cannot go on without an answer.
-    var isAsking: Bool { if case .asking = state { isWorking } else { false } }
+    var isAsking: Bool { if case .asking = state { true } else { false } }
+    /// What the notch shows of the work while it goes on, so that it can come back after something else.
+    var state: NotchState? { job?.commentary?.state(at: Date.timeIntervalSinceReferenceDate) }
+    /// How long the work goes on already, in seconds.
+    var elapsed: Double? { job?.commentary?.elapsed(at: Date.timeIntervalSinceReferenceDate) }
 
-    private func show(_ new: NotchState) {
-        state = isWorking && new.stay == nil && new != .listening ? new : nil
-        tell(new)
+    /// Some of what it says changes by itself after a while.
+    private func tell() {
+        changing?.cancel()
+        guard let commentary = job?.commentary, let state else { return }
+        show(state)
+        let now = Date.timeIntervalSinceReferenceDate
+        guard let next = commentary.change(after: now) else { return }
+        changing = Task {
+            try await Task.sleep(for: .seconds(next - now))
+            tell()
+        }
     }
 
     /// Called when somebody starts to speak, so that nothing has to start up once the request is there.
@@ -87,12 +94,12 @@ final class Assistant {
 
     /// Starts on a request, or passes the words on to the work that is going on.
     func hear(_ heard: Heard) {
-        // What was heard can be wrong, so the words are not shown before the model has made something of them.
-        (words, request, step) = (heard.text, "", "")
-        if let job, job.isMeant {
+        let now = Date.timeIntervalSinceReferenceDate
+        if let job, job.commentary != nil {
             job.words = heard.text
             said.append(heard.text)
-            show(.working(request: "", step: ""))
+            job.commentary?.hear(heard.text, at: now)
+            tell()
             return _ = Task {
                 // It can have finished at this very moment.
                 guard await !job.pilot.hear(heard.text, or: heard.second) else { return }
@@ -101,8 +108,8 @@ final class Assistant {
             }
         }
         let job = job ?? start(on: heard)
-        (self.job, job.isMeant, said) = (job, true, [heard.text])
-        show(.working(request: "", step: ""))
+        (self.job, job.commentary, said) = (job, Commentary(heard.text, at: now, model: model()), [heard.text])
+        tell()
         desk.begin()
         Task {
             // The correction has to come first, or the plan for the earlier words would be carried out.
@@ -113,9 +120,9 @@ final class Assistant {
 
     /// The person was not done after all. What was begun waits until `hear` has the rest.
     func hold() {
-        guard let job, job.isMeant else { return }
-        job.isMeant = false
-        show(.listening)
+        guard let job, isWorking else { return }
+        job.commentary = nil
+        show(.listening())
         Task { await job.pilot.hold() }
     }
 
@@ -129,7 +136,7 @@ final class Assistant {
         relaxing?.cancel()
         if isWorking { keep("The person stopped it.") }
         job?.work?.cancel()
-        (job, state) = (nil, nil)
+        job = nil
         desk.end()
     }
 
@@ -157,39 +164,31 @@ final class Assistant {
     /// A stop ends the job at once, although its work may take a moment to notice.
     private func end(_ job: Job) {
         guard self.job === job else { return }
-        (self.job, state) = (nil, nil)
+        self.job = nil
         desk.end()
     }
 
     private func take(_ event: Pilot.Event, of job: Job) {
-        guard self.job === job, job.isMeant else { return }
-        log.write(event, for: words)
+        guard self.job === job, isWorking else { return }
+        log.write(event, for: job.words)
+        job.commentary?.take(event, at: Date.timeIntervalSinceReferenceDate)
         switch event {
-        case .looking, .heard, .steppedBack, .learned, .remembered: break
-        // It had nothing to correct.
-        default: if request.isEmpty { request = words }
-        }
-        switch event {
-        case .looking: show(.working(request: request, step: step))
-        case .doing(let what, _), .saying(let what):
-            step = what
-            show(.working(request: request, step: step))
         case .heard(let words):
-            request = words
             said[said.count - 1] = words
-            show(.working(request: request, step: step))
+            tell()
         case .learned(let name): vocabulary.learn(name)
         case .remembered(let fact, let said): about.remember(fact, said: said)
-        case .steppedBack: show(.steppedBack)
-        case .asking(let question, let answers): show(.asking(([question] + answers).joined(separator: " ")))
         // People also talk to each other, and nobody wants to read that on their screen.
-        case .ignored: show(.listening)
+        case .ignored:
+            job.commentary = nil
+            show(.listening())
         case .finished(let result):
             keep(result)
-            show(.did(result.isEmpty ? "Done" : result))
+            tell()
         case .failed(let reason):
             keep("It went wrong: \(reason)")
-            show(.trouble(reason))
+            tell()
+        default: tell()
         }
     }
 

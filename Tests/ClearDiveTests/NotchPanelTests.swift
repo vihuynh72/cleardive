@@ -29,8 +29,9 @@ import Testing
         let model = model(), words = Array(repeating: "word", count: 80).joined(separator: " ")
         let panel = model.layout.panelFrame(on: CGRect(x: 0, y: 0, width: 1512, height: 982))
         model.news = Array(repeating: words, count: 6)
-        for state in [.asleep, .peek, .halfway, .setup, .typing(""), .typing(words), .loading(0.5), .listening,
-                      .working(request: words, step: words), .steppedBack, .asking(words), .did(words), .stopped,
+        for state in [.asleep, .peek, .halfway, .setup, .typing(), .typing(words), .loading(0.5), .listening(),
+                      .listening(words, such: words), .thinking(since: 0, model: words), .working(words, since: 0),
+                      .paused(words, after: 3), .asking(words), .did(words, proof: words, took: 9000), .stopped(after: 3),
                       .missed(words), .trouble("\(words). \(words)"), .reading(say: words, heard: words, progress: "60 of 60")] as [NotchState] {
             model.state = state
             #expect(model.size.width + 16 <= panel.width && model.size.height + 20 <= panel.height, "\(state)")
@@ -41,15 +42,14 @@ import Testing
     @Test func aResultWaitsForTheCornerButNotForLong() async {
         let model = model()
         func shown() -> NotchState { model.moment(at: .now, reduceMotion: false).events.last!.state }
-        model.state = .working(request: "", step: "")
+        model.state = .thinking(since: 0)
         // It leaves from where it hangs.
         #expect(await soon { model.corner.minX == 129 && model.corner.minY > 25 })
         model.isCornerOut = true
-        let work = NotchState.working(request: "Open it", step: "")
-        model.state = work
+        model.state = .working("Opening it", since: 0)
         #expect(model.corner.origin == CGPoint(x: 129, y: 48))
         model.state = .did("One line, and then another one that is as long as the first")
-        #expect(shown() == work && model.corner.minY > 48)
+        #expect(shown() == .working("Opening it", since: 0) && model.corner.minY > 48)
         model.isCornerOut = false
         #expect(shown() == model.state)
 
@@ -62,20 +62,19 @@ import Testing
     /// Whoever watches the state can put the corner back while it changes. The two are one moment then.
     @Test func whatNobodyHasSeenDoesNotCount() async {
         let model = model()
-        let work = NotchState.working(request: "Open it", step: "")
-        model.state = work
+        model.state = .working("Opening it", since: 0)
         model.isCornerOut = true
         try? await Task.sleep(for: .milliseconds(20))
         let watch = model.$state.sink { if case .stopped = $0 { model.isCornerOut = false } }
-        model.state = .stopped
+        model.state = .stopped(after: 2)
         let last = model.moment(at: .now, reduceMotion: false).events.suffix(2)
-        #expect(last.map(\.state) == [work, .stopped] && last.map(\.isCornerOut) == [true, false])
+        #expect(last.map(\.state) == [.working("Opening it", since: 0), .stopped(after: 2)] && last.map(\.isCornerOut) == [true, false])
         watch.cancel()
     }
 
     @Test func nothingIsDrawnAtRest() async {
         let model = model()
-        model.state = .listening
+        model.state = .listening()
         #expect(model.isMoving)
         #expect(await soon { !model.isMoving })
         model.level = { _ in 0.5 }
