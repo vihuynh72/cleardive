@@ -244,8 +244,7 @@ final class ClaudeProcess: Driver {
     }
 
     private static func environment() -> [String: String] {
-        // Those of Claude Code and of the API stay out: with a key among them, the key would pay and not the plan.
-        var all = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("CLAUDE") && !$0.key.hasPrefix("ANTHROPIC") }
+        var all = Shell.withoutKeys
         // Without these it keeps quiet about a broken connection for many minutes, even when the app has gone meanwhile.
         all["CLAUDE_CODE_MAX_RETRIES"] = "2"
         all["API_TIMEOUT_MS"] = "60000"
