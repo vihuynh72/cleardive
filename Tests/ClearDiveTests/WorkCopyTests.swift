@@ -35,52 +35,80 @@ import Testing
     @Test func takesAlongWhatTheWorkNeedsAndNoKeys() async throws {
         try write("two\n", "a.txt")
         try write("new\n", "c.txt")
-        #expect(try await copy.make() == 2)
-        for path in ["a.txt", "node_modules/x/index.js", "web/node_modules/y.js", "CLAUDE.md"] { #expect(has(path), "\(path)") }
-        for path in [".env", "dist", "c.txt"] { #expect(!has(path), "\(path)") }
-        #expect(await run("cat a.txt; git remote; git branch --show-current", in: copy.folder) == "one\nclear-dive/test\n")
+        try write("KEY=2", "web/.env.local")
+        let before = await run("git status --short; git log --oneline", in: project)
+        try await copy.make()
+        for path in ["c.txt", "node_modules/x/index.js", "web/node_modules/y.js", "CLAUDE.md"] { #expect(has(path), "\(path)") }
+        for path in [".env", "dist", "web/.env.local"] { #expect(!has(path), "\(path)") }
+        // What the person has not committed yet is a commit of its own there, by the same person, and nothing changes here.
+        #expect(await run("cat a.txt; git remote; git branch --show-current; git log --format='%s by %an'", in: copy.folder)
+            == "two\nclear-dive/test\nUnfinished changes by Sam\nstart by Sam\n")
+        #expect(await run("git status --short; git log --oneline", in: project) == before)
+    }
+
+    @Test func beginsWithTheLastCommitWhenNothingIsOpen() async throws {
+        await run("git stash -q -u", in: project)
+        try await copy.make()
+        #expect(await run("git log --format=%s", in: copy.folder) == "start\n")
     }
 
     @Test func bringsTheResultHomeAsABranch() async throws {
-        _ = try await copy.make()
+        try await copy.make()
         #expect(try await !copy.commit("Nothing"))
         try write("done\n", "a.txt", in: copy.folder)
         #expect(try await copy.commit("Say it's done"))
         try write("broken\n", "a.txt", in: copy.folder)
         try write("rest\n", "left.txt", in: copy.folder)
         try await copy.undo()
-        #expect(try await copy.bringHome() == 1)
+        #expect(await copy.bringHome() == .there(1))
         #expect(await run("cat a.txt; git branch --show-current; git show clear-dive/test:a.txt; git log -1 --format=%s clear-dive/test", in: project)
             == "one\nmain\ndone\nSay it's done\n")
         #expect(!has("left.txt") && has("node_modules/x/index.js"))
         // It can come home more than once.
         try write("more\n", "a.txt", in: copy.folder)
         #expect(try await copy.commit("More"))
-        #expect(try await copy.bringHome() == 2)
+        #expect(await copy.bringHome() == .there(2))
+    }
+
+    /// Whoever looks at the result can also go on with it.
+    @Test func neverOverwritesWhatThePersonHasDoneOnTheBranch() async throws {
+        try await copy.make()
+        try write("done\n", "a.txt", in: copy.folder)
+        #expect(try await copy.commit("Done"))
+        #expect(await copy.bringHome() == .there(1))
+        await run("git switch -q clear-dive/test", in: project)
+        try write("more\n", "a.txt", in: copy.folder)
+        // As a git leaves it that was ended in the middle.
+        try write("", ".git/index.lock", in: copy.folder)
+        #expect(try await copy.commit("More"))
+        #expect(await copy.bringHome() == .waits)
+        await run("echo mine > mine.txt && git add . && git commit -q -m Mine && git switch -q main", in: project)
+        #expect(await copy.bringHome() == .parted)
+        #expect(await run("git log -1 --format=%s clear-dive/test", in: project) == "Mine\n")
     }
 
     /// Nobody has to look for the result of the very first work on a branch.
     @Test func aNewProjectShowsTheResultAtOnce() async throws {
         let new = base.appending(path: "made/dog walker")
         let copy = WorkCopy(project: new, folder: base.appending(path: "jobs/2/copy"), branch: "clear-dive/new", isNew: true)
-        #expect(try await copy.make() == 0)
+        try await copy.make()
         for text in ["one\n", "two\n"] {
             try write(text, "index.html", in: copy.folder)
             #expect(try await copy.commit("More"))
-            _ = try await copy.bringHome()
+            _ = await copy.bringHome()
             #expect(try String(contentsOf: new.appending(path: "index.html"), encoding: .utf8) == text)
         }
         // From here on it is theirs.
         try write("mine\n", "index.html", in: new)
         try write("three\n", "index.html", in: copy.folder)
         #expect(try await copy.commit("Even more"))
-        #expect(try await copy.bringHome() == 1)
+        #expect(await copy.bringHome() == .there(1))
         #expect(try String(contentsOf: new.appending(path: "index.html"), encoding: .utf8) == "mine\n")
     }
 
     /// The session can write into the settings of its own git, but what it puts there gets no further than the session itself.
     @Test func whatIsPlantedInTheCopyStaysThere() async throws {
-        _ = try await copy.make()
+        try await copy.make()
         // Not in the folder for temporary files, where programs in the fence may write too.
         let trap = URL.cachesDirectory.appending(path: "clear-dive-trap-\(UUID())").path
         defer { try? FileManager.default.removeItem(atPath: trap) }
@@ -89,7 +117,7 @@ import Testing
         await run("chmod +x .git/hooks/pre-commit", in: copy.folder)
         try write("done\n", "a.txt", in: copy.folder)
         #expect(try await copy.commit("Done"))
-        _ = try? await copy.bringHome()
+        _ = await copy.bringHome()
         #expect(!FileManager.default.fileExists(atPath: trap))
     }
 

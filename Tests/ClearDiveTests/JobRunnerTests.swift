@@ -9,6 +9,13 @@ import Testing
     #!/bin/bash
     base=${0%/*}
     echo "$*" >> "$base/starts"
+    [ -e "$base/broken" ] && exit 1
+    # A conversation that exists cannot be begun again, and one that does not exist cannot go on.
+    id=$(echo "$*" | sed -E 's/.*(--session-id|--resume) ([^ ]+).*/\2/')
+    case "$*" in
+        *--session-id*) [ ! -e "$base/known-$id" ] || exit 1 ;;
+        *) [ -e "$base/known-$id" ] || exit 1 ;;
+    esac
     say() { printf '%s\n' "$1"; }
     answer() { say '{"type":"result","is_error":false,"structured_output":'"$1"'}'; }
     report() { answer '{"did":"'"$1"'","state":"done","next":""}'; }
@@ -21,6 +28,7 @@ import Testing
         *end_session*) exit ;;
         *interrupt*) trouble stopped; continue ;;
         esac
+        touch "$base/known-$id"
         n=$(($(cat "$base/n" 2>/dev/null || echo 0) + 1)); echo $n > "$base/n"
         say "$line" >> "$base/orders"
         . "$base/play"
@@ -55,9 +63,14 @@ import Testing
                         glance: .milliseconds(20), pause: .milliseconds(50), mostTrouble: 4)
     }
 
-    private func job(_ play: String) throws -> JobRunner {
+    /// Each of them stands for a conversation.
+    private var sessions: [String] {
+        text("starts").split(separator: "\n").filter { $0.contains("--session-id") }.map(String.init)
+    }
+
+    private func job(_ play: String, parts: JobRunner.Parts? = nil) throws -> JobRunner {
         try "case $n in \(play)\nesac".write(to: base.appending(path: "play"), atomically: true, encoding: .utf8)
-        let runner = JobRunner(Job(words: "Add a gallery"), project: project, branch: "clear-dive/gallery", in: base.appending(path: "job"), parts: parts)
+        let runner = JobRunner(Job(words: "Add a gallery"), project: project, branch: "clear-dive/gallery", in: base.appending(path: "job"), parts: parts ?? self.parts)
         runners.append(runner)
         return runner
     }
@@ -97,7 +110,7 @@ import Testing
         runner.start()
         #expect(await soon { runner.isOver })
         #expect(runner.record.job.state == .done)
-        #expect(text("starts").split(separator: "\n").count == 3 && text("starts").split(separator: "\n").last?.contains("claude-opus-5-6") == true)
+        #expect(sessions.count == 3 && sessions.last?.contains("claude-opus-5-6") == true)
     }
 
     @Test func goesOnAfterARestart() async throws {
@@ -116,7 +129,7 @@ import Testing
         let later = try #require(JobRunner(in: base.appending(path: "job"), parts: parts))
         later.start()
         #expect(await soon { later.isOver })
-        #expect(later.record.job.state == .done && text("starts").split(separator: "\n").count == 2)
+        #expect(later.record.job.state == .done && sessions.count == 2 && later.record.job.orders == 2)
     }
 
     @Test func goesOnAfterACrashAndTrouble() async throws {
@@ -201,5 +214,110 @@ import Testing
         runner.start()
         #expect(await soon { runner.isOver })
         #expect(runner.record.job.state == .stuck("Claude Code did not start as it should: it has no fence."))
+    }
+
+    /// On a busy Mac an old test can run into its own time limit.
+    @Test func aTestThatFailsByAccidentCostsNothing() async throws {
+        let runs = FileManager.default.temporaryDirectory.appending(path: "runs-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: runs) }
+        let odd = "n=$(cat \(runs.path) 2>/dev/null || echo 0); echo $((n + 1)) > \(runs.path); [ $((n % 2)) = 0 ]"
+        let runner = try job("""
+            1) plan "$(check 'The tests pass' '\(odd)' keep)" "$(check 'There is a gallery' 'grep -q gallery a.txt' new)" ;;
+            2) echo gallery >> a.txt; report "Added a gallery" ;;
+            """)
+        runner.start()
+        #expect(await soon { runner.isOver })
+        #expect(runner.record.job.state == .done && runner.record.job.orders == 1 && runner.record.job.checks.count == 2)
+    }
+
+    /// An update can take an option away, and then it ends without a word.
+    @Test func doesNotStartItWithoutAnEndWhenItEndsAtOnce() async throws {
+        let runner = try job("1) \(Self.plan) ;; 2) touch \"$base/broken\"; exit 1 ;;")
+        runner.start()
+        #expect(await soon { runner.isOver })
+        #expect(runner.record.job.state == .stuck("Claude Code does not get through: it ends at once"))
+        // One for the plan, and four tries. After three of them it is a new conversation.
+        #expect(text("starts").split(separator: "\n").count == 5 && sessions.count == 3)
+    }
+
+    /// It would answer the checks with old code, or hold the port that they need.
+    @Test func leavesNoServerBehind() async throws {
+        let runner = try job("""
+            1) plan "$(check 'Nothing is left' '! kill -0 $(cat server || echo none) 2>/dev/null' keep)" "$(check 'There is a gallery' 'grep -q gallery a.txt' new)" ;;
+            2) sleep 60 & echo $! > server; echo gallery >> a.txt; report "Added a gallery" ;;
+            """)
+        runner.start()
+        #expect(await soon { runner.isOver })
+        let server = await run("git show clear-dive/gallery:server")
+        #expect(runner.record.job.state == .done && kill(pid_t(server.trimmingCharacters(in: .newlines)) ?? 0, 0) == -1)
+    }
+
+    /// The order names what is wrong. It must reach the session, also when that was gone.
+    @Test func givesTheSameOrderAgainAfterACrash() async throws {
+        let runner = try job("""
+            1) \(Self.plan) ;;
+            2) echo gallery >> a.txt; report "Added a gallery" ;;
+            3) exit 1 ;;
+            4) say "$line" > "$base/fourth"; echo sun.jpg > photos.txt; report "Added photos" ;;
+            """)
+        runner.start()
+        #expect(await soon { runner.isOver })
+        #expect(runner.record.job.state == .done && text("fourth").contains("cut off") && text("fourth").contains("2 of 4 checks pass now"))
+    }
+
+    @Test func waitsForSpace() async throws {
+        var few = parts
+        (few.leastSpace, few.space) = (5, { _ in 4 })
+        let runner = try job("1) \(Self.plan) ;;", parts: few)
+        runner.start()
+        #expect(await soon { runner.record.pausedUntil != nil })
+        #expect(runner.news.hasPrefix("project waits for space on this Mac, until "))
+        await runner.stop()
+        #expect(runner.news == "project has stopped")
+    }
+
+    /// The person has gone on with the branch, and the job goes on too.
+    @Test func putsItsWorkBesideThatOfThePerson() async throws {
+        let runner = try job("""
+            1) \(Self.plan) ;;
+            2) echo gallery >> a.txt; report "Added a gallery" ;;
+            3) (cd '\(project.path)' && git switch -q clear-dive/gallery && git commit -q --allow-empty -m Mine && git switch -q main)
+               echo sun.jpg > photos.txt; report "Added photos" ;;
+            """)
+        runner.start()
+        #expect(await soon { runner.isOver })
+        #expect(runner.record.job.state == .done && !runner.record.isAway && runner.record.branch == "clear-dive/gallery-2")
+        #expect(await run("git log -1 --format=%s clear-dive/gallery; git log --format=%s main..clear-dive/gallery-2") == "Mine\nAdded photos\nAdded a gallery\n")
+    }
+
+    /// The app is updated while a job goes on. What a newer one writes down besides must not be missed.
+    @Test func readsAJobOfAnOlderApp() throws {
+        let runner = try job("")
+        var record = try JSONSerialization.jsonObject(with: JSONEncoder().encode(runner.record)) as! [String: Any]
+        (record["leftOut"], record["isNew"]) = (2, nil)
+        #expect(Set(record.keys) == ["job", "project", "branch", "session", "place", "isWaiting", "isStrong", "commits", "isAway", "began", "leftOut"])
+        try JSONSerialization.data(withJSONObject: record).write(to: base.appending(path: "job/job.json"))
+        #expect(JobRunner(in: base.appending(path: "job"), parts: parts)?.record.job == runner.record.job)
+    }
+
+    /// Whatever runs then ends with the app, and that must not count against the job.
+    @Test func quittingInTheMiddleIsNoFailure() async throws {
+        let play = """
+            1) \(Self.plan) ;;
+            2) echo gallery >> a.txt; echo sun.jpg > photos.txt; report "Added both" ;;
+            """
+        var runner: JobRunner? = try job(play)
+        runner?.onChange = { [weak runner] in if runner?.doing == "Copying the project" { runner?.leave() } }
+        runner?.start()
+        try? await Task.sleep(for: .milliseconds(700))
+        #expect(runner?.isOver == false && !FileManager.default.fileExists(atPath: base.appending(path: "job/work").path))
+        runner = nil
+        runners = []
+        let later = try #require(JobRunner(in: base.appending(path: "job"), parts: parts)), second = try #require(JobRunner(in: base.appending(path: "job"), parts: parts))
+        later.start()
+        // Another copy of the app waits until the first one is through, and then goes on from there.
+        second.start()
+        #expect(await soon { later.isOver && second.isOver })
+        #expect(second.record.job.state == .done && sessions.count == 2)
     }
 }

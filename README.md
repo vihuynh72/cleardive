@@ -50,9 +50,9 @@ What you dictate stays on your Mac. The corrections are made by the model that c
 "Work on cheerio until there is a wordCount method, with tests." Clear Dive copies the project, finds out what has to be true in the end, and keeps a session of Claude Code at it until every check passes, also while you are away. It runs the checks itself.
 
 - It finds the project by its name, among those in which you have used Claude Code.
-- The result is a branch in your project. Nothing is pushed or merged, and your files stay as they are.
+- It begins with your project as it is, with what you have not committed yet. The result is a branch in your project. Nothing is pushed or merged, and your files stay as they are.
 - The session and the checks work in a fence. They can read and change only the copy, and they reach no internet, no other app, no screen and no microphone.
-- It runs on your Claude plan. For each day that is left of the week, a tenth of the plan stays for you. Once that is reached, it rests until the next day.
+- It runs on your Claude plan. For each day that is left of the week, a tenth of the plan stays for you. Once that is reached, it rests until the next day. It rests too when less than 5 GB are free on your Mac.
 - "How is it going" tells you how far it is, and "stop the job" ends it. Under "Jobs" the menu shows its checks and what it assumed.
 
 ## Which model does it

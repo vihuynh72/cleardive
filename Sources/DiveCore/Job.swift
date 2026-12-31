@@ -80,6 +80,11 @@ public struct Job: Codable, Equatable, Sendable {
         return start + "\nBegin with this one: \(checks[open[0]].claim)"
     }
 
+    /// An order for a session that was not there before. Some orders say everything anyway.
+    public func told(again order: String) -> String {
+        order.hasPrefix(words) ? order : "\(state == .planning ? JobPlan.order(for: words) : start)\n\(order)"
+    }
+
     /// Everything that a session has to know, because it may be a new one.
     private var start: String {
         let seen = checks.filter { $0.kind != .secret }, hidden = checks.count - seen.count
