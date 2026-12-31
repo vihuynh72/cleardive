@@ -64,6 +64,12 @@ import Testing
         #expect(text(copy(.peek, jobs: jobs)) == ["Click to talk", "site"] && text(copy(.peek, hint: "Dictate")) == ["Dictate"])
     }
 
+    /// Beside the camera there is room for two icons, and the clock stands on the other side.
+    @Test func offersMoreOnlyWhenNothingGoesOn() {
+        for state in [.did("It is open"), .stopped(after: 2), .trouble("It is locked"), .missed("open the"), .listening()] as [NotchState] { #expect(state.offersMore, "\(state)") }
+        for state in [.asleep, .peek, .setup, .typing(), .thinking(since: 0), .working("Opening it", since: 0), .asking("Which?")] as [NotchState] { #expect(!state.offersMore, "\(state)") }
+    }
+
     @Test func putsTheAnswersInTwoRowsAtMost() {
         let rows = copy(.asking("Which?", answers: ["one", "two", "three", "four", "five", "six"], picked: "two"), room: 80).rows.dropFirst()
         let answers = rows.map { row -> [NotchCopy.Answer] in if case .answers(let answers) = row.kind { answers } else { [] } }

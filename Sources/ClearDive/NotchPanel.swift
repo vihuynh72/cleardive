@@ -310,7 +310,7 @@ struct NotchTouch: View {
             } else {
                 places
                 // What leaves is gone at once, because the black below it goes too.
-                if [.peek, .halfway].contains(model.state) {
+                if [.peek, .halfway].contains(model.state) || model.isPointerOn && model.state.offersMore {
                     icons.transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.12)), removal: .identity))
                 }
                 // Cut off where the black ends, which is on its way down for a moment.
@@ -323,18 +323,20 @@ struct NotchTouch: View {
         .animation(.easeOut(duration: 0.15), value: isSetup)
     }
 
-    /// The other things to do, at the right of "Click to talk". What each of them does stands in its place.
+    /// The other things to do, at the right of "Click to talk". What each of them does stands in its place. While there is something
+    /// else to read, two of them stand beside the camera.
     private var icons: some View {
-        HStack(spacing: 0) {
-            if model.state == .peek {
-                icon("character.cursor.ibeam", "Dictate", dictate)
-                icon("keyboard", "Type instead", type)
-            }
-            icon(drawer.isOpen ? "xmark" : "ellipsis", drawer.isOpen ? "Close" : "More", drawer.toggle)
+        let isBeside = !model.state.isResting, closed = model.layout.closed.height
+        // Without a line below, the lime corner is up there too.
+        let isLow = isBeside && model.copy.rows.isEmpty
+        return HStack(spacing: 0) {
+            if model.state == .peek { icon("character.cursor.ibeam", "Dictate", dictate) }
+            if model.state != .halfway { icon("keyboard", "Type instead", type) }
+            if !isLow || drawer.isOpen { icon(drawer.isOpen ? "xmark" : "ellipsis", drawer.isOpen ? "Close" : "More", drawer.toggle) }
         }
-        .padding(.trailing, 9)
+        .padding(.trailing, isLow && !drawer.isOpen ? NotchFace.corner + 4 : isBeside ? 0 : 9)
         .frame(width: model.size.width, alignment: .trailing)
-        .offset(y: model.layout.closed.height + 1.5)
+        .offset(y: isBeside ? (closed - 28) / 2 : closed + 1.5)
         .onDisappear { model.hint = nil }
     }
 
