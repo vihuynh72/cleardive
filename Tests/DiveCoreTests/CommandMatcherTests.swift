@@ -63,6 +63,7 @@ private let spoken: [(Command?, [String])] = [
     (.redo, ["redo", "re-do"]),
     (.news, ["How is it going?", "okay, how's the job going", "status"]),
     (.stopWork, ["stop the job", "Can you stop working on it, please?", "Stop all jobs."]),
+    (.goOnWork, ["go on with the job", "Please continue the work."]),
     (.playPause, ["play", "pause", "play or pause", "play music", "pause music", "stop music", "stop the music",
                   "Stop the video.", "stop playing"]),
     (.volumeUp, ["volume up", "turn it up", "turn volume up"]), (.volumeDown, ["volume down", "turn down the volume"]),

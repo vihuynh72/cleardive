@@ -20,8 +20,9 @@ struct WorkCopy: Sendable {
     private static let signing = "{ git config user.name >/dev/null || git config user.name 'Clear Dive'; } && "
         + "{ git config user.email >/dev/null || git config user.email clear-dive@localhost; }"
 
-    /// Begins with the project as it is now. What the person has not committed yet comes along as a commit of its own. It is
-    /// made with a list of files of our own, so that nothing changes in theirs, and without keys.
+    /// Begins with the project as it is now, or with what the job has brought there already. What the person has not committed
+    /// yet comes along as a commit of its own. It is made with a list of files of our own, so that nothing changes in theirs,
+    /// and without keys.
     func make() async throws {
         if isNew, !FileManager.default.fileExists(atPath: project.path) {
             try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
@@ -33,10 +34,11 @@ struct WorkCopy: Sendable {
         try? FileManager.default.removeItem(at: around)
         try FileManager.default.createDirectory(at: around, withIntermediateDirectories: true)
         let start = try await git("""
-            rev-parse --verify --quiet HEAD^{commit} > /dev/null && { cp "$(git rev-parse --git-path index)" \(list.quoted) 2> /dev/null; \
+            rev-parse --verify --quiet refs/heads/\(branch) || { \
+            git rev-parse --verify --quiet HEAD^{commit} > /dev/null && { cp "$(git rev-parse --git-path index)" \(list.quoted) 2> /dev/null; \
             export GIT_INDEX_FILE=\(list.quoted) && git add --all -- . ':(exclude,glob)**/.env*' ':(exclude).claude/worktrees' && \
             tree=$(git write-tree) && if [ $tree = $(git rev-parse HEAD^{tree}) ]; then git rev-parse HEAD
-            else git commit-tree -p HEAD -m 'Unfinished changes' $tree; fi; }
+            else git commit-tree -p HEAD -m 'Unfinished changes' $tree; fi; }; }
             """, in: project).split(separator: "\n").last ?? ""
         try? FileManager.default.removeItem(at: list)
         // Without a way back to where it came from, so that nothing can be pushed there. A project with a cut-off history gives
@@ -82,6 +84,11 @@ struct WorkCopy: Sendable {
             try FileManager.default.copyItem(at: folder, to: new.appending(path: place.lastPathComponent))
             try FileManager.default.moveItem(at: new, to: around)
         }.value
+    }
+
+    /// Whether the project has the result already, or the person has thrown it away.
+    var isIn: Bool {
+        get async { await Shell.run("git merge-base --is-ancestor refs/heads/\(branch) HEAD", in: project, limit: .seconds(20)).code != 1 }
     }
 
     enum Arrival: Equatable {

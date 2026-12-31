@@ -364,4 +364,38 @@ import Testing
         #expect(await soon { runner.isOver })
         #expect(runner.record.job.state == .done && runner.record.job.passing == 2 && text("orders").contains("Check 2 looks for fotos.txt"))
     }
+
+    /// What was begun is still there, and somebody new goes on with it.
+    @Test func goesOnAfterAStop() async throws {
+        let runner = try job("""
+            1) \(Self.plan) ;;
+            2) echo gallery >> a.txt; echo half > half.txt; touch "$base/half" ;;
+            3) cat half.txt > "$base/seen"; echo sun.jpg > photos.txt; report "Finished it" ;;
+            """)
+        runner.start()
+        #expect(await soon { FileManager.default.fileExists(atPath: base.appending(path: "half").path) })
+        await runner.stop()
+        #expect(runner.record.job.state == .stopped)
+        await runner.hear(nil)
+        #expect(await soon { runner.isOver })
+        #expect(runner.record.job.state == .done && text("seen") == "half\n" && text("orders").contains("Others have worked on it"))
+    }
+
+    /// The result is still a branch by itself when the next wish comes, so that goes on top of it.
+    @Test func goesOnFromItsOwnResult() async throws {
+        let runner = try job("""
+            1) \(Self.plan) ;;
+            2) echo gallery >> a.txt; echo sun.jpg > photos.txt; report "Added both" ;;
+            3) plan "$(check 'It is blue' 'grep -q blue a.txt' new)" ;;
+            4) echo blue >> a.txt; report "Made it blue" ;;
+            """)
+        runner.start()
+        #expect(await soon { runner.isOver })
+        #expect(await !runner.isIn && !FileManager.default.fileExists(atPath: base.appending(path: "job/work").path))
+        await runner.hear("Make it blue")
+        #expect(await soon { runner.isOver && runner.record.job.checks.count == 5 })
+        #expect(await run("git log --format=%s main..clear-dive/gallery; git show clear-dive/gallery:a.txt") == "Made it blue\nAdded both\ntext\ngallery\nblue\n")
+        await run("git merge -q clear-dive/gallery")
+        #expect(await runner.isIn)
+    }
 }

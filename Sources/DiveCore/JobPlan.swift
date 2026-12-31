@@ -44,21 +44,35 @@ public struct JobPlan: Codable, Equatable, Sendable {
             """
     }
 
-    /// The question once there are checks. With a reason, somebody has said it about them. Without one they all pass.
-    static func order(for job: Job, because reason: String?) -> String {
+    /// Why somebody looks at a job again.
+    enum Reason {
+        case allPass
+        /// Whoever does the work says that something about the checks is wrong.
+        case objection(String)
+        /// The person has said more.
+        case more
+    }
+
+    /// The question once there are checks.
+    static func order(for job: Job, because reason: Reason) -> String {
         let list = job.checks.enumerated().map { number, check in
             "\(number + 1). \(check.claim) (\(check.passes ? "passes" : "fails"))\n\(check.script.indented)"
                 + (check.passes || check.output.isEmpty ? "" : "\n   It printed:\n\(String(check.output.suffix(1500)).indented)")
         }.joined(separator: "\n")
         let rest = job.rest ?? "", known = (job.unchecked ?? []).map { "\n- \($0)" }.joined()
-        let ask = if let reason {
+        let ask = switch reason {
+        case .objection(let what):
             """
             Whoever does the work says this about the checks:
-            \(reason.indented)
+            \(what.indented)
 
             Find out whether that is right. When a check is wrong, or asks for something that cannot be had here, put its number into "drop", and give a better one for the same claim if there is one. When the checks are right, answer with an empty list.
             """
-        } else {
+        case .more:
+            """
+            The last of their sentences is new, and all these checks are older. Answer with checks for what it adds or changes, and put the numbers of those that it makes wrong into "drop".
+            """
+        case .allPass:
             """
             They all pass, which proves little. Find what this person would miss, and answer with checks for it:
             - What does not do what their words ask for, and what worked before and is broken now. Use it the way they would: with odd input, with none, and a second time. Look too whether a test of the project was weakened.

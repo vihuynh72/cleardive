@@ -201,4 +201,30 @@ import Testing
         #expect(try JSONDecoder().decode(Job.self, from: Data(old.utf8)) == Job(words: "x"))
         #expect((try? JSONSerialization.jsonObject(with: Data(JobPlan.schema.utf8))) != nil)
     }
+
+    /// The person can say more at any time, and it is planned before anybody works on it.
+    @Test func takesUpWhatThePersonSaysLater() {
+        var job = job()
+        _ = take(&job, "++--")
+        guard case .ask(let question, saves: false) = job.hear("No photos of cats") else { Issue.record("not planned"); return }
+        #expect(question.hasPrefix("Add a gallery to my site\nLater they said: No photos of cats\n") && question.contains("The last of their sentences is new"))
+        // One of the old ones is wrong by now, and what is new may be true already.
+        guard case .order(let order, saves: false) = take(&job, plan([("There are no cats", "node cats.js", .new)], drop: [3]), "++-+") else {
+            Issue.record("no order"); return
+        }
+        #expect(order.contains("Later they said: No photos of cats") && job.checks.map(\.claim) == ["The tests pass", "There is a gallery", "Photos open", "There are no cats"])
+
+        // Said before there was a plan, both go into the first question.
+        var early = Job(words: "Add a gallery")
+        guard case .ask(let first, _) = early.hear("With captions") else { Issue.record("not planned"); return }
+        #expect(first.contains("With captions") && first.contains("Before they start"))
+    }
+
+    @Test func goesOnWithNewAttempts() {
+        var job = job()
+        while job.state == .working { _ = take(&job, "+---") }
+        guard case .order(let order, saves: false) = job.hear(nil) else { Issue.record("no order"); return }
+        #expect(order.contains("Others have worked") && order.contains("Begin with this one: There is a gallery"))
+        #expect(job.state == .working && job.orders == 1 && !job.checks.contains(where: \.isGivenUp))
+    }
 }

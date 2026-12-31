@@ -219,9 +219,9 @@ import Testing
     @Test func noFilesStayOpen() async throws {
         func openFiles() throws -> Int { try FileManager.default.contentsOfDirectory(atPath: "/dev/fd").count }
         let before = try openFiles()
-        for _ in 0..<40 { _ = await read(try claude()) }
-        // Two for each process would be 80, and the other tests need a few meanwhile.
-        #expect(try await soon { try openFiles() < before + 40 })
+        for _ in 0..<100 { _ = await read(try claude()) }
+        // Two for each process would be 200, and the other tests can have dozens of their own meanwhile.
+        #expect(try await soon { try openFiles() < before + 120 })
     }
 
     @Test func theProgramIsSearchedFor() async throws {

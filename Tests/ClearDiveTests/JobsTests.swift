@@ -47,7 +47,7 @@ import Testing
         let runner = try #require(jobs.going.first)
         #expect(runner.record.project == game.folder && runner.record.branch.hasPrefix("clear-dive/add-a-night-mode-please-"))
         #expect(jobs.news == "break-reminder: finding out what has to be true")
-        #expect(refusal { try jobs.work(on: "break reminder", "Another wish") }.contains("already"))
+        #expect(refusal { try jobs.work(on: "break reminder", "go on") }.contains("Nothing has stopped"))
         #expect(refusal { try jobs.work(on: "personal website", "stop") }.contains("No work"))
         #expect(await soon { runner.record.isWaiting })
 
@@ -56,6 +56,19 @@ import Testing
         try jobs.work(on: "Pit Stop", "Stop")
         #expect(await soon { jobs.going.isEmpty })
         #expect(ended == ["break-reminder"] && jobs.news == "break-reminder has stopped")
+
+        // It is still the same job, whether it only goes on or gets another wish.
+        try jobs.work(on: "break reminder", "Go on")
+        #expect(await soon { jobs.going.count == 1 && runner.record.isWaiting })
+        try jobs.work(on: "Pit Stop", "And a sound")
+        #expect(await soon { runner.record.job.later == ["And a sound"] && runner.record.order?.contains("And a sound") == true })
+        #expect(jobs.runners.count == 1 && jobs.resting.isEmpty)
+        jobs.stopAll()
+        #expect(await soon { ended.count == 2 && jobs.resting.count == 1 })
+        jobs.goOnAll()
+        #expect(await soon { jobs.resting.isEmpty })
+        jobs.stopAll()
+        #expect(await soon { jobs.going.isEmpty })
     }
 
     @Test func beginsAProject() async throws {
