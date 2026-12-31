@@ -48,6 +48,12 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 </dict>
 </plist>
 PLIST
+# The icon in its light, dark and tinted form, and the keys that name it. The paths are whole, because
+# actool answers from a process that may have been started in another folder.
+xcrun actool "$PWD/AppIcon.icon" --compile "$PWD/$APP/Contents/Resources" --app-icon AppIcon \
+	--platform macosx --minimum-deployment-target 26.0 --output-partial-info-plist "$PWD/build/icon.plist" \
+	--errors --warnings --output-format human-readable-text
+/usr/libexec/PlistBuddy -c "Merge build/icon.plist" "$APP/Contents/Info.plist"
 
 # macOS ties the permissions you give to the signature. An ad hoc signature is new
 # with every build and loses them, so use the Apple Development identity if there is one.

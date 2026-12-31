@@ -29,6 +29,8 @@ import Testing
     }
 
     @Test func everythingHasItsPlace() throws {
+        // Without its picture nobody would find the menu.
+        #expect(StatusMenu.icon?.size == CGSize(width: 18, height: 18) && StatusMenu.icon?.isTemplate == true)
         #expect(titles() == ["Talk", "Type…", "-", "Jobs", "Say “work on”, the project and your wish", "-", "Model",
                              "Voice", "About me…", "Permissions…", "-", "Quit Clear Dive"])
         #expect(menu.menu.item(withTitle: "Model")?.badge?.stringValue == "Sonnet 5.6")
