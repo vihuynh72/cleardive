@@ -9,7 +9,7 @@ import Testing
 
     private func scribe(_ corrections: [String: String] = [:]) -> Scribe {
         let hands = Hands(gate: recorder.gate, output: recorder.take, pointerPlace: { .zero }, isHeld: { false })
-        return Scribe(runner: Runner(gate: recorder.gate, hands: hands, watch: nil), names: SoundAlikes(["Cognee"]) { $0 != "cogni" }, place: field,
+        return Scribe(runner: Runner(gate: recorder.gate, hands: hands, watch: nil), names: { SoundAlikes(["Cognee"]) { !["cogni", "kwin", "quynh"].contains($0) } }, place: field,
                       corrected: { corrections[$0] ?? $0 })
     }
 
@@ -98,5 +98,19 @@ import Testing
         #expect(await soon { wish == "send it" } && field.text == "On my way.")
         try? await Task.sleep(for: .milliseconds(100))
         #expect(field.text == "On my way.")
+    }
+
+    /// Also when they do it after the end.
+    @Test(arguments: [false, true]) func learnsANameThatThePersonPutsRight(isAfterTheEnd: Bool) async {
+        let scribe = scribe()
+        var names: [String] = []
+        scribe.onName = { names.append($0) }
+        scribe.hear("Ask Kwin about it.")
+        #expect(await soon { field.text == "Ask Kwin about it." })
+        if isAfterTheEnd { scribe.stop() }
+        field.change("Kwin", to: "Quynh")
+        if !isAfterTheEnd { scribe.hear("Bye.") }
+        #expect(await soon { names == ["Quynh"] })
+        if !isAfterTheEnd { #expect(await soon { field.text == "Ask Quynh about it. Bye." }) }
     }
 }

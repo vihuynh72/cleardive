@@ -9,6 +9,8 @@ protocol TextPlace: Sendable {
     func select(_ text: String, before kept: String) async -> Bool
     /// Moves the caret behind `kept` once the text in front of that has arrived. False when it does not come.
     func skip(_ kept: String, after text: String) async -> Bool
+    /// All that the field holds that was found last, also when something else has the keyboard by now. Nil for a long text.
+    func text() async -> String?
 }
 
 /// Types what the person dictates into the field that has the keyboard, one sentence after the other.
@@ -27,8 +29,12 @@ final class Scribe {
     var onChange = {}, onTrouble: (String) -> Void = { _ in }
     /// The person has said that it is over, with what they want next, or nothing.
     var onEnd: (_ wish: String) -> Void = { _ in }
+    /// The person has put a name right by hand.
+    var onName: (String) -> Void = { _ in }
+    /// How long after the end it looks for that, in seconds.
+    var patience = 60
 
-    private let runner: Runner, names: SoundAlikes
+    private let runner: Runner, names: () -> SoundAlikes
     private let place: any TextPlace, corrected: (String) async -> String
     private var text = DictatedText()
     /// The last whole sentence as it was said, for the next one may correct it, and when something was typed.
@@ -40,8 +46,9 @@ final class Scribe {
     private var work: Task<Void, Never>?, isOver = false
     /// What was said and is not typed yet.
     private var ahead: [String] = []
+    private var learned: Set<String> = []
 
-    init(runner: Runner, names: SoundAlikes, place: any TextPlace, corrected: @escaping (String) async -> String) {
+    init(runner: Runner, names: @escaping () -> SoundAlikes, place: any TextPlace, corrected: @escaping (String) async -> String) {
         (self.runner, self.names, self.place, self.corrected) = (runner, names, place, corrected)
         // Whoever has not clicked into a field yet should know it before they speak.
         work = Task { waits = await place.field() == nil }
@@ -83,6 +90,18 @@ final class Scribe {
             onTrouble("No field was there for your text. It is on the clipboard now.")
         }
         (isOver, waits, ahead) = (true, false, [])
+        // Most people read their text once it is all there.
+        Task {
+            for _ in 0..<patience where !text.all.isEmpty {
+                try? await Task.sleep(for: .seconds(1))
+                learn(from: await place.text())
+            }
+        }
+    }
+
+    private func learn(from now: String?) {
+        guard let now, !text.all.isEmpty else { return }
+        for name in names().learned(from: text.all, to: now) where learned.insert(name).inserted { onName(name) }
     }
 
     /// The caret may be somewhere else from now on.
@@ -90,7 +109,7 @@ final class Scribe {
 
     private func draft(_ said: String, isInstead: Bool) async {
         // An order counts only once nothing can follow it.
-        let steps = Dictation.steps(in: names.corrected(said))
+        let steps = Dictation.steps(in: names().corrected(said))
         guard steps.count == 1, case .write(var words) = steps[0], let field = await field() else { return }
         // The answer is there when the sentence is over.
         Task { [words] in _ = await tidied(words) }
@@ -101,7 +120,9 @@ final class Scribe {
     }
 
     private func take(_ said: String, isMore: Bool) async {
-        var said = names.corrected(said), isInstead = isMore || hasDraft
+        // Before anything else is typed there.
+        if !text.all.isEmpty { learn(from: await place.field()?.before) }
+        var said = names().corrected(said), isInstead = isMore || hasDraft
         if !isMore, !last.isEmpty, Dictation.mayCorrectTheLast(said) {
             if hasDraft { text.joinTheLastTwo() }
             (said, isInstead) = ("\(last) \(said)", true)

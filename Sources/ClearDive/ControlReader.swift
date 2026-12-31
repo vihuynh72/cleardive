@@ -42,7 +42,7 @@ actor ControlReader: TextPlace {
         kAXSliderRole, kAXToolbarRole, kAXTabGroupRole, kAXDisclosureTriangleRole, "AXLink", "AXWebArea",
     ]
     /// Browsers and apps built on them list their page only after they were asked once.
-    private var asked: Set<pid_t> = []
+    private var asked: [pid_t: ContinuousClock.Instant] = [:]
     /// Those of the last reading, in the same order.
     private var elements: [AXUIElement] = []
     /// The field that was found last.
@@ -92,7 +92,8 @@ actor ControlReader: TextPlace {
 
     /// Asks an app for its page before anybody needs it, because a browser takes about two seconds the first time.
     func wake(_ pid: pid_t) {
-        guard asked.insert(pid).inserted else { return }
+        guard asked[pid] == nil else { return }
+        asked[pid] = .now
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.25)
         AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
@@ -123,15 +124,19 @@ actor ControlReader: TextPlace {
         wake(app.processIdentifier)
         let element = AXUIElementCreateApplication(app.processIdentifier)
         AXUIElementSetMessagingTimeout(element, 0.25)
-        // Some apps draw everything themselves and tell nothing.
-        guard let focus = self.element(element, kAXFocusedUIElementAttribute) else { return Scribe.Field(newLine: "shift+return") }
+        guard let focus = self.element(element, kAXFocusedUIElementAttribute) else {
+            // Some apps draw everything themselves and tell nothing. Others need a moment after they were asked for the first time.
+            let time = asked[app.processIdentifier]?.duration(to: .now) ?? .zero
+            return time < .seconds(3) ? nil : Scribe.Field(newLine: Dictation.newLine(in: app.bundleIdentifier ?? "", title: ""))
+        }
         let role = copy(focus, kAXRoleAttribute) as? String ?? "", subrole = copy(focus, kAXSubroleAttribute) as? String
         let isText = [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole].contains(role) || copy(focus, "AXEditableAncestor") != nil
+        let classes = copy(focus, "AXDOMClassList") as? [String]
         // Word and others have another name for their page. In a browser everything has its right one.
-        guard subrole != kAXSecureTextFieldSubrole, isText || !Self.takesNoText.contains(role) && copy(focus, "AXDOMClassList") == nil else { return nil }
+        guard subrole != kAXSecureTextFieldSubrole, isText || !Self.takesNoText.contains(role) && classes == nil else { return nil }
         self.focus = focus
         let title = self.element(element, kAXFocusedWindowAttribute).flatMap { copy($0, kAXTitleAttribute) as? String }
-        return Scribe.Field(before: before(focus), newLine: Dictation.newLine(in: app.bundleIdentifier ?? "", title: title ?? ""))
+        return Scribe.Field(before: before(focus), newLine: Dictation.newLine(in: app.bundleIdentifier ?? "", title: title ?? "", classes: classes ?? []))
     }
 
     func select(_ text: String, before kept: String) async -> Bool {
@@ -151,6 +156,11 @@ actor ControlReader: TextPlace {
             try? await Task.sleep(for: .milliseconds(5))
         }
         return false
+    }
+
+    func text() -> String? {
+        guard let focus, (copy(focus, kAXNumberOfCharactersAttribute) as? Int) ?? 0 < 20_000 else { return nil }
+        return copy(focus, kAXValueAttribute) as? String
     }
 
     private func select(_ range: CFRange, in field: AXUIElement) async -> Bool {
