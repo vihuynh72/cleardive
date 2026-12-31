@@ -5,19 +5,25 @@ import Testing
 @Suite struct JobTests {
     private typealias Check = Job.Check
 
+    private func plan(_ checks: [(String, String, Check.Kind)], drop: [Int] = [], unchecked: [String] = []) -> JobPlan {
+        JobPlan(checks: checks.map { .init(claim: $0.0, script: $0.1, kind: $0.2) }, assumed: [], unchecked: unchecked, drop: drop)
+    }
+
     /// The project's own tests, two new things, and one that is kept back.
+    private let gallery: [(String, String, Check.Kind)] = [
+        ("The tests pass", "npm test", .keep), ("There is a gallery", "curl -f localhost/gallery", .new),
+        ("It has every photo", "node photos.js", .new), ("Photos open", "node secret.js", .secret),
+    ]
+
     private func job(after tries: Int = 0) -> Job {
         var job = Job(words: "Add a gallery to my site")
-        let checks = [Check(claim: "The tests pass", script: "npm test", kind: .keep), Check(claim: "There is a gallery", script: "curl -f localhost/gallery", kind: .new),
-                      Check(claim: "It has every photo", script: "node photos.js", kind: .new), Check(claim: "Photos open", script: "node secret.js", kind: .secret)]
-        #expect(begin(&job, tried(checks, "+---")))
-        _ = job.firstOrder()
-        for _ in 0..<tries { _ = job.take(tried(job.checks, "+---"), after: WorkReport(did: "Something")) }
+        _ = take(&job, plan(gallery), "+---")
+        for _ in 0..<tries { _ = take(&job, "+---", WorkReport(did: "Something")) }
         return job
     }
 
     // The macro of the tests cannot call something that changes a value.
-    private func begin(_ job: inout Job, _ checks: [Check]) -> Bool { job.begin(with: checks) }
+    private func take(_ job: inout Job, _ plan: JobPlan, _ signs: String) -> Job.Next { job.take(plan, tried(job.checks(with: plan), signs)) }
     private func take(_ job: inout Job, _ signs: String, _ report: WorkReport = WorkReport()) -> Job.Next {
         job.take(tried(job.checks, signs), after: report)
     }
@@ -31,22 +37,30 @@ import Testing
         }
     }
 
-    @Test func aCheckThatSaysTheWrongThingBeforeTheWorkIsLeftOut() {
+    /// The first time they go back. What cannot be used the second time either is not left out without a word.
+    @Test func aCheckThatSaysTheWrongThingBeforeTheWorkCountsForNothing() throws {
         var job = Job(words: "x")
-        let checks = [Check(claim: "a", script: "", kind: .keep), Check(claim: "b", script: "", kind: .keep),
-                      Check(claim: "c", script: "", kind: .new), Check(claim: "d", script: "", kind: .secret)]
-        #expect(begin(&job, tried(checks, "+-+-")) && job.checks.map(\.claim) == ["a", "d"])
+        let odd = plan([("a", "", .keep), ("b", "", .keep), ("c", "", .new), ("d", "", .secret)], unchecked: ["How it looks"])
+        let text = try #require(job.corrections(to: odd, tried(job.checks(with: odd), "+-+-")))
+        #expect(text.contains("\"b\" is there to stay true, but it fails now. It printed:\n    b is wrong") && text.contains("\"c\" is new, but it passes already"))
+        #expect(!text.contains("\"a\"") && !text.contains("\"d\"") && job.corrections(to: odd, tried(job.checks(with: odd), "++--")) == nil)
+        guard case .order(_, saves: false) = take(&job, odd, "+-+-") else { Issue.record("no order"); return }
+        #expect(job.checks.map(\.claim) == ["a", "d"] && job.unchecked == ["How it looks", "b", "c"])
+
         // Everything is true already, so there is nothing to work for.
-        #expect(!begin(&job, tried(checks, "++++")))
+        var other = Job(words: "x")
+        #expect(other.corrections(to: plan([("a", "", .keep)]), tried([Check(claim: "a", script: "", kind: .keep)], "+"))?.contains("None of them is new") == true)
+        #expect(take(&other, odd, "++++") == .end(saves: false) && other.state == .stuck("I found no way to check when this is done."))
     }
 
     @Test func theFirstOrderSaysAllButTheSecrets() {
-        var job = job()
-        let order = job.firstOrder()
-        for part in ["Add a gallery to my site", "npm test", "node photos.js", "There are 1 more", "Begin with this one: There is a gallery"] {
+        var job = Job(words: "Add a gallery to my site")
+        guard case .order(let order, _) = take(&job, plan(gallery), "+---") else { Issue.record("no order"); return }
+        for part in ["Add a gallery to my site", "npm test", "node photos.js", "There are 1 more", "Begin with this one: There is a gallery",
+                     "1. The tests pass (true already"] {
             #expect(order.contains(part), "\(part)")
         }
-        #expect(!order.contains("secret.js") && !order.contains("Photos open"))
+        #expect(!order.contains("secret.js") && !order.contains("Photos open") && !order.contains("Others have worked"))
     }
 
     @Test func savesEveryStepForward() {
@@ -66,6 +80,29 @@ import Testing
             Issue.record("believed"); return
         }
         #expect(order.contains("There is a gallery is wrong") && job.state == .working)
+    }
+
+    /// One that can never pass would cost all attempts, and the work would look unfinished for ever.
+    @Test func somebodyElseLooksAtACheckThatIsSaidToBeWrong() {
+        var job = job()
+        _ = take(&job, "++--")
+        let stuck = WorkReport(did: "Added photos", next: "Check 3 looks for fotos.js", state: .stuck)
+        guard case .ask(let question, saves: false) = take(&job, "++--", stuck) else { Issue.record("nobody looked"); return }
+        #expect(question.contains("Check 3 looks for fotos.js") && question.contains("3. It has every photo (fails)\n    node photos.js"))
+        // With the better one all is well.
+        #expect(take(&job, plan([("It has every photo", "node all.js", .new)], drop: [3]), "++++") == .end(saves: true) && job.state == .done)
+        #expect(job.checks.map(\.script) == ["npm test", "curl -f localhost/gallery", "node secret.js", "node all.js"])
+
+        // Whoever says so again and again is heard twice.
+        var other = self.job(), questions = 0
+        for _ in 0..<5 {
+            if case .ask = take(&other, "+---", stuck) {
+                questions += 1
+                guard case .order(let order, saves: false) = take(&other, plan([]), "+---") else { Issue.record("no order"); return }
+                #expect(order.contains("Others have worked"))
+            }
+        }
+        #expect(questions == 2 && other.state == .working)
     }
 
     @Test func nothingMayBreakOnTheWay() {
@@ -100,8 +137,7 @@ import Testing
     /// Two that break each other in turn would go on for ever.
     @Test func hasAnEndInAnyCase() {
         var job = Job(words: "x"), rounds = 0
-        #expect(begin(&job, (0..<100).map { Check(claim: "\($0)", script: "", kind: .new) }))
-        _ = job.firstOrder()
+        _ = take(&job, plan((0..<100).map { ("\($0)", "", .new) }), String(repeating: "-", count: 100))
         while job.state == .working, rounds < 1000 {
             rounds += 1
             _ = take(&job, String(repeating: "+", count: rounds) + String(repeating: "-", count: 100 - rounds))
@@ -109,9 +145,13 @@ import Testing
         #expect(rounds == Job.mostOrders)
     }
 
-    @Test func survivesARestart() throws {
+    /// The app can be updated while a job goes on, so it has to read what an older one has written.
+    @Test func survivesARestartAndAnUpdate() throws {
         var job = job(after: 1)
         job.state = .stuck("Not done: x")
         #expect(try JSONDecoder().decode(Job.self, from: JSONEncoder().encode(job)) == job)
+        let old = #"{"words":"x","checks":[],"assumed":[],"state":{"planning":{}},"tries":0,"orders":0}"#
+        #expect(try JSONDecoder().decode(Job.self, from: Data(old.utf8)) == Job(words: "x"))
+        #expect((try? JSONSerialization.jsonObject(with: Data(JobPlan.schema.utf8))) != nil)
     }
 }

@@ -105,6 +105,7 @@ import Testing
         #expect(try runner(.planning, passing: 0, of: 0).row == .init(name: "personal-website", now: "planning", done: 0, all: 0))
         #expect(try runner(.working, passing: 6, of: 14).row == .init(name: "personal-website", now: "The contact form sends mail 7", done: 6, all: 14))
         #expect(try runner(.stuck("Not done: the last one"), passing: 9, of: 14).row.isStuck)
+        #expect(try runner(.planning, passing: 14, of: 14).row.now == "a second look")
         #expect(try runner(.done, passing: 14, of: 14).result == .did("personal-website is done", proof: "14 of 14 checks pass", took: 11460))
         #expect(try runner(.stuck("Not done: the last one"), passing: 9, of: 14).result == .trouble("personal-website is stuck. Not done: the last one", after: 11460))
     }

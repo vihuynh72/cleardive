@@ -54,9 +54,10 @@ import Testing
 
     @Test func bringsTheResultHomeAsABranch() async throws {
         try await copy.make()
-        #expect(try await !copy.commit("Nothing"))
+        try await copy.keep("Nothing")
+        #expect(await copy.bringHome() == .there(0))
         try write("done\n", "a.txt", in: copy.folder)
-        #expect(try await copy.commit("Say it's done"))
+        try await copy.keep("Say it's done")
         try write("broken\n", "a.txt", in: copy.folder)
         try write("rest\n", "left.txt", in: copy.folder)
         try await copy.undo()
@@ -66,7 +67,7 @@ import Testing
         #expect(!has("left.txt") && has("node_modules/x/index.js"))
         // It can come home more than once.
         try write("more\n", "a.txt", in: copy.folder)
-        #expect(try await copy.commit("More"))
+        try await copy.keep("More")
         #expect(await copy.bringHome() == .there(2))
     }
 
@@ -74,13 +75,13 @@ import Testing
     @Test func neverOverwritesWhatThePersonHasDoneOnTheBranch() async throws {
         try await copy.make()
         try write("done\n", "a.txt", in: copy.folder)
-        #expect(try await copy.commit("Done"))
+        try await copy.keep("Done")
         #expect(await copy.bringHome() == .there(1))
         await run("git switch -q clear-dive/test", in: project)
         try write("more\n", "a.txt", in: copy.folder)
         // As a git leaves it that was ended in the middle.
         try write("", ".git/index.lock", in: copy.folder)
-        #expect(try await copy.commit("More"))
+        try await copy.keep("More")
         #expect(await copy.bringHome() == .waits)
         await run("echo mine > mine.txt && git add . && git commit -q -m Mine && git switch -q main", in: project)
         #expect(await copy.bringHome() == .parted)
@@ -94,14 +95,14 @@ import Testing
         try await copy.make()
         for text in ["one\n", "two\n"] {
             try write(text, "index.html", in: copy.folder)
-            #expect(try await copy.commit("More"))
+            try await copy.keep("More")
             _ = await copy.bringHome()
             #expect(try String(contentsOf: new.appending(path: "index.html"), encoding: .utf8) == text)
         }
         // From here on it is theirs.
         try write("mine\n", "index.html", in: new)
         try write("three\n", "index.html", in: copy.folder)
-        #expect(try await copy.commit("Even more"))
+        try await copy.keep("Even more")
         #expect(await copy.bringHome() == .there(1))
         #expect(try String(contentsOf: new.appending(path: "index.html"), encoding: .utf8) == "mine\n")
     }
@@ -116,7 +117,7 @@ import Testing
         try write("#!/bin/sh\ntouch \"\(trap)\"\n", ".git/hooks/pre-commit", in: copy.folder)
         await run("chmod +x .git/hooks/pre-commit", in: copy.folder)
         try write("done\n", "a.txt", in: copy.folder)
-        #expect(try await copy.commit("Done"))
+        try await copy.keep("Done")
         _ = await copy.bringHome()
         #expect(!FileManager.default.fileExists(atPath: trap))
     }

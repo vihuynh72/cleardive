@@ -24,6 +24,8 @@ final class JobRunner {
         var order: String?
         /// What it cannot go on without, such as "space on this Mac".
         var waitsFor: String?
+        /// Whether the first checks were sent back once, because they said something else than they should.
+        var isCorrected: Bool?
         /// How many commits the branch in the project is ahead.
         var commits = 0
         /// Whether the last ones are only in the copy, because git leaves a branch alone that the person is looking at.
@@ -38,8 +40,8 @@ final class JobRunner {
         var path: @Sendable () -> String = { Shell.path }
         /// For the work itself, and for the question what has to be true in the end and for a last attempt.
         var worker = (model: "claude-sonnet-5-6", effort: "medium"), strong = (model: "claude-opus-5-6", effort: "high")
-        /// How long one check may take.
-        var limit = Duration.seconds(180)
+        /// How long one check may take. A command of the session gets no more either.
+        var limit = Duration.seconds(600)
         var glance = Duration.milliseconds(500)
         /// A command can run for ten minutes without a word. After more than that nothing comes any more.
         var patience = Duration.seconds(900)
@@ -72,8 +74,11 @@ final class JobRunner {
     }
     /// Each session has its own pipe and its own output, so that nothing of an earlier one is read again.
     private var session: WorkSession {
-        WorkSession(folder: folder.appending(path: record.session), copy: copy.folder, id: record.session)
+        WorkSession(folder: folder.appending(path: record.session), copy: isAsking ? glass : copy.folder, id: record.session)
     }
+    /// Somebody who does not do the work is asked something. They get a copy of the copy.
+    private var isAsking: Bool { record.job.state == .planning }
+    private var glass: URL { folder.appending(path: "look/\(record.project.lastPathComponent)") }
     /// The Mac must not fall asleep because nobody touches it. But it may while there is nothing to do but wait.
     private var awake: NSObjectProtocol? {
         didSet { if let oldValue { ProcessInfo.processInfo.endActivity(oldValue) } }
@@ -135,10 +140,16 @@ final class JobRunner {
         // Their shell can take a second to answer, and nobody is to wait for it.
         programs = await Task.detached { [parts] in parts.path() }.value
         do {
-            if record.job.state == .planning { try await plan() }
-            // The app was closed while it ran the checks.
-            if !record.isWaiting { try await next(after: WorkAnswer()) }
-            while !isOver { try await next(after: answer()) }
+            if !FileManager.default.fileExists(atPath: copy.folder.path) {
+                doing = "Copying the project"
+                try await copy.make()
+            }
+            if record.job.checks.isEmpty, !record.isWaiting { give(JobPlan.order(for: record.job.words), for: record.job, isNew: true) }
+            while !isOver {
+                // Without an order, the app was closed while it ran the checks.
+                let answer = record.isWaiting ? try await answer() : WorkAnswer()
+                try await isAsking ? take(plan: answer) : next(after: answer)
+            }
         } catch {
             // When the app quits, whatever it is running ends too, and that is no failure.
             if !Task.isCancelled { await finish(.stuck(error.localizedDescription)) }
@@ -161,55 +172,50 @@ final class JobRunner {
         start()
     }
 
-    /// Finds out how to tell that the work is done.
-    private func plan() async throws {
-        if !FileManager.default.fileExists(atPath: copy.folder.path) {
-            doing = "Copying the project"
-            try await copy.make()
+    /// Takes what somebody has found out who only looked: what has to be true.
+    private func take(plan answer: WorkAnswer) async throws {
+        guard let plan = answer.read(JobPlan.self) else { throw WorkCopy.Failure(errorDescription: "There is no plan.") }
+        doing = "Trying the checks"
+        let checks = await tried(record.job.checks(with: plan))
+        try Task.checkCancellation()
+        if record.isCorrected != true, let words = record.job.corrections(to: plan, checks) {
+            record.isCorrected = true
+            return give(words, for: record.job)
         }
-        if !record.isWaiting { order(JobPlan.order(for: record.job.words)) }
-        for _ in 1...2 {
-            let answer = try await answer()
-            guard let plan = answer.read(JobPlan.self) else { throw WorkCopy.Failure(errorDescription: answer.trouble ?? "There is no plan.") }
-            doing = "Trying the checks"
-            let checks = await tried(plan.checks.map { Job.Check(claim: $0.claim, script: $0.script, kind: $0.kind) })
-            try Task.checkCancellation()
-            // Whoever planned was only meant to look.
-            try await copy.undo()
-            record.job.assumed = plan.assumed
-            if record.job.begin(with: checks) { return begin(record.job.firstOrder(), isStrong: false) }
-            order(JobPlan.again)
-        }
-        throw WorkCopy.Failure(errorDescription: "I found no way to check when this is done.")
+        var job = record.job
+        let next = job.take(plan, checks)
+        try await carryOut(next, job)
     }
 
     private func next(after answer: WorkAnswer) async throws {
         doing = "Running the checks"
-        let checks = await tried(record.job.checks), report = answer.read(WorkReport.self) ?? WorkReport()
+        let checks = await tried(record.job.checks, all: false), report = answer.read(WorkReport.self) ?? WorkReport()
         try Task.checkCancellation()
-        // It counts only once all is saved, because the app can be closed at any moment.
         var job = record.job
-        switch job.take(checks, after: report) {
-        case .order(let words, let saves):
-            if saves { try await keep(report) }
-            record.job = job
-            order(words)
-        case .startAfresh(let words):
-            try await copy.undo()
-            record.job = job
-            begin(words, isStrong: true)
-        case .end(let saves):
-            if saves { try await keep(report) } else { try await copy.undo() }
-            let state = job.state
-            job.state = .working
-            record.job = job
-            await finish(state)
-        }
+        let next = job.take(checks, after: report)
+        try await carryOut(next, job, did: report.did)
     }
 
-    private func keep(_ report: WorkReport) async throws {
-        let what = report.did.split(separator: "\n").first.map(String.init) ?? "Go a step further"
-        if try await copy.commit(what) { await bringHome() }
+    /// The job counts as it is now only once all is saved, because the app can be closed at any moment.
+    private func carryOut(_ next: Job.Next, _ job: Job, did: String = "") async throws {
+        switch next {
+        case .order(_, true), .ask(_, true), .end(true):
+            try await copy.keep(did.split(separator: "\n").first.map(String.init) ?? "Go a step further")
+            await bringHome()
+        default: break
+        }
+        switch next {
+        // Whoever has only looked does not do the work.
+        case .order(let words, _): give(words, for: job, isNew: isAsking)
+        case .ask(let words, _): give(words, for: job, isNew: true)
+        case .startAfresh(let words):
+            try await copy.undo()
+            give(words, for: job, isNew: true, isStrong: true)
+        case .end:
+            record.job = job
+            record.job.state = .working
+            await finish(job.state)
+        }
     }
 
     private func bringHome() async {
@@ -238,10 +244,13 @@ final class JobRunner {
         tidyUp()
     }
 
-    /// One after the other, because two that start the same server would get in each other's way.
-    private func tried(_ checks: [Job.Check]) async -> [Job.Check] {
+    /// One after the other, because two that start the same server would get in each other's way. Those that are still open come
+    /// first. When none of them has come true, there is nothing to save, and without `all` the others are not run.
+    private func tried(_ checks: [Job.Check], all: Bool = true) async -> [Job.Check] {
+        let open = checks.indices.filter { !checks[$0].passes }, others = checks.indices.filter { checks[$0].passes }
         var checks = checks
-        for i in checks.indices where !Task.isCancelled {
+        for i in open + others where !Task.isCancelled {
+            if !all, checks[i].passes, !open.contains(where: { checks[$0].passes }) { break }
             let run = { [copy, path, parts] in await Shell.run(checks[i].script, in: copy.folder, fence: .init(folders: [copy.folder]), path: path, limit: parts.limit) }
             var outcome = await run()
             // An old test can fail by accident, for one because the Mac is busy. So what was true has to fail twice.
@@ -254,21 +263,23 @@ final class JobRunner {
 
     // MARK: - The session
 
-    /// A new conversation. The order has to say all that somebody needs who was not there before.
-    private func begin(_ words: String, isStrong: Bool) {
-        (record.session, record.place, record.isStrong) = (UUID().uuidString.lowercased(), 0, isStrong)
-        order(words)
+    /// Writes an order down, and `answer` gives it. So it makes no difference whether the app is closed in between. A new
+    /// conversation has to be told all that somebody needs who was not there before.
+    private func give(_ words: String, for job: Job, isNew: Bool = false, isStrong: Bool = false) {
+        var next = record
+        (next.job, next.order, next.isWaiting) = (job, words, true)
+        if isNew { (next.session, next.place, next.isStrong) = (UUID().uuidString.lowercased(), 0, isStrong) }
+        record = next
+        if isNew { try? FileManager.default.removeItem(at: glass) }
     }
 
-    /// It is written down first, and `answer` gives it. So it makes no difference whether the app was closed in between.
-    private func order(_ words: String) { (record.order, record.isWaiting) = (words, true) }
-
-    private func open() throws {
+    private func open() async throws {
         guard let program = parts.program() else { throw WorkCopy.Failure(errorDescription: "Claude Code is not installed") }
-        let isPlan = record.job.state == .planning, engine = isPlan || record.isStrong ? parts.strong : parts.worker
+        if isAsking, !FileManager.default.fileExists(atPath: glass.path) { try await copy.look(in: glass) }
+        let engine = isAsking || record.isStrong ? parts.strong : parts.worker
         // One that has written something has begun, and Claude Code begins none twice.
         try session.start(program, model: engine.model, effort: engine.effort, name: "Clear Dive: \(record.project.lastPathComponent)",
-                          schema: isPlan ? JobPlan.schema : WorkReport.schema, tools: isPlan ? "Bash,Read" : "Bash,Read,Edit,Write",
+                          schema: isAsking ? JobPlan.schema : WorkReport.schema, tools: isAsking ? "Bash,Read" : "Bash,Read,Edit,Write",
                           resumes: record.place > 0, path: path)
     }
 
@@ -291,7 +302,7 @@ final class JobRunner {
             try await rest()
             var trouble: String?
             if !isOut {
-                do { try open() } catch { trouble = error.localizedDescription }
+                do { try await open() } catch { trouble = error.localizedDescription }
                 session.order(words)
                 (isOut, hasBegun, heard) = (true, false, .now)
             }
@@ -310,7 +321,8 @@ final class JobRunner {
                 case .ended(let answer):
                     guard let why = answer.trouble else {
                         await close()
-                        (record.isWaiting, record.waitsFor) = (false, nil)
+                        // Checks can be run again. What somebody has found out would be lost with the app.
+                        (record.isWaiting, record.waitsFor) = (isAsking, nil)
                         return answer
                     }
                     trouble = why

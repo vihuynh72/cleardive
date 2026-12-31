@@ -29,7 +29,7 @@ public struct WorkReport: Codable, Equatable, Sendable {
         {"type":"object","additionalProperties":false,"required":["did","state","next"],"properties":{\
         "did":{"type":"string","description":"What you did, in at most 15 words"},\
         "state":{"type":"string","enum":["done","more","stuck"],"description":"done: the order is carried out. \
-        more: work is left. stuck: you cannot go on alone"},\
+        more: work is left. stuck: a check is wrong, or you cannot go on alone"},\
         "next":{"type":"string","description":"The next step, or what keeps you from going on. Empty when done"}}}
         """
 }
