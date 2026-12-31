@@ -9,7 +9,7 @@ final class Conversation {
     private lazy var listener = Listener { [weak self] in await self?.isOver($0, $1) ?? false }
     private let second = SecondOpinion()
     private let commands: CommandRunner
-    private let claude = ClaudePlan(model: "claude-sonnet-5-6", effort: "low", system: Prompt.system)
+    private let engines: Engines
     private var assistant: Assistant!
     private let recordings = Recordings()
     private var sentence = SentenceReader()
@@ -25,15 +25,18 @@ final class Conversation {
     private var fading: Task<Void, Error>?
     private var unloading: Task<Void, Never>?
 
-    init(notch: NotchModel, setup: SetupGuide) {
+    init(notch: NotchModel, setup: SetupGuide, engines: Engines) {
         self.notch = notch
         self.setup = setup
+        self.engines = engines
         let escape = Relay()
         let runner = Runner(onEscape: { escape.act() })
         commands = CommandRunner(runner: runner)
-        assistant = Assistant(desk: MacDesk(runner: runner, apps: commands.apps), source: { [claude] in claude }) { [weak self] in
-            self?.show($0, for: $1)
-        }
+        let desk = MacDesk(runner: runner, apps: commands.apps)
+        assistant = Assistant(desk: desk, source: {
+            desk.showsScreen = engines.maySeeScreen
+            return engines.source
+        }) { [weak self] in self?.show($0, for: $1) }
         escape.act = { [weak self] in self?.assistant.stop() }
         notch.level = { [meter = listener.meter] in meter.level(at: $0) }
         Task { for await event in listener.events { take(event) } }
@@ -67,6 +70,7 @@ final class Conversation {
         isOpen = true
         unloading?.cancel()
         commands.apps.refresh()
+        Task { await engines.refresh() }
         show(.loading(1))
         Task { [check] in
             await second.prepare(hints: hints)
@@ -79,7 +83,7 @@ final class Conversation {
         }
     }
 
-    private var hints: [String] { ReadAloud.commands.map(\.say) + commands.apps.all }
+    private var hints: [String] { ReadAloud.commands.map(\.say) + commands.apps.all + engines.all.map { "Switch to \($0.name)" } }
 
     func close() { close(showing: .asleep) }
 
@@ -140,7 +144,7 @@ final class Conversation {
     }
 
     private func understand(_ heard: Heard, _ sound: [Float]) async -> Meaning {
-        func match(_ text: String) -> Command? { CommandMatcher.match(text, isApp: commands.apps.has) }
+        func match(_ text: String) -> Command? { CommandMatcher.match(text, isApp: commands.apps.has) { engines.named($0) != nil } }
         let one = match(heard.text), two = match(heard.other)
         guard one == nil, two == nil, asksForAnApp(heard.text), let third = await second.text(of: sound),
               SentenceReader.areAlike(heard.text, third) else { return Meaning(heard: heard, command: .agreed(one, two)) }
@@ -193,6 +197,7 @@ final class Conversation {
     private func carryOut(_ command: Command) {
         if command == .stop { assistant.stop() }
         latest += 1
+        if case .model(let name) = command { return switchModel(to: name) }
         let mine = latest
         let done = command == .stop ? NotchState.stopped : .did(commands.summary(of: command))
         show(done)
@@ -207,6 +212,13 @@ final class Conversation {
             }
             if mine == latest, isOpen { show(end, for: .seconds(1.5)) }
         }
+    }
+
+    /// What is going on keeps its model. The next request gets the new one.
+    private func switchModel(to name: String) {
+        guard let engine = engines.named(name) else { return }
+        do { try engines.choose(engine) } catch { return show(.trouble(error.localizedDescription), for: .seconds(6)) }
+        show(.did(Command.model(engine.name).summary), for: .seconds(1.5))
     }
 
     /// What the notch shows while nothing is going on.

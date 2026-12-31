@@ -3,9 +3,10 @@ import Foundation
 /// Turns what the speech recogniser wrote into a command. Only a whole sentence can match,
 /// and anything in doubt is nothing.
 public enum CommandMatcher {
-    /// `isApp` says whether a name, as it was heard, is an app on this Mac.
-    public static func match(_ text: String, isApp: (String) -> Bool) -> Command? {
-        read(words(in: text), isApp: isApp)?.command
+    /// `isApp` says whether a name, as it was heard, is an app on this Mac, and `isModel` whether it is an AI model.
+    public static func match(_ text: String, isApp: (String) -> Bool, isModel: (String) -> Bool = { _ in false }) -> Command? {
+        let said = words(in: text)
+        return read(said, isApp: isApp)?.command ?? model(said, isModel: isModel)
     }
 
     /// Whether the text is already a command that can run before the sentence is over.
@@ -259,6 +260,18 @@ public enum CommandMatcher {
         let starts = name.first?.plain == "the" ? [name, name.dropFirst()] : [name]
         let names = starts + starts.filter { $0.last?.plain == "app" }.map { $0.dropLast() }
         return names.compactMap(heard).first(where: isApp).map { Reading(command: .open($0), isClosed: false) }
+    }
+
+    private static let modelVerbs = Set(["use", "try", "go back to"] + ["switch", "change", "set"].flatMap { verb in
+        ["to", "back to", "over to", "model to", "the model to", "the model back to"].map { "\(verb) \($0)" }
+    })
+
+    /// Comes after the apps, so that "switch to Cursor" stays one.
+    private static func model(_ said: Words, isModel: (String) -> Bool) -> Command? {
+        let asked = trimmed(trimmed(said, start: openers.union(["lets"])), end: closers.union(["instead"]))
+        guard let n = [5, 4, 3, 2, 1].first(where: { modelVerbs.contains(phrase(asked.prefix($0))) }),
+              let name = heard(asked.dropFirst(n)), isModel(name) else { return nil }
+        return .model(name)
     }
 
     /// The words as they stand in the text.

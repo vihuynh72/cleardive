@@ -115,6 +115,21 @@ private let spoken: [(Command?, [String])] = [
         #expect(CommandMatcher.match(text) { _ in true } == nil)
     }
 
+    @Test(arguments: [
+        ("Opus 5.6", ["Switch back to Opus.", "Okay, change the model to Opus, please.", "Let's use Opus 5.6.", "Use Opus 56", "Use Op. 56",
+                      "Switch model to Opus", "Set the model to Opus", "go back to Opus", "Can you use the Opus model instead?"]),
+        ("GPT-6 Luna", ["Switch to GPT", "use Open AI", "Switch to GPT-6 Lunar."]), ("Sonnet 5.5", ["Switch to the 5.51."]),
+        (nil, ["switch to Notes", "use the first one", "go to the plan", "go back to 55", "use Opus to write a poem", "Opus"]),
+    ] as [(String?, [String])])
+    func switchesTheModelAfterTheApps(model: String?, spoken: [String]) {
+        let engines = Engine.claude(.claudePlan) + Engine.openAI
+        for said in spoken {
+            let command = CommandMatcher.match(said, isApp: isApp) { Engine.named($0, in: engines) != nil }
+            let name = if case .model(let name) = command { Engine.named(name, in: engines)?.name } else { String?.none }
+            #expect(name == model, "\"\(said)\"")
+        }
+    }
+
     @Test func ignoresMoreThanThirtyWords() {
         let stops = Array(repeating: "stop", count: 31)
         #expect(CommandMatcher.match(stops.dropLast().joined(separator: " "), isApp: isApp) == .stop)

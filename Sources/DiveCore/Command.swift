@@ -31,6 +31,8 @@ public enum Command: Equatable, Sendable {
     /// 0 to 100.
     case volume(Int)
     case mute, unmute
+    /// An AI model, by the name that was heard.
+    case model(String)
 
     /// What a sentence means that two recognizers have heard. The first one counts, and the second one helps where
     /// it understood nothing. On a single letter they have to agree, because an E for a T presses the wrong key.
