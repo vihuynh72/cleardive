@@ -119,7 +119,7 @@ final class Conversation {
     }
 
     private var hints: [String] {
-        ReadAloud.commands.map(\.say) + commands.apps.all + parts.vocabulary.all + engines.all.map { "Switch to \($0.name)" }
+        ReadAloud.commands.map(\.say) + commands.apps.all + Site.all.map(\.name) + parts.vocabulary.all + engines.all.map { "Switch to \($0.name)" }
     }
 
     func close() { close(showing: .asleep) }
@@ -192,8 +192,11 @@ final class Conversation {
         let command: Command?
     }
 
+    private func match(_ text: String) -> Command? {
+        CommandMatcher.match(text, isApp: commands.apps.has) { engines.named($0) != nil }
+    }
+
     private func understand(_ heard: Heard, _ sound: [Float]) async -> Meaning {
-        func match(_ text: String) -> Command? { CommandMatcher.match(text, isApp: commands.apps.has) { engines.named($0) != nil } }
         let one = match(heard.text), two = match(heard.other)
         guard one == nil, two == nil, asksForAnApp(heard.text), let third = await secondOpinion(on: sound),
               SentenceReader.areAlike(heard.text, third) else { return Meaning(heard: heard, command: .agreed(one, two)) }
@@ -212,7 +215,7 @@ final class Conversation {
 
     /// Unusual names are the one thing that Apple's recognizer is better at, because it can be told which ones there are.
     private func asksForAnApp(_ text: String) -> Bool {
-        let text = text.lowercased()
+        let text = CommandMatcher.request(in: text).lowercased()
         return ["open ", "launch ", "start ", "switch to ", "go to "].contains(where: text.hasPrefix) && text.split(separator: " ").count <= 5
     }
 
@@ -222,19 +225,27 @@ final class Conversation {
         if sentence.isDone { return true }
         let meaning = await understand(heard, sound)
         self.meaning = meaning
-        if meaning.command == nil, check == nil, isOpen { assistant.guess(heard) }
+        if meaning.command == nil, check == nil, isOpen, !Self.isNothing(heard) { assistant.guess(heard) }
         return meaning.command != nil
     }
+
+    /// Whether it is no more than an "okay" or a "hmm".
+    private static func isNothing(_ heard: Heard) -> Bool { CommandMatcher.request(in: heard.text).isEmpty }
 
     private func hear(_ meaning: Meaning, _ sound: [Float], isMore: Bool) {
         let heard = meaning.heard
         if let check { return hear(meaning, sound, in: check) }
         let reading = sentence.hear(heard.text, isOver: true, isApp: commands.apps.has)
+        // It must not interrupt the work, but it can be the answer to a question.
+        let isNothing = Self.isNothing(heard) && !isMore && !assistant.isAsking && meaning.command == nil
         keep(sound, [heard.text, heard.other],
-             reading == .done ? "done early" : meaning.command.map(commands.summary) ?? "asked the model")
+             reading == .done ? "done early" : isNothing ? "nothing" : meaning.command.map(commands.summary) ?? "asked the model")
         if reading == .done { return }
+        if isNothing { return assistant.isWorking ? () : assistant.stop() }
         // "Scroll down a bit and open the second story": the first half is done.
-        if case .rest(let words) = reading { return assistant.hear(Heard(text: words, other: "")) }
+        if case .rest(let words) = reading {
+            return match(words).map(carryOut) ?? assistant.hear(Heard(text: words, other: ""))
+        }
         // What became of its beginning is with the model by now, so the whole goes there too. And "top" or "down" can be
         // the answer to its question.
         if let command = meaning.command, !isMore, command == .stop || !assistant.isAsking {

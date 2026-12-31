@@ -15,6 +15,12 @@ public enum CommandMatcher {
         read(words(in: text), isApp: isApp)?.isClosed == true
     }
 
+    /// What somebody asks for, without the small words around it, as in "Okay, open the comments, please". Empty when
+    /// there is nothing else.
+    public static func request(in text: String) -> String {
+        heard(trimmed(words(in: text, most: .max), start: fillers, end: fillers)) ?? ""
+    }
+
     private struct Reading {
         let command: Command
         /// Nothing that people usually say next would turn it into something else.
@@ -31,6 +37,8 @@ public enum CommandMatcher {
         }
         let asked = onlyOnce(trimmed(words, end: closers))
         return phrases[phrase(asked)] ?? chord(asked) ?? app(asked, isApp: isApp)
+            // Only now, because "undo" is often heard as "and do".
+            ?? (words.first?.plain == "and" ? read(words.dropFirst(), isApp: isApp) : nil)
     }
 
     // MARK: - Tidying
@@ -47,18 +55,20 @@ public enum CommandMatcher {
 
     private static let spellings = ["scrolled": "scroll", "scrolling": "scroll", "scrolls": "scroll",
                                     "tabs": "tab", "tap": "tab"]
-    private static let noises: Set = ["um", "uh", "erm", "hmm", "please", "okay", "ok"]
-    private static let openers: Set = ["now", "just", "hey", "so", "no", "oh", "yes", "yeah", "yep", "actually",
-                                       "alright", "all right", "can you", "could you", "would you", "will you"]
-    private static let closers: Set = ["now", "right now", "for now", "for me", "thanks", "thank you"]
+    private static let noises: Set = ["um", "uh", "erm", "hmm", "mm", "mhm", "huh", "please", "okay", "ok"]
+    private static let openers: Set = ["now", "just", "hey", "so", "no", "oh", "yes", "yeah", "yep", "actually", "then", "also",
+                                       "well", "alright", "all right", "go ahead", "can you", "could you", "would you", "will you"]
+    private static let closers: Set = ["now", "right now", "for now", "for me", "again", "too", "thanks", "thank you"]
+    /// What asks for nothing by itself. A "no" does, because it can mean that something is going wrong.
+    private static let fillers = openers.union(closers).union(["and"]).subtracting(["no"])
     /// What may stand around a stop. "for me" may not, because "wait for me" is not a stop.
     private static let stopFillers = openers.union(closers).subtracting(["for me"])
         .union(["and", "here", "there", "right here", "right there"])
 
-    private static func words(in text: String) -> Words {
-        // No command is longer than 30 words, and a long dictation must not take time.
-        let pieces = text.split(maxSplits: 30, whereSeparator: \.isWhitespace)
-        return pieces.count > 30 ? [] : pieces.flatMap(words(of:))[...]
+    /// None for a text that is too long. No command has more than 30 words, and a long dictation must not take time.
+    private static func words(in text: String, most: Int = 30) -> Words {
+        let pieces = text.split(maxSplits: most, whereSeparator: \.isWhitespace)
+        return pieces.count > most ? [] : pieces.flatMap(words(of:))[...]
     }
 
     private static func words(of piece: Substring) -> [Word] {
@@ -178,6 +188,12 @@ public enum CommandMatcher {
         add(.redo, "redo|re do|redo that|redo it")
         add(.press("return"), "enter|return")
         add(.press("escape"), "escape")
+        add(.press("cmd+r"), "refresh|reload|refresh the page|reload the page|refresh this page|reload this page")
+        add(.press("cmd+c"), "copy|copy it|copy that|copy this")
+        add(.press("cmd+v"), "paste|paste it|paste that|paste it here")
+        add(.press("cmd+a"), "select all|select everything")
+        add(.press("cmd+="), "zoom in")
+        add(.press("cmd+-"), "zoom out")
 
         add(.playPause, "play|pause|play pause|play or pause|resume|play it|pause it|stop playing")
         for thing in ["video", "the video", "music", "the music"] {

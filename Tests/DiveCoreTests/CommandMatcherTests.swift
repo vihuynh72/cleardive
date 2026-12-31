@@ -22,7 +22,8 @@ private let spoken: [(Command?, [String])] = [
                                "scrolling down", "school down", "scroll, uh, down", "yeah scroll down",
                                "can you scroll down", "um, can you scroll down please?", "scroll down right now",
                                "Could you just scroll down for me?", "scroll down for me now",
-                               "scroll down scroll down", "scroll down, okay, scroll down"]),
+                               "scroll down scroll down", "scroll down, okay, scroll down", "and scroll down",
+                               "scroll down again"]),
     (.scroll(.up, .normal), ["scroll up", "Up.", "go up", "okay now scroll up"]),
     (.scroll(.left, .normal), ["scroll left"]), (.scroll(.right, .normal), ["scroll right"]),
     (.scroll(.down, .bit), ["scroll down a bit", "scroll down a little", "down a bit", "scroll a bit down"]),
@@ -34,7 +35,8 @@ private let spoken: [(Command?, [String])] = [
     (.top, ["top", "to the top", "go to the top", "Scroll to the top.", "jump to top", "Back to the top."]),
     (.bottom, ["bottom", "to the bottom", "go to the bottom"]),
     (.open("Safari"), ["open Safari", "Open Safari.", "Can you open Safari, please?", "open Safari open Safari",
-                       "launch Safari", "open up Safari", "open the Safari app", "open Safari right now"]),
+                       "launch Safari", "open up Safari", "open the Safari app", "open Safari right now", "Then open Safari.",
+                       "And then open Safari.", "Okay, go ahead and open Safari.", "Also, open Safari too."]),
     (.open("Messages"), ["go to Messages"]), (.open("Notes"), ["switch to Notes", "open Notes app"]),
     (.open("App Store"), ["open the App Store", "open App Store", "open the App Store app"]),
     (.open("calculator"), ["open the calculator"]), (.open("Prime Video"), ["open Prime Video"]),
@@ -53,6 +55,8 @@ private let spoken: [(Command?, [String])] = [
     (.press("cmd+shift+t"), ["press shift command T"]), (.press("opt+2"), ["press option two"]),
     (.press("escape"), ["escape", "press escape"]), (.press("pagedown"), ["press page down"]),
     (.press("tab"), ["press tab"]), (.press("delete"), ["press delete"]),
+    (.press("cmd+r"), ["refresh the page", "Reload."]), (.press("cmd+c"), ["Copy that."]), (.press("cmd+v"), ["paste it here"]),
+    (.press("cmd+a"), ["select all"]), (.press("cmd+="), ["zoom in"]), (.press("cmd+-"), ["zoom out again"]),
     (.press("a"), ["press a"]), (.press("i"), ["press I"]), (.press("3"), ["press three"]),
     (.undo(times: 1), ["undo", "and do", "undo that", "undo undo"]), (.undo(times: 2), ["undo twice"]),
     (.undo(times: 3), ["undo three times", "undo 3 times", "undo three time", "And do three times"]),
@@ -75,6 +79,7 @@ private let spoken: [(Command?, [String])] = [
            "scroll sideways", "scroll down the list", "scroll down and click it", "the top story",
            "can you scroll down to the pricing section", "back to the drawing board", "close the tab on the right",
            "forward this to Sam", "play some jazz", "meet me at five", "and do the dishes", "and do that",
+           "copy the link", "paste it into the search field", "select all the photos", "reload the server",
            "enter my password", "press a button", "press I agree", "press delete account", "press the big red button",
            "press s and t", "Option two", "Option B.", "option one"]),
     // Not the name of an app on this Mac.
@@ -130,6 +135,16 @@ private let spoken: [(Command?, [String])] = [
             let name = if case .model(let name) = command { Engine.named(name, in: engines)?.name } else { String?.none }
             #expect(name == model, "\"\(said)\"")
         }
+    }
+
+    @Test func knowsWhatIsAskedFor() {
+        for nothing in ["Okay.", "So.", "Mm-hmm.", "Thank you.", "Okay, thanks.", "And then", "Um, yeah, okay.", ""] {
+            #expect(CommandMatcher.request(in: nothing) == "", "\(nothing)")
+        }
+        #expect(CommandMatcher.request(in: "Okay, so open the comments, please.") == "open the comments")
+        #expect(CommandMatcher.request(in: "No.") == "No")
+        let long = Array(repeating: "word", count: 200).joined(separator: " ")
+        #expect(CommandMatcher.request(in: long) == long)
     }
 
     @Test func ignoresMoreThanThirtyWords() {

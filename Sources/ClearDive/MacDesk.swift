@@ -205,7 +205,7 @@ final class MacDesk: WorkingDesk {
         if apps.has(name) {
             return try await apps.open(name)
         } else if name.contains("."), !name.contains(" "), let url = URL(string: address), ["http", "https"].contains(url.scheme) {
-            return try await NSWorkspace.shared.open(url, configuration: .init())
+            return try await apps.visit(url)
         } else {
             throw DeskError.refused("There is no app and no address called \"\(name)\".")
         }
