@@ -14,16 +14,17 @@ import Testing
             words.prefix(sound.count { abs($0) > 0.05 } / 4000).joined(separator: " ")
         }
         func read(_ sound: [Float]) async throws -> Heard { Heard(text: try await glance(sound), other: "") }
-        func rest() async {}
+        func loadGlance(from folder: URL) async throws {}
+        func rest(keepsGlance: Bool) async {}
     }
 
     /// Plays seconds of voice and silence in turns, and of a noise without words for less than none, in pieces as the microphone sends them, and returns what comes of it.
-    private func play(_ words: String, _ seconds: Double..., joins: Bool = true, isUnderway: Bool = true,
+    private func play(_ words: String, _ seconds: Double..., joins: Bool = true, asleep: Bool = false, isUnderway: Bool = true,
                       isOver: @escaping @MainActor (String) -> Bool = { _ in false }) async -> (events: [ListenerEvent], asked: [String]) {
-        await play(words, list: seconds, joins: joins, isUnderway: isUnderway, isOver: isOver)
+        await play(words, list: seconds, joins: joins, asleep: asleep, isUnderway: isUnderway, isOver: isOver)
     }
 
-    private func play(_ words: String, list seconds: [Double], joins: Bool = true, isUnderway: Bool = true,
+    private func play(_ words: String, list seconds: [Double], joins: Bool = true, asleep: Bool = false, isUnderway: Bool = true,
                       isOver: @escaping @MainActor (String) -> Bool = { _ in false }) async -> (events: [ListenerEvent], asked: [String]) {
         var asked: [String] = []
         let listener = Listener(parts: .init(ears: FourWordsASecond(words: words.split(separator: " "))), isUnderway: { isUnderway }) { heard, _ in
@@ -38,7 +39,7 @@ import Testing
         }
         for start in stride(from: 0, to: sound.count, by: 171) { feed.yield(Array(sound[start..<min(start + 171, sound.count)])) }
         feed.finish()
-        await listener.listen(to: audio, in: 0, joins: joins)
+        await listener.listen(to: audio, in: 0, joins: joins, asleep: asleep)
         var events: [ListenerEvent] = []
         let reading = Task { for await event in listener.events { events.append(event) } }
         try? await Task.sleep(for: .milliseconds(50))
@@ -132,6 +133,32 @@ import Testing
     @Test func theNextSentenceStartsAfresh() async {
         let (events, _) = await play("Undo that again", 0.5, 0.5, 0.75, 2) { $0 == "Undo that" }
         #expect(said(events) == ["Undo that", "Undo that again"])
+    }
+
+    // MARK: Clear Dive
+
+    @Test func asleepItTellsNobodyWhatItHears() async {
+        let (events, asked) = await play("Go to the page about queues", 1, 2.2, 0.5, 40, asleep: true)
+        #expect(events.isEmpty && asked.isEmpty)
+    }
+
+    /// Whoever calls it says in the same breath what they want, or takes a moment. Neither costs a word.
+    @Test func thePhraseWakesIt() async {
+        let (events, _) = await play("Hey Clear Dive, go to the page", 1.75, 1.7, asleep: true)
+        #expect(events.first == .woken && said(events) == ["go to the page"] && !events.contains(.open))
+        // The pretend recognizer begins with the first word again after a pause.
+        let (paused, _) = await play("Clear Dive go to the page", 0.5, 0.9, 1, 1.7, asleep: true)
+        #expect(paused.first == .woken && said(paused) == ["go to"])
+        // From then on it waits half a minute, however long nobody has said a word before that.
+        let (alone, _) = await play("Clear Dive", 0, 20, 0.5, 15, asleep: true)
+        #expect(alone == [.woken])
+        let (long, _) = await play("Clear Dive", 0, 20, 0.5, 31, asleep: true)
+        #expect(long == [.woken, .quiet])
+    }
+
+    @Test func thePhraseIsNoPartOfARequest() async {
+        let (events, _) = await play("Clear Dive scroll down", 1, 1.7)
+        #expect(said(events) == ["scroll down"])
     }
 
     @Test func saysWhenNobodySpeaks() async {

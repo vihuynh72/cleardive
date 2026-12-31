@@ -37,7 +37,8 @@ private struct PretendEars: Hearing {
     func load(from folder: URL, progress: @escaping @Sendable (Double) -> Void) async throws {}
     func glance(_ sound: [Float]) async throws -> String { Voice.read(sound) }
     func read(_ sound: [Float]) async throws -> Heard { Heard(text: Voice.read(sound), other: "") }
-    func rest() async {}
+    func loadGlance(from folder: URL) async throws {}
+    func rest(keepsGlance: Bool) async {}
 }
 
 /// A microphone that hears what the test plays.
@@ -131,7 +132,10 @@ private final class PretendModel: DriverSource, Driver {
     private(set) var conversation: Conversation!
     private var desk: PretendDesk!, escape: (@MainActor () -> Void)?
 
-    init(_ models: PretendModel..., isNew: Bool = false) {
+    /// Whether a film plays.
+    var isLoud = false
+
+    init(_ models: PretendModel..., isNew: Bool = false, wakes: Bool = false) {
         let folder = FileManager.default.temporaryDirectory.appending(path: "conversation-\(UUID())")
         let engines = PretendEngines(defaults: Memory(), keychain: Keychain(service: "app.cleardive.tests.none"))
         engines.models = models
@@ -147,7 +151,8 @@ private final class PretendModel: DriverSource, Driver {
             runner: { [weak self] in self?.escape = $0; return Runner(gate: gate, hands: hands, watch: nil) },
             desk: { [weak self] in let desk = PretendDesk($0); self?.desk = desk; return desk },
             isAllowed: { true }, log: WorkLog(folder: folder), vocabulary: Words(file: folder.appending(path: "words.txt")),
-            about: AboutMe(file: folder.appending(path: "about me.txt")), isNew: { _ in isNew }))
+            about: AboutMe(file: folder.appending(path: "about me.txt")), wakes: { wakes }, isLoud: { [weak self] in self?.isLoud == true },
+            isNew: { _ in isNew }))
     }
 
     var done: Int { desk.done.count }
@@ -310,6 +315,40 @@ private final class PretendModel: DriverSource, Driver {
         stage.conversation.type()
         stage.conversation.type()
         #expect(stage.notch.state == .asleep && model.asked.withLock { $0.count } == 2)
+    }
+
+    /// Without a click, and in the same breath. Afterwards nobody has to say it again, as long as it is quiet.
+    @Test func thePhraseOpensTheMicrophone() async {
+        let stage = Stage(click, wakes: true)
+        #expect(await stage.soon { stage.tape.isOpen } && stage.notch.state == .asleep)
+        await stage.say("open the comments")
+        await stage.wait()
+        #expect(stage.notch.state == .asleep && click.asked.withLock { $0 } == [])
+        await stage.say("hey clear dive open the comments")
+        #expect(await stage.soon { stage.done == 1 && stage.says == "Ok" })
+        await stage.say("like this post")
+        #expect(await stage.soon { stage.done == 2 })
+        #expect(click.asked.withLock { $0 } == ["open the comments", "like this post"])
+        // A click closes it, but it can be called again.
+        #expect(await stage.soon { stage.notch.state == .listening() })
+        stage.conversation.toggle()
+        #expect(await stage.soon { stage.notch.state == .asleep } && stage.tape.isOpen)
+        await stage.say("clear dive zoom in")
+        #expect(await stage.soon { stage.notch.state == .command("⌘=") })
+    }
+
+    /// What a film says is no request, so each one needs the phrase while it plays.
+    @Test func everyRequestNeedsThePhraseDuringAFilm() async {
+        let stage = Stage(click, wakes: true)
+        stage.isLoud = true
+        #expect(await stage.soon { stage.tape.isOpen })
+        await stage.say("clear dive open the comments")
+        #expect(await stage.soon { stage.done == 1 })
+        await stage.say("you will never find him")
+        await stage.wait()
+        #expect(click.asked.withLock { $0 } == ["open the comments"])
+        await stage.say("clear dive like this post")
+        #expect(await stage.soon { stage.done == 2 })
     }
 
     /// "And the day after?" means nothing to a model that has not heard what came before.

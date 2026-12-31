@@ -4,10 +4,11 @@ import AppKit
 @MainActor
 final class VoiceMenu: NSObject, NSMenuDelegate {
     let item = NSMenuItem(title: "Voice", action: nil, keyEquivalent: "")
-    private let check: () -> Void
+    private let check: () -> Void, doze: () -> Void
 
-    init(check: @escaping () -> Void) {
-        self.check = check
+    /// `doze` is called when the person has changed whether "Clear Dive" opens the microphone.
+    init(check: @escaping () -> Void, doze: @escaping () -> Void) {
+        (self.check, self.doze) = (check, doze)
         super.init()
         item.submenu = NSMenu()
         item.submenu?.delegate = self
@@ -15,6 +16,12 @@ final class VoiceMenu: NSObject, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
+        let wakes = UserDefaults.standard.bool(forKey: Listener.setting)
+        menu.add("Listen for “Clear Dive”", isOn: wakes) { [doze] in
+            UserDefaults.standard.set(!wakes, forKey: Listener.setting)
+            doze()
+        }
+        menu.addItem(.separator())
         let microphone = menu.addItem(withTitle: "Microphone", action: nil, keyEquivalent: "")
         microphone.badge = InputDevice.current.map { NSMenuItemBadge(string: $0.name.replacing(" Microphone", with: "")) }
         microphone.submenu = microphones()

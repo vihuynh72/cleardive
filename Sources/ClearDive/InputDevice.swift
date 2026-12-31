@@ -28,6 +28,11 @@ struct InputDevice: Equatable {
         }
     }
 
+    /// Whether another app plays something, which can pass for somebody who speaks.
+    static var isDrownedOut: Bool {
+        ((try? AudioHardwareSystem.shared.processes) ?? []).contains { (try? $0.isRunningOutput) == true && (try? $0.pid) != getpid() }
+    }
+
     /// The one to listen with now.
     static var current: InputDevice? { pick(from: all, chosen: UserDefaults.standard.string(forKey: setting), isLidClosed: isLidClosed) }
 

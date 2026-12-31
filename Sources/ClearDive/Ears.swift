@@ -18,12 +18,14 @@ protocol Hearing: Sendable {
     /// Loads the models into memory; the first time ever it downloads them into the folder. `progress` goes from 0 to 1
     /// and counts only the download.
     func load(from folder: URL, progress: @escaping @Sendable (Double) -> Void) async throws
+    /// Loads only what `glance` needs. That takes 23 MB, so it can stay for somebody who waits for one phrase.
+    func loadGlance(from folder: URL) async throws
     /// The words so far, fast enough to be asked several times a second.
     func glance(_ sound: [Float]) async throws -> String
     /// The whole sentence.
     func read(_ sound: [Float]) async throws -> Heard
-    /// Gives the memory back until the next `load`.
-    func rest() async
+    /// Gives the memory back until the next `load`, all of it or all that `glance` does not need.
+    func rest(keepsGlance: Bool) async
 }
 
 /// Two models that run on this Mac. Parakeet Ultra needs 50 ms and understands a word before it is over. Cohere
@@ -32,7 +34,8 @@ actor Ears: Hearing {
     private let ultra = AsrManager(config: .default)
     private let nano = CoherePipeline()
     private var nanoModels: CoherePipeline.LoadedModels?
-    private var layers = 0
+    /// Nil as long as Ultra is not loaded.
+    private var layers: Int?
     /// Ultra takes no more than this at a time.
     private static let longest = 15 * SpeechTurns.sampleRate
 
@@ -61,12 +64,18 @@ actor Ears: Hearing {
         async let nanoModels = CoherePipeline.loadModels(
             encoderDir: nanoFolder, decoderDir: nanoFolder, vocabDir: nanoFolder,
             model: .transcribe2Nano, wordTimestamps: false)
-        try await ultra.loadModels(AsrModels.load(from: folder.appending(path: Repo.parakeetUltra.folderName), version: .ultra))
-        layers = await ultra.decoderLayerCount
+        try await loadGlance(from: folder)
         self.nanoModels = try await nanoModels
     }
 
+    func loadGlance(from folder: URL) async throws {
+        guard layers == nil else { return }
+        try await ultra.loadModels(AsrModels.load(from: folder.appending(path: Repo.parakeetUltra.folderName), version: .ultra))
+        layers = await ultra.decoderLayerCount
+    }
+
     func glance(_ sound: [Float]) async throws -> String {
+        guard let layers else { throw CancellationError() }
         var state = TdtDecoderState.make(decoderLayers: layers)
         return try await ultra.transcribe(Array(sound.suffix(Self.longest)), decoderState: &state, language: .english).text
     }
@@ -80,8 +89,10 @@ actor Ears: Hearing {
         return both.text.isEmpty ? Heard(text: both.other, other: "") : both
     }
 
-    func rest() async {
+    func rest(keepsGlance: Bool) async {
         nanoModels = nil
+        guard !keepsGlance else { return }
+        layers = nil
         await ultra.cleanup()
     }
 }

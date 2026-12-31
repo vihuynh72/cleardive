@@ -20,6 +20,8 @@ Everything else goes to an AI model, to Claude unless you choose another one: "o
 
 It asks for no confirmation. "Stop", Escape or a click on the notch ends it at any moment. The microphone closes when you click the notch again, or after 30 seconds without a word.
 
+You can also call it. Switch on "Listen for “Clear Dive”" under "Voice" in the menu, and "Clear Dive, open the top story" works from across the room, in one breath. After that the microphone stays open for what you say next. While a film or music plays, every request needs the phrase, because films talk too.
+
 When you cannot talk, move the pointer onto the notch and click "Type instead". The three dots beside it open the menu, and so does a right-click on the notch.
 
 It looks things up while it works. "Draft a task list for my team since the last meeting, in Word": while Word opens, a second Claude reads your meeting notes, and then the list goes in. It can read what you have connected at claude.ai (Granola, Gmail, Google Calendar and Google Drive), your documents, and the web. It cannot send or change anything there.
@@ -55,6 +57,7 @@ On your Claude plan, it asks Opus 5.6 in the background when something takes tho
 ## What leaves your Mac
 
 - Your Mac turns speech into text itself. No sound leaves it, and none is kept, unless you turn on "Keep recordings for 3 days" in the menu. Then your sentences stay in a folder on this Mac for that long, so that you can check what was misheard.
+- While it listens for "Clear Dive", the microphone is on, and macOS shows its orange dot. Only the last two seconds are kept, in memory, and nothing leaves this Mac or is written down. It stops while the screen is locked.
 - For a request that goes to a model, whoever runs that model gets your words, a picture of the screen, the names of the buttons, links and fields in the window in front with what the fields hold, and the names of your apps with the words from "My words". That is Anthropic to start with, and nobody when the model runs on your Mac. A server that you add gets no picture until you allow it in the menu. For a known command nobody gets anything.
 - For work that goes on by itself, Anthropic gets what the session reads in the copy of the project, as when you use Claude Code yourself.
 - The page "About me" goes along with every request, to whoever runs the model, and so do your requests of the last hour with how they ended, so that you can say "and two days later?". What is looked up for you is read by Claude, whatever model you have chosen, and only on your Claude plan.

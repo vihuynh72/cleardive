@@ -15,6 +15,9 @@ final class Conversation {
         var isAllowed: @MainActor () -> Bool = { Permissions.here().allowed.isSuperset(of: [.control, .microphone]) }
         var log = WorkLog()
         var vocabulary = Words(), about = AboutMe()
+        /// Whether "Clear Dive" opens the microphone, and whether a film or music goes on that could be heard as a request.
+        var wakes: @MainActor () -> Bool = { UserDefaults.standard.bool(forKey: Listener.setting) }
+        var isLoud: @MainActor () -> Bool = { InputDevice.isDrownedOut }
         /// Whether something happens for one of the first five times, so that the notch says more about it.
         var isNew: @MainActor (_ what: String) -> Bool = { what in
             let count = UserDefaults.standard.integer(forKey: what)
@@ -41,6 +44,8 @@ final class Conversation {
     private var isHearing = false
     /// How to begin, until something was said.
     private var hint = ("", "")
+    /// Whether the last session began with "Clear Dive", and whether the screen is locked.
+    private var isWoken = false, isLocked = false
     private var isMidSentence = false
     /// Nothing covers the field while the person types.
     private var isTyping = false
@@ -58,7 +63,7 @@ final class Conversation {
     /// Jobs that have ended while nobody looked, and how many went on at the last look.
     private var unseen: [JobRunner] = [], going = 0
     private var unloading: Task<Void, Never>?
-    private var pointer: AnyCancellable?
+    private var pointer: AnyCancellable?, locks: AnyCancellable?
 
     init(notch: NotchModel, setup: SetupGuide, engines: Engines, jobs: Jobs, parts: Parts = Parts()) {
         self.parts = parts
@@ -77,6 +82,7 @@ final class Conversation {
             mac.showsScreen = engines.maySeeScreen
             return engines.source
         }, adviser: { engines.makeAdviser() }, finder: { engines.makeFinder() }, about: parts.about) { [weak self] in self?.show($0) }
+        assistant.onEnd = { [weak self] in self?.hush() }
         escape.act = { [weak self] in
             guard let self else { return }
             take(typed: nil)
@@ -92,6 +98,38 @@ final class Conversation {
         getReady()
         // Whoever moves the pointer onto the notch is about to click it.
         pointer = notch.$state.filter { $0 == .peek }.sink { [weak self] _ in self?.getReady() }
+        let center = DistributedNotificationCenter.default()
+        locks = center.publisher(for: .init("com.apple.screenIsLocked")).map { _ in true }
+            .merge(with: center.publisher(for: .init("com.apple.screenIsUnlocked")).map { _ in false })
+            .receive(on: DispatchQueue.main).sink { [weak self] in self?.lock($0) }
+        doze()
+    }
+
+    /// Nobody is there to say anything, and the room may hold others.
+    private func lock(_ isLocked: Bool) {
+        self.isLocked = isLocked
+        isOpen ? close() : doze()
+    }
+
+    /// While nothing goes on it waits for "Clear Dive", if the person wants that, and otherwise the microphone is off.
+    func doze() {
+        guard !isOpen else { return }
+        let waits = parts.wakes() && !isLocked && parts.isAllowed()
+        Task { waits ? await listener.doze() : await listener.stop() }
+    }
+
+    /// While a film goes on, whatever it says could pass for a request. So each one has to begin with "Clear Dive" then.
+    private func hush() {
+        if isWoken, isOpen, !assistant.isWorking, running == 0, parts.isLoud() { stopListening() }
+    }
+
+    /// Somebody has called. What they want comes in the same breath or in the next.
+    private func wake() {
+        // They have the keyboard, or the setup needs the notch.
+        guard !isOpen, !isTyping, !setup.isUnderway, notch.state != .setup else { return doze() }
+        begin()
+        (isHearing, isWoken) = (true, true)
+        show(resting)
     }
 
     /// Loads what takes a moment, so that a click finds it ready.
@@ -157,13 +195,8 @@ final class Conversation {
 
     private func open(with hint: (String, String)? = nil) {
         guard parts.isAllowed(), !setup.isUnderway else { return setup.open() }
-        isOpen = true
-        unloading?.cancel()
-        commands.apps.refresh()
-        Task { await engines.refresh() }
-        self.hint = hint ?? (check == nil && parts.isNew("listenings") ? ("Say what you want", "Such as “open the top story”") : ("", ""))
+        begin(with: hint)
         show(resting)
-        getReady()
         // Whoever reads one command after the other aloud does not go on with the last one.
         Task { [joins = check == nil] in await listener.start(joins: joins) }
         // A headset can need a while.
@@ -172,6 +205,15 @@ final class Conversation {
             guard isOpen, !isHearing, case .listening = notch.state else { return }
             show(.listening("Almost ready", such: "The microphone is switching on", isReady: false))
         }
+    }
+
+    private func begin(with hint: (String, String)? = nil) {
+        (isOpen, isWoken) = (true, false)
+        unloading?.cancel()
+        commands.apps.refresh()
+        Task { await engines.refresh() }
+        self.hint = hint ?? (check == nil && parts.isNew("listenings") ? ("Say what you want", "Such as “open the top story”") : ("", ""))
+        getReady()
     }
 
     private var hints: [String] {
@@ -193,7 +235,7 @@ final class Conversation {
         // The next session begins afresh, and what is still being worked out for this one comes too late.
         (sentence, isMidSentence, meaning, isAnswered) = (SentenceReader(), false, nil, true)
         sentences += 1
-        Task { await listener.stop() }
+        doze()
         restLater()
     }
 
@@ -207,8 +249,10 @@ final class Conversation {
     }
 
     private func take(_ event: ListenerEvent) {
+        if event == .woken { return wake() }
         guard isOpen else { return }
         switch event {
+        case .woken: break
         case .loading(1) where isHearing: show(resting)
         case .loading(let part): show(.loading(part))
         case .open:
@@ -418,6 +462,7 @@ final class Conversation {
             try await Task.sleep(for: stay)
             // Nobody takes away what is just being read.
             while time == nil, notch.isPointerOn, case .did = state { try await Task.sleep(for: .milliseconds(100)) }
+            hush()
             show(resting)
         }
     }

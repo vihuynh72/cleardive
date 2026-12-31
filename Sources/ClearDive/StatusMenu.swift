@@ -5,7 +5,7 @@ import DiveCore
 @MainActor
 final class StatusMenu: NSObject, NSMenuDelegate {
     /// What a click on the notch does, and the other things that its lines call.
-    struct Acts { let click, type, checkVoice, setUp: () -> Void }
+    struct Acts { let click, type, checkVoice, doze, setUp: () -> Void }
 
     /// The notch without its lower right corner, and the corner out at work.
     static let icon = {
@@ -24,7 +24,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     init(notch: NotchModel, engines: Engines, jobs: Jobs, log: WorkLog = WorkLog(), acts: Acts) {
         (self.notch, self.engines, self.log, self.acts) = (notch, engines, log, acts)
-        (self.jobs, models, voice) = (JobMenu(jobs: jobs), ModelMenu(engines: engines), VoiceMenu(check: acts.checkVoice))
+        (self.jobs, models, voice) = (JobMenu(jobs: jobs), ModelMenu(engines: engines), VoiceMenu(check: acts.checkVoice, doze: acts.doze))
         super.init()
         menu.delegate = self
     }
