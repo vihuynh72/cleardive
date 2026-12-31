@@ -52,6 +52,8 @@ public actor Pilot {
     private var said: [String] = []
     /// Questions to helpers that have no answer yet, the answers since the last look, and the text that came with the newest.
     private var asked: [(question: Step, work: Task<Void, Never>)] = [], answers: [Prompt.Event] = [], text: Answer.Text?
+    /// All answers so far, because the next helper can need them.
+    private var found: [(question: String, answer: Answer)] = []
     /// Said by the person since the last look.
     private var words: Prompt.Event?
     /// The plan that is being carried out. New words cut it short.
@@ -118,7 +120,7 @@ public actor Pilot {
         for number in 1...60 {
             try Task.checkCancellation()
             tell(.looking(number))
-            let scene = try await desk.see()
+            let scene = try await see()
             if scene == before { sayThatNothingChanged() }
             before = scene
             if let words {
@@ -143,8 +145,7 @@ public actor Pilot {
                 idle = isStuck ? idle + 1 : 0
                 guard idle < 4 else { return tell(.failed("I am not getting any further.")) }
             case .person:
-                tell(.steppedBack)
-                await desk.waitForPerson()
+                await stepBack()
                 news.append(.person)
             case .question(let words, let answers):
                 question = (words, answers)
@@ -153,6 +154,18 @@ public actor Pilot {
             }
         }
         tell(.failed("This took too many steps, so I stopped."))
+    }
+
+    /// The person answers a question of macOS first, and nobody has to say the request again after that.
+    private func see() async throws -> Scene {
+        while true {
+            do { return try await desk.see() } catch DeskError.person { await stepBack() }
+        }
+    }
+
+    private func stepBack() async {
+        tell(.steppedBack)
+        await desk.waitForPerson()
     }
 
     /// Told that a click went through, a model clicks the same thing again and then takes it for done.
@@ -293,7 +306,7 @@ public actor Pilot {
 
     /// The answer comes with the next look after it has arrived. Meanwhile the work goes on.
     private func consult(_ helper: Step.Helper, _ question: String, _ step: Step, at scene: Scene) {
-        let message = background + Prompt.question(question, said: said, at: scene)
+        let message = background + Prompt.question(question, said: said, found: found, at: scene)
         asked.append((step, Task {
             var written = "", answer: Answer
             do {
@@ -311,6 +324,7 @@ public actor Pilot {
             guard !Task.isCancelled else { return }
             asked.removeAll { $0.question == step }
             text = answer.text ?? text
+            found.append((question, answer))
             arrived(answer, to: question)
         }))
     }

@@ -35,6 +35,14 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 	<string>26.0</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>To open and read your files there when you ask for them.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>To open and read your files there when you ask for them.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>To open and read your files there when you ask for them.</string>
+	<key>NSFileProviderDomainUsageDescription</key>
+	<string>To open and read your files there when you ask for them.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Clear Dive listens for your commands. Speech is turned into text on this Mac.</string>
 </dict>

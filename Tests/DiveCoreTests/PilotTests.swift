@@ -8,6 +8,8 @@ private final class PretendDesk: Desk {
     let done = Mutex<[Step]>([])
     let trouble = Mutex<[Int: DeskError]>([:])
     let waits = Mutex(0)
+    /// How many looks fail, because macOS asks the person something.
+    let questions = Mutex(0)
     /// Whether the screen looks the same after a step.
     let isFrozen: Bool
     /// How long one step takes.
@@ -16,7 +18,8 @@ private final class PretendDesk: Desk {
     init(pace: Duration = .zero, isFrozen: Bool = false) { (self.pace, self.isFrozen) = (pace, isFrozen) }
 
     func see() async throws -> Scene {
-        Scene(app: "Pretend", title: isFrozen ? "" : "\(done.withLock { $0.count })", controls: ["One", "Two"].map { Control(kind: "button", name: $0, frame: .zero) },
+        if questions.withLock({ $0 -= 1; return $0 >= 0 }) { throw DeskError.person }
+        return Scene(app: "Pretend", title: isFrozen ? "" : "\(done.withLock { $0.count })", controls: ["One", "Two"].map { Control(kind: "button", name: $0, frame: .zero) },
               picture: nil)
     }
 
@@ -128,6 +131,26 @@ private final class ScriptedModel: DriverSource, Driver {
         #expect(looks[2].hasPrefix("The answer to: How do I build it?\n| Click Two, and paste.\nIts text for paste is still being written."))
         #expect(looks[4].contains("The text for paste, 10 characters:\n| import bpy\n") && !looks[4].contains("on its way"))
         #expect(events.list.last == .finished("Built"))
+    }
+
+    /// Who writes the letter reads what somebody else has found out for it.
+    @Test func aHelperGetsTheAnswersBeforeIt() async {
+        let asked = Mutex<[String]>([]), model = ScriptedModel("find Their jobs?\nlook", "think Write it\nlook", "paste\ndone Written")
+        await Pilot(desk: PretendDesk(), source: model, background: "", ask: { _, question, _ in
+            asked.withLock { $0.append(question) }
+            return AsyncThrowingStream { $0.yield("At Pretend\n<<<\n2026: Pretend\n>>>"); $0.finish() }
+        }) { [events] in events.add($0) }.run("write a letter")
+        #expect(asked.withLock { $0.count == 2 && $0[1].hasPrefix("The answer to: Their jobs?\n| At Pretend\n| 2026: Pretend\nThe person said: write a letter\nThe quick model asks: Write it") })
+        #expect(events.list.last == .finished("Written"))
+    }
+
+    /// The request is not lost while a question of macOS is on the screen, neither at its beginning nor later.
+    @Test func goesOnAfterAQuestionOfMacOS() async {
+        let desk = PretendDesk(), model = ScriptedModel("click #1\ndone Ok")
+        desk.questions.withLock { $0 = 2 }
+        await pilot(desk, model).run("open it")
+        #expect(desk.waits.withLock { $0 } == 2 && events.list.contains(.steppedBack) && events.list.last == .finished("Ok"))
+        #expect(model.asked.withLock { $0.count == 1 && $0[0].hasPrefix("Now: ") })
     }
 
     @Test func goesOnWithoutAnAnswer() async throws {

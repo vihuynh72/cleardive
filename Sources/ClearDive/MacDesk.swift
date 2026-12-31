@@ -72,7 +72,7 @@ final class MacDesk: WorkingDesk {
 
     func see() async throws -> Scene {
         try Task.checkCancellation()
-        guard !macOSAsks() else { throw DeskError.refused("macOS has a question for you. Answer it, then tell me again.") }
+        guard !macOSAsks() else { throw DeskError.person }
         if isWorking { cursor.think(true) }
         if showsScreen { try await eyes.start() }
         guard let app = NSWorkspace.shared.frontmostApplication else { throw DeskError.refused("No app is in front.") }
@@ -130,7 +130,7 @@ final class MacDesk: WorkingDesk {
         cursor.stepBack()
         // Now the pointer is where they want it.
         home = nil
-        while let watch = runner.watch, watch.stillness < .milliseconds(800) || Hands.personHoldsAButton(), !Task.isCancelled {
+        while let watch = runner.watch, watch.stillness < .milliseconds(800) || Hands.personHoldsAButton() || macOSAsks(), !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(50))
         }
     }
