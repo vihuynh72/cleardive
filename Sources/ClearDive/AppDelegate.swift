@@ -12,6 +12,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let notch = NotchPanel()
         let conversation = Conversation(notch: notch.model, setup: notch.setup, engines: engines)
         notch.onClick = conversation.toggle
+        notch.onSecondClick = conversation.type
+        notch.field.onEnd = conversation.take(typed:)
         notch.setup.openIfNeeded()
         (self.notch, self.conversation) = (notch, conversation)
 
@@ -20,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                      accessibilityDescription: "Clear Dive")
         let menu = NSMenu()
         menu.addItem(models.item)
+        menu.addItem(withTitle: "Type a request…", action: #selector(typeRequest), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Set up…", action: #selector(openSetup), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Check my voice…", action: #selector(checkVoice), keyEquivalent: "").target = self
         menu.addItem(withTitle: "My words…", action: #selector(openWords), keyEquivalent: "").target = self
@@ -51,6 +54,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !FileManager.default.fileExists(atPath: words.file.path) { try? Data().write(to: words.file) }
         NSWorkspace.shared.open(words.file)
     }
+
+    @objc private func typeRequest() { conversation?.type() }
 
     @objc private func checkVoice() { conversation?.checkVoice() }
 

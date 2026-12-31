@@ -40,7 +40,9 @@ public struct NotchCopy: Equatable, Sendable {
         }
         switch state {
         case .asleep, .setup, .listening, .loading(1): break
-        case .peek: self.lines = lines("Click to talk", .quiet)
+        case .peek: self.lines = lines("Click to talk") + lines("Right-click to type", .quiet)
+        case .typing(""): self.lines = lines("Type, then press Return", .quiet)
+        case .typing(let question): self.lines = lines(question, .quiet, most: 3)
         case .loading: self.lines = lines("Getting ready to listen", .quiet)
         case .working(let request, ""):
             self.lines = lines(request, most: 3)

@@ -50,12 +50,13 @@ final class NotchModel: ObservableObject {
 final class NotchPanel {
     let model = NotchModel()
     let setup: SetupGuide
-    /// What a click on the notch does.
-    var onClick = {}
+    /// What a click on the notch does, and one with the second button.
+    var onClick = {}, onSecondClick = {}
+    let field = TypingField()
     private let panel = NonKeyPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                                     backing: .buffered, defer: false)
     private var screenWatch: NSObjectProtocol?
-    private var stateWatch: AnyCancellable?
+    private var stateWatch: AnyCancellable?, typingWatch: AnyCancellable?
 
     init() {
         setup = SetupGuide(notch: model)
@@ -68,13 +69,23 @@ final class NotchPanel {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         // Before the view exists, or it would slide in from the corner at launch.
         place()
-        panel.contentView = FirstClickHostingView(
-            rootView: NotchView(model: model, setup: setup, click: { [weak self] in self?.onClick() }))
+        let view = FirstClickHostingView(rootView: NotchView(model: model, setup: setup, click: { [weak self] in self?.onClick() }))
+        view.secondClick = { [weak self] in self?.onSecondClick() }
+        panel.contentView = view
+        // One turn later, when the notch knows how many lines stand above the field.
+        typingWatch = model.$state.map { if case .typing = $0 { true } else { false } }.removeDuplicates()
+            .receive(on: DispatchQueue.main).sink { [weak self] isTyping in isTyping ? self?.openField() : self?.field.close() }
         screenWatch = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.place() }
         }
+    }
+
+    private func openField() {
+        let notch = panel.frame, black = model.size
+        field.open(in: CGRect(x: notch.midX - black.width / 2 + NotchFace.margin, y: notch.maxY - black.height + TypingField.edge,
+                              width: black.width - 2 * NotchFace.margin, height: CGFloat(TypingField.rows) * 22))
     }
 
     /// Sits on the screen with a notch, or at the top of the main screen when there is none.
@@ -100,6 +111,8 @@ final class NonKeyPanel: NSPanel {
 
 /// Lets a click act at once in a window that is not key.
 private final class FirstClickHostingView<Content: View>: NSHostingView<Content> {
+    var secondClick = {}
+    override func rightMouseDown(with event: NSEvent) { secondClick() }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 

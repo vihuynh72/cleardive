@@ -270,6 +270,42 @@ private final class PretendModel: DriverSource, Driver {
         #expect(await stage.soon { !stage.tape.isOpen })
     }
 
+    @Test func aTypedRequestNeedsNoMicrophone() async {
+        let model = PretendModel { $0 == "the first" ? "click #1\ndone Ok" : "ask Which one?" }, stage = Stage(model)
+        stage.conversation.type()
+        #expect(stage.notch.state == .typing(""))
+        stage.conversation.take(typed: "open the comments\n")
+        #expect(await stage.soon { stage.notch.state == .typing("Which one?") })
+        stage.conversation.take(typed: nil)
+        #expect(stage.notch.state == .asking("Which one?"))
+        stage.conversation.type()
+        #expect(stage.notch.state == .typing("Which one?"))
+        stage.conversation.take(typed: "the first")
+        #expect(await stage.soon { stage.done == 1 && stage.notch.state == .did("Ok") })
+        #expect(await stage.soon { stage.notch.state == .asleep })
+        #expect(!stage.tape.isOpen)
+
+        stage.conversation.type()
+        stage.conversation.take(typed: "zoom in")
+        #expect(await stage.soon { stage.notch.state == .did("Pressed ⌘=") })
+        stage.conversation.type()
+        stage.conversation.take(typed: nil)
+        #expect(stage.notch.state == .asleep && model.asked.withLock { $0.count } == 2)
+    }
+
+    /// The microphone closes, and the work goes on.
+    @Test func whatIsTypedDuringTheWorkBelongsToIt() async {
+        let slow = PretendModel(thinking: .milliseconds(300)) { _ in "click #1\ndone Ok" }, stage = Stage(slow)
+        await stage.open()
+        await stage.say("open the comments")
+        #expect(await stage.soon { stage.notch.state == .working(request: "", step: "") })
+        stage.conversation.type()
+        #expect(await stage.soon { !stage.tape.isOpen })
+        stage.conversation.take(typed: "the second ones")
+        #expect(await stage.soon { stage.done == 1 && stage.notch.state == .did("Ok") })
+        #expect(slow.asked.withLock { $0 } == ["open the comments", "the second ones"])
+    }
+
     @Test func bothHalvesOfASentenceCount() async {
         let stage = Stage(click)
         await stage.open()

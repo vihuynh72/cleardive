@@ -20,6 +20,8 @@ Everything else goes to an AI model, to Claude unless you choose another one: "o
 
 It asks for no confirmation. "Stop", Escape or a click on the notch ends it at any moment. The microphone closes when you click the notch again, or after 30 seconds without a word.
 
+When you cannot talk, right-click the notch and type.
+
 It learns your words. Spell a name once, or correct it, and it is understood from then on. "My words…" in the menu opens the list, and you can change it as you like.
 
 ## Which model does it

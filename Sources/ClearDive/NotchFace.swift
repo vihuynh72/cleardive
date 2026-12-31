@@ -44,6 +44,7 @@ struct NotchFace: View {
         switch state {
         case .asleep: closed
         case .setup: CGSize(width: max(closed.width, 460), height: closed.height + 252)
+        case .typing: CGSize(width: closed.width + 2 * wing, height: closed.height + CGFloat(lines + TypingField.rows) * 22 + 16)
         default: CGSize(width: closed.width + 2 * wing, height: closed.height + (lines == 0 ? 0 : CGFloat(lines) * 22 + 16))
         }
     }
