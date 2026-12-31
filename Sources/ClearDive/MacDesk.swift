@@ -22,6 +22,8 @@ final class MacDesk: WorkingDesk {
     private var window = CGRect.zero
     /// When the last step was done, in seconds since the Mac started, and how long its effect may take to show.
     private var lastStep: (at: TimeInterval, patience: TimeInterval)?
+    /// Where the last click went, and what was there before it.
+    private var clicked: (place: CGPoint, patch: Patch)?
     /// The field that was clicked, as long as nothing was typed into it.
     private var freshField: Int?
     /// False while the model only thinks ahead about something that may not be meant yet.
@@ -142,10 +144,12 @@ final class MacDesk: WorkingDesk {
         case .click(let target, let button, let count):
             let point = try await place(of: target, in: scene)
             try await cursor.glide(to: point)
+            clicked = eyes.patch(at: point).map { (point, $0) }
             try await act(.click(at: point, button: button, count: count))
             freshField = if case .control(let number) = target, scene.controls[number - 1].text != nil { number } else { nil }
             // Only now, or it would show a click that was called off.
             cursor.press()
+        case .again(let most): try await clickAgain(most)
         case .drag(let start, let end):
             let from = try await place(of: start, in: scene), to = try await place(of: end, in: scene)
             try await cursor.glide(to: from)
@@ -194,6 +198,31 @@ final class MacDesk: WorkingDesk {
             throw DeskError.changed("Control \(number) is no longer there.")
         }
         return CGPoint(x: frame.midX, y: frame.midY)
+    }
+
+    /// Without a look by the model in between, so it is as fast as the picture. It ends when there is nothing like it for a while.
+    private func clickAgain(_ most: Int) async throws {
+        guard let (first, patch) = clicked else { throw DeskError.refused("There was no click before it that could be repeated.") }
+        var time = ProcessInfo.processInfo.systemUptime, count = 0
+        // What was clicked just now can still be in the picture for a moment.
+        var recent = [(place: first, time: time)]
+        let end = time + 90
+        while count < most, time < end {
+            let now = ProcessInfo.processInfo.systemUptime
+            recent.removeAll { now - $0.time > 0.3 }
+            let next = eyes.places(like: patch, in: window).first { place in !recent.contains { hypot($0.place.x - place.x, $0.place.y - place.y) < 8 } }
+            guard let next else {
+                if now - time > 2 { break }
+                try await Task.sleep(for: .milliseconds(4), tolerance: .zero)
+                continue
+            }
+            // The cursor follows as well as it can. Nobody waits for it.
+            Task { try? await cursor.glide(to: next) }
+            try await act(.click(at: next))
+            (time, count) = (ProcessInfo.processInfo.systemUptime, count + 1)
+            recent.append((next, time))
+        }
+        if count == 0 { throw DeskError.refused("Nothing looks like the place of the last click any more.") }
     }
 
     /// Browsers carry this one out late. Text that is typed meanwhile would be selected too, and then replaced.

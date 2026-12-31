@@ -14,6 +14,8 @@ public enum Step: Equatable, Sendable {
     }
 
     case click(Target, button: MouseButton = .left, count: Int = 1)
+    /// Clicks whatever looks like the place of the last click, wherever it shows up, so many times at most.
+    case again(Int)
     case drag(Target, Target)
     /// Into whatever has the keyboard.
     case type(String)

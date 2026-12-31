@@ -62,6 +62,7 @@ public struct StepReader: Sendable {
         case "click": return words.count == 1 ? target(words[0]).map { .click($0) } : nil
         case "double": return words.count == 1 ? target(words[0]).map { .click($0, count: 2) } : nil
         case "right": return words.count == 1 ? target(words[0]).map { .click($0, button: .right) } : nil
+        case "again": return Int(withoutStop(text)).flatMap { (1...1000).contains($0) ? .again($0) : nil }
         case "drag":
             guard words.count == 2, let start = target(words[0]), let end = target(words[1]) else { return nil }
             return .drag(start, end)
