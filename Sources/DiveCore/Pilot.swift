@@ -194,6 +194,8 @@ public actor Pilot {
     }
 
     private func answer(to scene: Scene) async throws -> AsyncThrowingStream<String, Error> {
+        // After a stop nothing leaves this Mac any more.
+        try Task.checkCancellation()
         let plan = isAtTheRequest ? said.last.flatMap { ByName.plan(for: $0, in: scene) } : nil
         clear = plan?.isClear ?? false
         if let plan { return AsyncThrowingStream { $0.yield(plan.steps); $0.finish() } }

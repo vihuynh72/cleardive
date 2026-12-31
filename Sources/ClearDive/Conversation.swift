@@ -64,6 +64,8 @@ final class Conversation {
     private var scribe: Scribe?
     /// How to end that, how long the last dictated sentence was, and how often in a row nobody has said a word for 30 seconds.
     private var way = "", dictated = 0, pauses = 0
+    /// What was dictated while the AI was at work.
+    private var held: [String] = []
     /// The AI has brought the caret to where they want to dictate.
     private var dictatesNext = false
     /// How many commands are going on.
@@ -108,10 +110,13 @@ final class Conversation {
             self?.speak($0)
         }
         assistant.onDictate = { [weak self] in self?.dictatesNext = true }
+        assistant.isDictating = { [weak self] in self?.scribe != nil }
         assistant.onEnd = { [weak self] in
             self?.hush()
             // It may have clicked somewhere else.
             self?.scribe?.forget()
+            for text in self?.held ?? [] { self?.scribe?.hear(text) }
+            self?.held = []
             if self?.dictatesNext == true { self?.dictate() }
         }
         escape.act = { [weak self] in
@@ -329,13 +334,17 @@ final class Conversation {
             if dictates { return }
             if !isMidSentence { assistant.getReady() }
             isMidSentence = true
-            if case .command(let command) = sentence.hear(words, isOver: false, isApp: commands.apps.has) { carryOut(command) }
+            if case .command(let command) = sentence.hear(words, isOver: false, isApp: commands.apps.has), !holdsText || command == .stop { carryOut(command) }
         case .goesOn:
             // What was said before it comes again with the rest, so an answer to it that is still on its way is too late.
             sentences += 1
             sentence.goOn()
             assistant.hold()
-        case .said(let heard, let sound, let isMore) where dictates && (!heard.isCall || Dictation.endsWithAnOrder(heard.text)):
+        case .said(let heard, let sound, let isMore) where holdsText && !heard.isCall && match(heard.text) != .stop:
+            keep(sound, [heard.text], "dictated")
+            if isMore, !held.isEmpty { held.removeLast() }
+            held.append(heard.text)
+        case .said(let heard, let sound, let isMore) where dictates && (!heard.isCall || Dictation.isOnlyAnOrder(heard.text)):
             dictated = sound.count
             keep(sound, [heard.text], "dictated")
             scribe?.hear(heard.text, isMore: isMore)
@@ -372,6 +381,10 @@ final class Conversation {
     /// Whether what is said is text. While the AI does something in between, it is meant for the AI.
     private var dictates: Bool { scribe != nil && !assistant.isWorking }
 
+    /// Whoever dictates goes on while the AI does something for them, as in "Clear Dive, make that shorter". That is still text, and
+    /// waits until the AI is done.
+    private var holdsText: Bool { scribe != nil && assistant.isWorking && !assistant.isAsking }
+
     /// Types what is said from here on into the field that has the keyboard, beginning with what came in the same breath.
     func dictate(_ first: String = "") {
         dictatesNext = false
@@ -391,6 +404,8 @@ final class Conversation {
             if !wish.isEmpty { self?.assistant.hear(Heard(text: wish, other: "")) }
         }
         listener.isDictating.withLock { $0 = true }
+        // From now on their clicks and keys count, and Escape twice ends it.
+        _ = runner.watch?.start()
         (scribe, way, pauses) = (new, parts.isNew("dictations") ? "Say “stop dictating” to end it" : "", 0)
         Task { _ = await parts.corrected("") }
         if !first.isEmpty { new.hear(first) }
@@ -399,7 +414,7 @@ final class Conversation {
 
     private func endDictation() {
         guard let old = scribe else { return }
-        scribe = nil
+        (scribe, held) = (nil, [])
         listener.isDictating.withLock { $0 = false }
         old.stop()
     }
@@ -450,11 +465,14 @@ final class Conversation {
     private func isOver(_ heard: Heard, _ sound: [Float], isMore: Bool) async -> Bool {
         if sentence.isDone { return true }
         if dictates {
-            if Dictation.endsWithAnOrder(heard.text) { return true }
+            // What cannot be taken back waits for the end of the sentence like any other.
+            if heard.isCall ? Dictation.isOnlyAnOrder(heard.text) : Dictation.endsWithAnOrder(heard.text) { return !Dictation.endsForGood(heard.text) }
             if !heard.isCall { scribe?.hear(heard.text, isMore: isMore, isDraft: true) }
             return false
         }
-        if Dictation.begun(by: heard.text) == "" { return true }
+        // What is dictated stays on this Mac, so no model may think ahead about it.
+        if holdsText { return match(heard.text) == .stop }
+        if let first = Dictation.begun(by: heard.text) { return first.isEmpty }
         let meaning = await understand(heard, sound)
         self.meaning = meaning
         guard meaning.command == nil, check == nil, isOpen, !Self.isNothing(heard) else { return meaning.command != nil }
@@ -516,6 +534,8 @@ final class Conversation {
             if !assistant.isWorking { endDictation() }
         }
         if isInstead { assistant.stop() }
+        // The caret can be somewhere else after it, or another app in front.
+        scribe?.forget()
         latest += 1
         switch command {
         case .model(let name): return switchModel(to: name)
@@ -546,7 +566,8 @@ final class Conversation {
 
     private func tell(_ text: String) {
         show(.did(text))
-        say(text)
+        // Nobody is heard while it speaks, and then nobody could stop the AI.
+        if !assistant.isWorking { say(text) }
     }
 
     /// Somebody who hands over a job is about to leave.

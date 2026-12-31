@@ -207,6 +207,8 @@ final class Scribe {
     }
 
     private func run(_ actions: () throws -> [Action]) async {
+        // It can have been stopped while it looked for the field.
+        guard !isOver else { return }
         do {
             try await runner.run(actions(), ticket: runner.ticket())
             time = .now

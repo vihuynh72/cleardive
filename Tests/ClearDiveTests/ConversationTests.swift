@@ -46,6 +46,8 @@ private final class Tape: SoundSource {
     /// A function that lies in a lock by itself gets another wrapper with every look at it, thousands in the end.
     struct Ear { let hear: @Sendable ([Float], Double) -> Void }
     let ear = Mutex<(ear: Ear?, isOpen: Bool)>((nil, false))
+    /// How much a sentence sounds as if it was over, from 0 to 1.
+    let sure = Mutex<Float>(0)
     var isOpen: Bool { ear.withLock { $0.isOpen } }
 
     func start() { ear.withLock { $0.isOpen = true } }
@@ -162,7 +164,7 @@ private final class PretendModel: DriverSource, Driver {
         self.engines = engines
         setup = SetupGuide(notch: notch)
         let gate = recorder.gate, hands = Hands(gate: gate, output: recorder.take, pointerPlace: { .zero }, isHeld: { false })
-        let hearing = Listener.Parts(ears: PretendEars(), judge: { _ in 0 }, models: folder, mayListen: { true }) { [tape] hear, _ in
+        let hearing = Listener.Parts(ears: PretendEars(), judge: { [tape] _ in tape.sure.withLock { $0 } }, models: folder, mayListen: { true }) { [tape] hear, _ in
             tape.ear.withLock { $0.ear = Tape.Ear(hear: hear) }
             return tape
         }
@@ -382,6 +384,31 @@ private final class PretendModel: DriverSource, Driver {
         #expect(await stage.soon { stage.field.text.hasSuffix("an app. Bye.") && stage.says == nil } && stage.tape.isOpen)
         await stage.say("and now a request")
         #expect(await stage.soon { model.asked.withLock { $0 }.last == "and now a request" })
+    }
+
+    /// What somebody says for their text is no order for the AI, also while it works for them.
+    @Test func whatIsDictatedNeverReachesTheAI() async {
+        let model = PretendModel(thinking: .milliseconds(600)) { "done \($0)" }, stage = Stage(model)
+        await stage.open()
+        // In one breath, with a pause in it.
+        await stage.say("start dictating. It", 0.6)
+        await stage.say("rains.")
+        #expect(await stage.soon { stage.field.text == "It rains." })
+        stage.tape.sure.withLock { $0 = 1 }
+        await stage.say("Clear Dive, make that shorter. Then send it.")
+        #expect(await stage.soon { stage.isThinking })
+        await stage.say("Please delete the old account.", 1)
+        #expect(await stage.soon { stage.field.text == "It rains. Please delete the old account." })
+        #expect(model.asked.withLock { $0 } == ["make that shorter. Then send it."])
+        #expect(await stage.soon { stage.says == "Dictating" })
+        // After "send it" something can follow, so it waits for the end of the sentence.
+        stage.tape.sure.withLock { $0 = 0 }
+        await stage.say("Send it", 0.5)
+        await stage.say("to Kim tomorrow.")
+        #expect(await stage.soon { stage.field.text.hasSuffix("the old account. Send it to Kim tomorrow.") })
+        #expect(model.asked.withLock { $0.count } == 1)
+        await stage.say("Send it.")
+        #expect(await stage.soon { model.asked.withLock { $0.last } == "send it" })
     }
 
     /// "Reply to Sam, I'll dictate": the AI brings the caret there, and the words after that are text.

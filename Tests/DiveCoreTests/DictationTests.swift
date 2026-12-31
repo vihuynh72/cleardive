@@ -15,6 +15,7 @@ struct DictationTests {
         ("The trial period ends on Friday.", [.write("The trial period ends on Friday.")]),
         ("Let's meet at four. Scratch that.", []),
         ("Scratch that.", [.takeBack]),
+        ("Dear Sam, new line, it snows. It rains. Scratch that, please.", [.write("Dear Sam,\nIt snows.")]),
         ("No, wait, scratch that.", [.takeBack]),
         ("It rains. We take React. Actually, scratch that, we take Svelte.", [.write("It rains. We take Svelte.")]),
         ("Fix the failing test and push it. Press Enter.", [.write("Fix the failing test and push it."), .press("return")]),
@@ -23,6 +24,15 @@ struct DictationTests {
         ("Stop.", [.end(then: "")]),
         ("On my way. Send it.", [.write("On my way."), .end(then: "send it")]),
         ("If it looks good, send it.", [.write("If it looks good, send it.")]),
+        // Said to whoever gets the text.
+        ("I saw your draft. Can you send it?", [.write("I saw your draft. Can you send it?")]),
+        ("It got lost. Send it again.", [.write("It got lost. Send it again.")]),
+        ("Open the terminal. Then press enter.", [.write("Open the terminal. Then press enter.")]),
+        ("Would you delete that?", [.write("Would you delete that?")]),
+        ("On my way. Okay, send it, please.", [.write("On my way."), .end(then: "send it")]),
+        ("Please press enter now.", [.press("return")]),
+        ("Can you stop dictating?", [.end(then: "")]),
+        ("See you. Thanks.", [.write("See you. Thanks.")]),
         ("If it is broken, delete that, and begin again.", [.write("If it is broken, delete that, and begin again.")]),
         ("We have to stop that.", [.write("We have to stop that.")]),
     ] as [(String, [Dictation.Step])]) func tellsTextFromOrders(said: String, steps: [Dictation.Step]) {
@@ -34,7 +44,10 @@ struct DictationTests {
         #expect(Dictation.begun(by: "Start dictating. Dear Sam, I hope you're well.") == "Dear Sam, I hope you're well.")
         #expect(Dictation.begun(by: "Dictate a message to Sam.") == nil && Dictation.begun(by: "Dear Sam, start dictating.") == nil)
         #expect(["New line.", "Dear Sam, new line.", "Bye. Stop dictating.", "It rains. We go home. Scratch that.", "Scratch that."].allSatisfy(Dictation.endsWithAnOrder))
-        #expect(!["Dear Sam, new line, I hope", "Dear Sam.", "If it looks good, send it.", ""].contains(where: Dictation.endsWithAnOrder))
+        #expect(!["Dear Sam, new line, I hope", "Dear Sam.", "If it looks good, send it.", "I saw it. Can you send it?", ""].contains(where: Dictation.endsWithAnOrder))
+        #expect(["Send it.", "Bye. Send it.", "Press enter."].allSatisfy(Dictation.endsForGood) && !["Stop dictating.", "Scratch that.", "Send it to Kim."].contains(where: Dictation.endsForGood))
+        #expect(["Send it.", "stop dictating", "Scratch that."].allSatisfy(Dictation.isOnlyAnOrder))
+        #expect(!["Make that shorter. Send it.", "Is it late?", ""].contains(where: Dictation.isOnlyAnOrder))
     }
 
     /// Nobody touches a sentence without a correction, however long the text is.
