@@ -32,6 +32,8 @@ actor Listener {
     private var microphone: Microphone?
     private var listening: Task<Void, Never>?
     private var wanted = false
+    /// Counts the sessions, so that a late failure of an earlier microphone does not close the one in use.
+    private var session = 0
 
     init() {
         (events, report) = AsyncStream.makeStream()
@@ -59,13 +61,14 @@ actor Listener {
         if microphone == nil { await listening?.value }
         guard wanted, microphone == nil else { return }
 
+        session += 1
         let (audio, feed) = AsyncStream<[Float]>.makeStream()
         let converter = SpeechConverter()
         let microphone = Microphone(
             onAudio: { feed.yield(converter.convert($0)) },
-            onFailure: { reason in Task { await self.fail(reason) } })
+            onFailure: { [session] reason in Task { await self.fail(reason, in: session) } })
         self.microphone = microphone
-        listening = Task(priority: .userInitiated) { await listen(to: audio) }
+        listening = Task(priority: .userInitiated) { [session] in await listen(to: audio, in: session) }
         microphone.start()
     }
 
@@ -77,8 +80,8 @@ actor Listener {
         listening?.cancel()
     }
 
-    private func fail(_ reason: String) {
-        guard microphone != nil else { return }
+    private func fail(_ reason: String, in failed: Int) {
+        guard failed == session, microphone != nil else { return }
         stop()
         report.yield(.failed(reason))
     }
@@ -105,7 +108,7 @@ actor Listener {
         }
     }
 
-    private func listen(to audio: AsyncStream<[Float]>) async {
+    private func listen(to audio: AsyncStream<[Float]>, in session: Int) async {
         var turns = SpeechTurns()
         var text = ""
         // The recognizer misses a short first word unless it hears the moment before it.
@@ -142,7 +145,7 @@ actor Listener {
                 wasSpeaking = step == .speaking
             }
         } catch {
-            fail("Speech recognition stopped. \(error.localizedDescription)")
+            fail("Speech recognition stopped. \(error.localizedDescription)", in: session)
         }
     }
 
@@ -156,14 +159,14 @@ actor Listener {
 /// Turns buffers from any input device into the 16 kHz mono samples the recognizer needs.
 /// It keeps its converter between buffers, so there is no click where two of them meet.
 /// Only the thread that delivers the audio calls `convert`.
-private final class SpeechConverter: @unchecked Sendable {
+final class SpeechConverter: @unchecked Sendable {
     private static let format = AVAudioFormat(standardFormatWithSampleRate: Double(SpeechTurns.sampleRate), channels: 1)!
     private var converter: AVAudioConverter?
 
-    func convert(_ buffer: AVAudioPCMBuffer) -> [Float] {
+    func convert(_ input: AVAudioPCMBuffer) -> [Float] {
+        guard let buffer = Self.mono(input) else { return [] }
         if converter?.inputFormat != buffer.format {
             converter = AVAudioConverter(from: buffer.format, to: Self.format)
-            converter?.downmix = true
         }
         let ratio = Self.format.sampleRate / buffer.format.sampleRate
         let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 256
@@ -175,6 +178,21 @@ private final class SpeechConverter: @unchecked Sendable {
             return unread
         }
         return Array(UnsafeBufferPointer(start: output.floatChannelData![0], count: Int(output.frameLength)))
+    }
+
+    /// Adds all channels up. An audio interface has many, with a voice on only one of them, and
+    /// AVAudioConverter makes silence of more than two.
+    private static func mono(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+        guard buffer.format.channelCount > 1 else { return buffer }
+        guard let channels = buffer.floatChannelData,
+              let format = AVAudioFormat(standardFormatWithSampleRate: buffer.format.sampleRate, channels: 1),
+              let mono = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: buffer.frameCapacity) else { return nil }
+        mono.frameLength = buffer.frameLength
+        let sum = mono.floatChannelData![0]
+        for frame in 0..<Int(buffer.frameLength) {
+            sum[frame] = (0..<Int(buffer.format.channelCount)).reduce(0) { $0 + channels[$1][frame * buffer.stride] }
+        }
+        return mono
     }
 
     static func buffer(of samples: [Float]) -> AVAudioPCMBuffer {

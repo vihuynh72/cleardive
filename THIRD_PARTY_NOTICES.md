@@ -24,6 +24,7 @@ Built into the app to run the speech model.
 
 ## Parakeet Unified EN 0.6B
 
-By NVIDIA, converted to Core ML by Fluid Inference. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). <https://huggingface.co/FluidInference/parakeet-unified-en-0.6b-coreml>
-
 The speech model. The app downloads it at the first start; it is not part of this repository.
+
+- The model is by NVIDIA, under the [NVIDIA Open Model License](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/). <https://huggingface.co/nvidia/parakeet-unified-en-0.6b>
+- The Core ML version is by Fluid Inference, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). <https://huggingface.co/FluidInference/parakeet-unified-en-0.6b-coreml>
