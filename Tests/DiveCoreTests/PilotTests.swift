@@ -153,6 +153,60 @@ private final class ScriptedModel: DriverSource, Driver {
         #expect(start.duration(to: .now) < .milliseconds(550))
     }
 
+    @Test func thinksAheadButDoesNothingBeforeTheRequestIsMeant() async throws {
+        let desk = PretendDesk(), model = ScriptedModel("click #1\ndone Ok", thinking: .milliseconds(200))
+        let pilot = pilot(desk, model)
+        async let work: Void = pilot.run("click the first one", isMeant: false)
+        try await Task.sleep(for: .milliseconds(350))
+        #expect(model.asked.withLock { $0.count } == 1)
+        #expect(desk.done.withLock { $0.isEmpty } && events.list == [.looking(1)])
+
+        let start = ContinuousClock.now
+        await pilot.confirm()
+        await work
+        #expect(events.list.last == .finished("Ok"))
+        #expect(start.duration(to: .now) < .milliseconds(150))
+    }
+
+    @Test func aGuessIsCorrectedInTheSameConversation() async throws {
+        let desk = PretendDesk(), model = ScriptedModel("click #1\ndone One", "click #2\ndone Two")
+        let pilot = pilot(desk, model)
+        async let work: Void = pilot.run("click the first", isMeant: false)
+        try await Task.sleep(for: .milliseconds(60))
+        await pilot.hear("click the first of the second row")
+        await pilot.confirm()
+        await work
+        #expect(desk.done.withLock { $0 } == [.click(.control(2))])
+        #expect(model.last.hasSuffix("The person said: click the first of the second row"))
+        #expect(events.list.last == .finished("Two"))
+        #expect(model.ended.withLock { $0 } == 1)
+    }
+
+    @Test func waitsWhenThePersonGoesOnAfterAll() async throws {
+        let desk = PretendDesk(), model = ScriptedModel("click #1\ndone One", "click #2\ndone Two", thinking: .milliseconds(60))
+        let pilot = pilot(desk, model)
+        async let work: Void = pilot.run("open the comments")
+        try await Task.sleep(for: .milliseconds(20))
+        await pilot.hold()
+        try await Task.sleep(for: .milliseconds(120))
+        #expect(desk.done.withLock { $0.isEmpty })
+        await pilot.hear("open the comments of the second story")
+        await pilot.confirm()
+        await work
+        #expect(desk.done.withLock { $0 } == [.click(.control(2))] && events.list.last == .finished("Two"))
+    }
+
+    @Test func aWrongGuessLeavesNoTrace() async throws {
+        let desk = PretendDesk(), model = ScriptedModel("click #1\ndone Ok")
+        let pilot = pilot(desk, model)
+        let work = Task { await pilot.run("click the", isMeant: false) }
+        try await Task.sleep(for: .milliseconds(30))
+        work.cancel()
+        await work.value
+        #expect(desk.done.withLock { $0.isEmpty } && events.list == [.looking(1)])
+        #expect(model.ended.withLock { $0 } == 1)
+    }
+
     @Test func talkInTheRoomDoesNotEndTheWork() async {
         let desk = PretendDesk(), model = ScriptedModel("click #1\nlook\n", "ignore", "click #2\ndone Ok")
         await pilot(desk, model).run("go")
