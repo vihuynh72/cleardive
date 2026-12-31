@@ -8,12 +8,14 @@ public actor Pilot {
         case looking(Int)
         /// The request, corrected where it was misheard.
         case heard(String)
-        /// In words. A careful step is on show for a moment before it is carried out.
+        /// One step, in words. A careful one is on show for a moment before it is carried out.
         case doing(String, careful: Bool)
+        /// What the work is about: first all of it, and later the part it is at.
         case saying(String)
         /// The person has the Mac.
         case steppedBack
-        case asking(String)
+        /// With the likely answers.
+        case asking(String, [String])
         /// A name to remember from now on.
         case learned(String)
         /// What was heard was not meant for the computer.
@@ -23,7 +25,7 @@ public actor Pilot {
     }
 
     /// Why a plan ended before the request was finished.
-    private enum Turn: Equatable { case look, person, question(String), over }
+    private enum Turn: Equatable { case look, person, question(String, [String]), over }
 
     private let desk: any Desk
     private let source: any DriverSource
@@ -43,7 +45,7 @@ public actor Pilot {
     private var isAtTheRequest = true
     private var isOver = false
     /// The question that waits for an answer.
-    private var question: String?
+    private var question: (words: String, answers: [String])?
     /// What the model has to be told with the next look.
     private var news: [Prompt.Event] = []
     /// Everything that the person has said, for the helpers.
@@ -135,16 +137,16 @@ public actor Pilot {
                 await wait(orAnswer: true)
                 idle = 0
             case .look:
-                let isStuck = !news.contains { if case .carriedOut = $0 { true } else { false } }
+                let isStuck = answers.isEmpty && !news.contains { if case .carriedOut = $0 { true } else { false } }
                 idle = isStuck ? idle + 1 : 0
                 guard idle < 4 else { return tell(.failed("I am not getting any further.")) }
             case .person:
                 tell(.steppedBack)
                 await desk.waitForPerson()
                 news.append(.person)
-            case .question(let question):
-                self.question = question
-                tell(.asking(question))
+            case .question(let words, let answers):
+                question = (words, answers)
+                tell(.asking(words, answers))
                 await wait()
             }
         }
@@ -192,7 +194,8 @@ public actor Pilot {
 
     private struct Plan {
         let scene: Scene
-        var isCareful = false
+        /// What the next step does that cannot be undone, in words.
+        var careful: String?
         /// Something was opened and has come to the front, so the numbers and places in the scene count no more.
         var isOutdated = false
     }
@@ -218,11 +221,11 @@ public actor Pilot {
             news.append(.failed(line.text, why: asked.isEmpty ? "No answer has brought a text." : "The answer is still on its way. Write look, and you get it."))
             return .look
         case .look: return .look
-        case .careful: plan.isCareful = true
+        case .careful(let what): plan.careful = what
         case .say(let text): tell(.saying(text))
         case .heard(let request): tell(.heard(request))
         case .learn(let name): tell(.learned(name))
-        case .ask(let question): return .question(question)
+        case .ask(let question, let answers): return .question(question, answers)
         case .done(let text):
             // The model expects its last click to work, but some links are dead.
             if hasJustClicked, await !desk.hasReacted() {
@@ -234,7 +237,7 @@ public actor Pilot {
         // In the middle of the work it means the words that were heard then, and the work goes on.
         case .ignore where !isAtTheRequest:
             // Somebody else was spoken to, so the question still stands.
-            if let question { return .question(question) }
+            if let question { return .question(question.words, question.answers) }
             news.append(.notForYou)
             return .look
         case .ignore: tell(.ignored); return .over
@@ -244,13 +247,14 @@ public actor Pilot {
                 return .look
             }
             let step = step == .paste() ? .paste(text) : step
-            tell(.doing(step.summary(in: plan.scene), careful: plan.isCareful))
-            if plan.isCareful {
+            let summary = step.summary(in: plan.scene)
+            tell(.doing(plan.careful.flatMap { $0.isEmpty ? nil : $0 } ?? summary, careful: plan.careful != nil))
+            if plan.careful != nil {
                 try await Task.sleep(for: notice)
                 // Whoever goes on speaking meanwhile may be about to change it.
                 try await waitUntilMeant()
             }
-            plan.isCareful = false
+            plan.careful = nil
             do {
                 isAtTheRequest = false
                 try await desk.carryOut(step, in: plan.scene)

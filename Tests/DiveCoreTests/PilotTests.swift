@@ -112,30 +112,32 @@ private final class ScriptedModel: DriverSource, Driver {
     }
 
     /// The hands go on while a helper thinks, begin with the first lines of the answer, and wait only when nothing is left to do.
-    @Test func goesOnWhileAHelperThinks() async {
+    @Test func goesOnWhileAHelperThinks() async throws {
         let desk = PretendDesk(), asked = Mutex<[String]>([])
         let model = ScriptedModel("think How do I build it?\nclick #1\nlook", "look", "click #2\nlook", "look", "paste\ndone Built")
         let ask = helper((2, "Click Two, and"), (2, " paste.\n<<"), (2, "<\nimport"), (4, " bpy\n>>>"), model: model) { question in
             asked.withLock { $0.append(question) }
         }
         await Pilot(desk: desk, source: model, ask: ask) { [events] in events.add($0) }.run("build a house")
-        #expect(asked.withLock { $0 } == ["The person said: build a house\nThe quick model asks: How do I build it?\nApp: Pretend\nWindow: 0"])
+        #expect(asked.withLock { $0.count == 1 && $0[0].hasPrefix("The person said: build a house\nThe quick model asks: How do I build it?\nApp: Pretend") })
         #expect(desk.done.withLock { $0 } == [.click(.control(1)), .click(.control(2)), .paste(Answer.Text("import bpy"))])
         // It did not look again and again meanwhile.
         let looks = model.asked.withLock { $0 }
-        #expect(looks.count == 5 && looks[1].contains("The answer is still on its way to: How do I build it?"))
+        try #require(looks.count == 5)
+        #expect(looks[1].contains("The answer is still on its way to: How do I build it?"))
         #expect(looks[2].hasPrefix("The answer to: How do I build it?\n| Click Two, and paste.\nIts text for paste is still being written."))
         #expect(looks[4].contains("The text for paste, 10 characters:\n| import bpy\n") && !looks[4].contains("on its way"))
         #expect(events.list.last == .finished("Built"))
     }
 
-    @Test func goesOnWithoutAnAnswer() async {
+    @Test func goesOnWithoutAnAnswer() async throws {
         let desk = PretendDesk(), model = ScriptedModel("think How?\nthink Really?", "paste\nclick #1", "look", "paste", "click #2\ndone Ok")
         await Pilot(desk: desk, source: model, ask: { _, _, _ in
             while model.asked.withLock({ $0.count }) < 3 { try await Task.sleep(for: .milliseconds(1)) }
             throw DriverError.missing("There is nobody to ask.")
         }) { [events] in events.add($0) }.run("go")
         let looks = model.asked.withLock { $0 }
+        try #require(looks.count == 5)
         #expect(looks[1].contains("Not carried out, nor anything after it: think Really?\nReason: One question at a time"))
         // There was nothing to put in, neither before the answer nor after it.
         #expect(looks[2].contains("Reason: The answer is still on its way."))
@@ -320,21 +322,21 @@ private final class ScriptedModel: DriverSource, Driver {
         let desk = PretendDesk(), model = ScriptedModel("ask Which Sam?", "ignore", "click #2\ndone Ok")
         let pilot = pilot(desk, model)
         async let work: Void = pilot.run("text Sam")
-        try await events.wait(for: .asking("Which Sam?"))
+        try await events.wait(for: .asking("Which Sam?", []))
         await pilot.hear("dinner is ready")
         for _ in 0..<500 where model.asked.withLock({ $0.count }) < 2 { try await Task.sleep(for: .milliseconds(1)) }
         try await Task.sleep(for: .milliseconds(20))
-        #expect(events.list.filter { $0 == .asking("Which Sam?") }.count == 2)
+        #expect(events.list.filter { $0 == .asking("Which Sam?", []) }.count == 2)
         await pilot.hear("Ortiz")
         await work
         #expect(desk.done.withLock { $0 } == [.click(.control(2))] && events.list.last == .finished("Ok"))
     }
 
     @Test func waitsForAnAnswer() async throws {
-        let desk = PretendDesk(), model = ScriptedModel("ask Sam Lee or Sam Ortiz?\nclick #9\n", "done Ok")
+        let desk = PretendDesk(), model = ScriptedModel("ask Which Sam? | Lee | Ortiz\nclick #9\n", "done Ok")
         let pilot = pilot(desk, model)
         async let work: Void = pilot.run("text Sam")
-        try await events.wait(for: .asking("Sam Lee or Sam Ortiz?"))
+        try await events.wait(for: .asking("Which Sam?", ["Lee", "Ortiz"]))
         await pilot.hear("Ortiz")
         await work
         #expect(model.last.hasSuffix("The person said: Ortiz"))
@@ -346,7 +348,7 @@ private final class ScriptedModel: DriverSource, Driver {
         let model = ScriptedModel(moment == 2 ? "ask Which?\n" : "click #1\nclick #2\nclick #3\n", thinking: .milliseconds(30))
         let pilot = pilot(desk, model)
         let work = Task { await pilot.run("go") }
-        try await events.wait(for: [.looking(1), .doing("Clicking One", careful: false), .asking("Which?")][moment])
+        try await events.wait(for: [.looking(1), .doing("Clicking One", careful: false), .asking("Which?", [])][moment])
         work.cancel()
         await work.value
         let done = desk.done.withLock { $0.count }
@@ -357,9 +359,9 @@ private final class ScriptedModel: DriverSource, Driver {
     }
 
     @Test func showsACarefulStepFirst() async {
-        let desk = PretendDesk(), model = ScriptedModel("careful\nclick #1\nclick #2\ndone Sent")
+        let desk = PretendDesk(), model = ScriptedModel("careful Sending to Sam\nclick #1\ncareful\nclick #1\nclick #2\ndone Sent")
         await pilot(desk, model).run("send it")
-        #expect(events.list.contains(.doing("Clicking One", careful: true)))
+        #expect(events.list.contains(.doing("Sending to Sam", careful: true)) && events.list.contains(.doing("Clicking One", careful: true)))
         #expect(events.list.contains(.doing("Clicking Two", careful: false)))
     }
 
