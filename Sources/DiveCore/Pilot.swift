@@ -38,6 +38,9 @@ public actor Pilot {
     /// Puts a question to a helper, with a picture of the screen, and returns its answer while it is being written.
     public typealias Ask = @Sendable (Step.Helper, _ question: String, _ picture: Data?) async throws -> AsyncThrowingStream<String, Error>
     private let ask: Ask
+    /// Finds what the person's notes say about some words. `isWide` for whoever has the time to read more, and to look into a file.
+    public typealias Recall = @Sendable (_ words: String, _ isWide: Bool) async -> [String]
+    private let recall: Recall
     /// How long a careful step is on show first.
     private let notice: Duration
     private let tell: @Sendable (Event) -> Void
@@ -56,8 +59,8 @@ public actor Pilot {
     private var asked: [(question: Step, work: Task<Void, Never>, isWriting: Bool)] = [], answers: [Prompt.Event] = [], text: Answer.Text?
     /// All answers so far, because the next helper can need them.
     private var found: [(question: String, answer: Answer)] = []
-    /// Said by the person since the last look.
-    private var words: Prompt.Event?
+    /// Said by the person since the last look, and what is noted about that.
+    private var words: Prompt.Event?, noted: Task<[String], Never>?, known: Set<String> = []
     /// The plan that is being carried out. New words cut it short.
     private var plan: Task<Turn, Error>?
     private var waiting: CheckedContinuation<Void, Never>?
@@ -65,9 +68,10 @@ public actor Pilot {
     public init(desk: any Desk, source: any DriverSource, background: String = Prompt.start(names: []),
                 notice: Duration = .milliseconds(600),
                 ask: @escaping Ask = { _, _, _ in throw DriverError.missing("There is nobody to ask.") },
+                recall: @escaping Recall = { _, _ in [] },
                 tell: @escaping @Sendable (Event) -> Void) {
         (self.desk, self.source, self.background) = (desk, source, background)
-        (self.notice, self.ask, self.tell) = (notice, ask, tell)
+        (self.notice, self.ask, self.recall, self.tell) = (notice, ask, recall, tell)
     }
 
     /// An answer to a question, or a new instruction while the work goes on. False when the work is over already.
@@ -77,6 +81,7 @@ public actor Pilot {
         self.words = .said(words, or: other)
         if !isMeant { said = [] }
         said.append(words)
+        lookUp(words)
         if isMeant { isAtTheRequest = false }
         plan?.cancel()
         wake()
@@ -89,6 +94,7 @@ public actor Pilot {
         self.isMeant = isMeant
         news = [.said(request, or: other)]
         said = [request]
+        lookUp(request)
         defer {
             isOver = true
             for question in asked { question.work.cancel() }
@@ -105,6 +111,9 @@ public actor Pilot {
             tell(.failed(error.localizedDescription))
         }
     }
+
+    /// It happens while the screen is being read, so that nobody waits for it.
+    private func lookUp(_ words: String) { noted = Task { [recall] in await recall(words, false) } }
 
     /// The request is meant as it was heard last.
     public func confirm() { isMeant = true }
@@ -125,11 +134,19 @@ public actor Pilot {
             let scene = try await see()
             if scene == before { sayThatNothingChanged() }
             before = scene
+            // Somebody can go on speaking meanwhile, and then there is a new one.
+            var lines: [String] = []
+            while let task = noted {
+                noted = nil
+                lines += await task.value
+            }
             if let words {
                 news.append(words)
                 idle = 0
             }
             words = nil
+            lines = lines.filter { known.insert($0).inserted }
+            if !lines.isEmpty { news.append(.noted(lines)) }
             news += answers + asked.compactMap { if case .consult(_, let question) = $0.question { .asked(question) } else { nil } }
             answers = []
             let message = (number == 1 ? background : "") + Prompt.look(at: scene, after: news)
@@ -184,6 +201,8 @@ public actor Pilot {
     private func follow(_ answer: AsyncThrowingStream<String, Error>, in scene: Scene) async throws -> Turn {
         let plan = Task { try await carryOut(answer, in: scene) }
         self.plan = plan
+        // They came in the moment before there was a plan to cut short.
+        if words != nil { plan.cancel() }
         defer { self.plan = nil }
         do {
             return try await withTaskCancellationHandler { try await plan.value } onCancel: { plan.cancel() }
@@ -313,10 +332,11 @@ public actor Pilot {
 
     /// The answer comes with the next look after it has arrived. Meanwhile the work goes on.
     private func consult(_ helper: Step.Helper, _ question: String, _ step: Step, at scene: Scene) {
-        let message = background + Prompt.question(question, said: said, found: found, at: scene)
-        asked.append((step, Task {
+        asked.append((step, Task { [said, found] in
             var written = "", answer: Answer
             do {
+                let noted = helper == .finder ? await recall("\(question) \(said.joined(separator: " "))", true) : []
+                let message = background + Prompt.question(question, said: said, found: found, noted: noted, at: scene)
                 for try await piece in try await ask(helper, message, helper == .thinker ? scene.picture?.jpeg : nil) {
                     let hadText = written.contains("\n<<<")
                     written += piece
@@ -333,7 +353,7 @@ public actor Pilot {
             guard !Task.isCancelled else { return }
             asked.removeAll { $0.question == step }
             text = answer.text ?? text
-            found.append((question, answer))
+            self.found.append((question, answer))
             arrived(answer, to: question)
         }, false))
     }

@@ -24,11 +24,13 @@ You can also call it. Switch on "Listen for “Clear Dive”" under "Voice" in t
 
 When you cannot talk, move the pointer onto the notch and click "Type instead". The three dots beside it open the menu, and so does a right-click on the notch.
 
-It looks things up while it works. "Draft a task list for my team since the last meeting, in Word": while Word opens, a second Claude reads your meeting notes, and then the list goes in. It can read what you have connected at claude.ai (Granola, Gmail, Google Calendar and Google Drive), your documents, and the web. It cannot send or change anything there.
+It looks things up while it works. "Draft a task list for my team since the last meeting, in Word": while Word opens, a second Claude reads your meeting notes, and then the list goes in. It can read what you have connected at claude.ai (Granola, Gmail, Google Calendar and Google Drive), your documents, your projects with their notes, and the web. It cannot send or change anything there.
 
 It makes things too. "Make me a quiz game about the planets": Opus writes it in the background, and then it opens in your browser. "Add a timer to every question" changes it, and for ten minutes you need not explain it again. Everything made that way is in the folder "Clear Dive" in your home.
 
 It knows what you tell it about yourself. "Remember that my mails are short" adds a line to a page about you, which goes along with every request. "About me…" in the menu opens the page, and you can change it as you like.
+
+It knows what you worked on. "Which database does the shop use?" takes two seconds: while you still speak, your Mac searches the README and docs of the projects in which you use Claude Code, the notes that Claude Code has taken there, and [claude-mem](https://github.com/thedotmack/claude-mem) if you have it, and the few passages that fit go along with your words. "What did I finish yesterday?" is looked up in what you have committed.
 
 It learns your words. Spell a name once, or correct it, and it is understood from then on. "My words…" in the menu opens the list, and you can change it as you like.
 
@@ -75,6 +77,7 @@ On your Claude plan, it asks Opus 5.6 in the background when something takes tho
 - For a request that goes to a model, whoever runs that model gets your words, a picture of the screen, the names of the buttons, links and fields in the window in front with what the fields hold, and the names of your apps with the words from "My words". That is Anthropic to start with, and nobody when the model runs on your Mac. A server that you add gets no picture until you allow it in the menu. For a known command nobody gets anything.
 - For work that goes on by itself, Anthropic gets what the session reads in the copy of the project, as when you use Claude Code yourself.
 - The page "About me" goes along with every request, to whoever runs the model, and so do your requests of the last hour with how they ended, so that you can say "and two days later?". What is looked up for you is read by Claude, whatever model you have chosen, and only on your Claude plan.
+- When your words fit something in your projects, in the notes of Claude Code or in claude-mem, up to eight short passages of that go along too, only to a model that may see your screen. Whatever looks like a key is blacked out first.
 - Password managers are cut out of the picture, and what is in a password field is never read.
 - On your Claude plan it runs through the Claude Code that you have installed and signed in to. It never pays with an API key there, and it stops when the plan is used up, so it adds no cost.
 

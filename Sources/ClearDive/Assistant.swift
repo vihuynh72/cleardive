@@ -26,7 +26,7 @@ final class Assistant {
     private let desk: any WorkingDesk
     private let names: () -> [String], work: () -> [String], model: () -> String, tip: () -> String
     private let source: () -> any DriverSource, adviser: () -> (any DriverSource)?, finder: () -> Finder?
-    private let about: AboutMe, advice = Advice()
+    private let about: AboutMe, advice = Advice(), recall: () -> Recall?
     private let show: (NotchState) -> Void
     private let log: WorkLog
     private let vocabulary: Words
@@ -47,10 +47,12 @@ final class Assistant {
     init(desk: any WorkingDesk, log: WorkLog = WorkLog(), vocabulary: Words = Words(), names: @escaping () -> [String],
          work: @escaping () -> [String] = { [] }, model: @escaping () -> String = { "" }, tip: @escaping () -> String = { "" },
          source: @escaping () -> any DriverSource, adviser: @escaping () -> (any DriverSource)? = { nil },
-         finder: @escaping () -> Finder? = { nil }, about: AboutMe = AboutMe(), show: @escaping (NotchState) -> Void) {
+         finder: @escaping () -> Finder? = { nil }, about: AboutMe = AboutMe(),
+         recall: @escaping () -> Recall? = { nil }, show: @escaping (NotchState) -> Void) {
         (self.desk, self.log, self.vocabulary) = (desk, log, vocabulary)
         (self.names, self.work, self.model, self.tip) = (names, work, model, tip)
         (self.source, self.adviser, self.finder, self.about, self.show) = (source, adviser, finder, about, show)
+        self.recall = recall
     }
 
     var isWorking: Bool { job?.commentary != nil }
@@ -82,6 +84,7 @@ final class Assistant {
             await desk.getReady()
             await source.warmUp()
         }
+        Task { [recall = recall()] in await recall?.refresh() }
         // Nobody needs to watch the screen when no request follows.
         relaxing?.cancel()
         relaxing = Task {
@@ -158,7 +161,10 @@ final class Assistant {
         }
         let background = Prompt.start(names: names() + vocabulary.all, work: work(), about: about.facts,
                                       earlier: earlier.filter { $0.time > .now - 3600 }.map(\.what))
-        let job = Job(words: heard.text, pilot: Pilot(desk: desk, source: source(), background: background, ask: ask) { tell.yield($0) })
+        let recall: Pilot.Recall = { [recall = recall()] words, isWide in
+            await recall?.passages(about: words, most: isWide ? 24 : 8, isSure: !isWide) ?? []
+        }
+        let job = Job(words: heard.text, pilot: Pilot(desk: desk, source: source(), background: background, ask: ask, recall: recall) { tell.yield($0) })
         job.work = Task {
             let showing = Task { for await event in events { take(event, of: job) } }
             await job.pilot.run(heard.text, or: heard.second, isMeant: false)
