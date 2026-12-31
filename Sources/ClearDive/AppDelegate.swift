@@ -19,6 +19,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         menu.addItem(withTitle: "Set up…", action: #selector(openSetup), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Check my voice…", action: #selector(checkVoice), keyEquivalent: "").target = self
+        Recordings().removeOld()
+        let recordings = menu.addItem(withTitle: "Keep recordings for 3 days", action: #selector(keepRecordings), keyEquivalent: "")
+        recordings.target = self
+        recordings.state = Recordings().isOn ? .on : .off
         menu.addItem(withTitle: "Quit Clear Dive", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         item.menu = menu
         statusItem = item
@@ -27,6 +31,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         conversation?.close()
         ClaudeProcess.endAll()
+    }
+
+    /// Switching it off also deletes what is there.
+    @objc private func keepRecordings(_ item: NSMenuItem) {
+        let isOn = item.state == .off
+        item.state = isOn ? .on : .off
+        UserDefaults.standard.set(isOn, forKey: Recordings.setting)
+        if !isOn { Recordings().removeOld(before: .distantFuture) }
     }
 
     @objc private func checkVoice() { conversation?.checkVoice() }

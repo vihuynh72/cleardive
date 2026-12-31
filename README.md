@@ -21,7 +21,7 @@ It asks for no confirmation. "Stop", Escape or a click on the notch ends it at a
 
 ## What leaves your Mac
 
-- Your Mac turns speech into text itself. No sound leaves it.
+- Your Mac turns speech into text itself. No sound leaves it, and none is kept, unless you turn on "Keep recordings for 3 days" in the menu. Then your sentences stay in a folder on this Mac for that long, so that you can check what was misheard.
 - For a request that goes to Claude, Anthropic gets your words, a picture of the screen, and the names of the buttons, links and fields in the window in front with what the fields hold. For a known command nobody gets anything.
 - Password managers are cut out of the picture, and what is in a password field is never read.
 - Claude runs through the Claude Code that you have installed and signed in to, on your own plan. Clear Dive uses no API key and stops when the plan is used up, so it adds no cost.
