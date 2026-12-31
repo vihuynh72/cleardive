@@ -78,8 +78,8 @@ actor Listener {
     }
 
     /// Opens the microphone, after asking for permission if needed. What is said while the models are still loading waits
-    /// for them. `tape` gets everything it hears, as samples at 16 kHz.
-    func start(tape: (@Sendable ([Float]) -> Void)? = nil) async {
+    /// for them. `joins` is whether somebody who goes on at once is taken to go on with the same sentence.
+    func start(joins: Bool = true) async {
         wanted = true
         // The first time ever they have to be downloaded, and that takes minutes.
         if !parts.ears.areThere(in: parts.models) { guard await load(), wanted else { return } }
@@ -98,14 +98,12 @@ actor Listener {
             { [meter] sound, rate in
                 let samples = converter.convert(sound, from: rate)
                 meter.hear(samples, at: Date.timeIntervalSinceReferenceDate)
-                tape?(samples)
                 feed.yield(samples)
             },
             { [session] reason in Task { await self.fail(reason, in: session) } })
         self.microphone = microphone
-        // Whoever reads one command after the other aloud does not go on with the last one.
         listening = Task(priority: .userInitiated) { [session] in
-            await listen(to: audio, in: session, joins: tape == nil) { await self.load() }
+            await listen(to: audio, in: session, joins: joins) { await self.load() }
         }
         microphone.start()
     }
@@ -180,8 +178,7 @@ actor Listener {
     /// How often it glances at the words while somebody speaks.
     private static let glance = SpeechTurns.sampleRate * 16 / 100
 
-    /// `joins` is whether somebody who goes on at once is taken to go on with the same sentence. `ready` returns once the
-    /// models are there, or false when they cannot be had.
+    /// `ready` returns once the models are there, or false when they cannot be had.
     func listen(to audio: AsyncStream<[Float]>, in session: Int, joins: Bool = true, ready: () async -> Bool = { true }) async {
         var turns = SpeechTurns(), sentence = Sentence(), recent: [Float] = [], isOpen = false
         /// The last sentence, unless it was complete, and how much was heard since.

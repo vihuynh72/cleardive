@@ -10,6 +10,8 @@ enum SetupOutcome { case waiting, stuck, ready }
 final class SetupGuide: ObservableObject {
     @Published private(set) var report = PermissionReport(text: "")
     @Published private(set) var outcome = SetupOutcome.waiting
+    /// Called before the card opens, because it covers whatever else the notch shows.
+    var onOpen: () -> Void = {}
     private let notch: NotchModel
     private var watch: Task<Void, Never>?
     /// Reopening can only help when a permission arrived while this process ran, so it can never loop.
@@ -42,6 +44,7 @@ final class SetupGuide: ObservableObject {
 
     func open() {
         guard watch == nil else { return }
+        onOpen()
         unfinished = true
         outcome = .waiting
         proofsLeft = 3

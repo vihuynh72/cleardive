@@ -124,6 +124,7 @@ private final class PretendModel: DriverSource, Driver {
     }
 
     let tape = Tape(), notch = NotchModel(), recorder = HandsTests.Recorder()
+    let setup: SetupGuide
     private(set) var conversation: Conversation!
     private var desk: PretendDesk!, escape: (@MainActor () -> Void)?
 
@@ -131,12 +132,13 @@ private final class PretendModel: DriverSource, Driver {
         let folder = FileManager.default.temporaryDirectory.appending(path: "conversation-\(UUID())")
         let engines = PretendEngines(defaults: Memory(), keychain: Keychain(service: "app.cleardive.tests.none"))
         engines.models = models
+        setup = SetupGuide(notch: notch)
         let gate = recorder.gate, hands = Hands(gate: gate, output: recorder.take, pointerPlace: { .zero }, isHeld: { false })
         let hearing = Listener.Parts(ears: PretendEars(), judge: { _ in 0 }, models: folder, mayListen: { true }) { [tape] hear, _ in
             tape.ear.withLock { $0.ear = Tape.Ear(hear: hear) }
             return tape
         }
-        conversation = Conversation(notch: notch, setup: SetupGuide(notch: notch), engines: engines, parts: .init(
+        conversation = Conversation(notch: notch, setup: setup, engines: engines, parts: .init(
             hearing: hearing, second: nil,
             runner: { [weak self] in self?.escape = $0; return Runner(gate: gate, hands: hands, watch: nil) },
             desk: { [weak self] in let desk = PretendDesk($0); self?.desk = desk; return desk },
@@ -258,6 +260,14 @@ private final class PretendModel: DriverSource, Driver {
         await stage.open()
         await stage.say("open the comments")
         #expect(await stage.soon { stage.done == 1 })
+    }
+
+    @Test func theSetupCardClosesTheMicrophone() async {
+        let stage = Stage(click)
+        await stage.open()
+        stage.setup.open()
+        stage.setup.close()
+        #expect(await stage.soon { !stage.tape.isOpen })
     }
 
     @Test func bothHalvesOfASentenceCount() async {
