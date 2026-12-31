@@ -550,6 +550,23 @@ private final class PretendModel: DriverSource, Driver {
         #expect(await stage.soon { stage.notch.state == .asleep })
     }
 
+    /// Somebody has given a command and talks to a friend now. All of that would go to the model.
+    @Test func closesWhenNobodyTalksToIt() async {
+        let model = PretendModel { $0.hasPrefix("open") ? "click #1\ndone Ok" : "ignore" }, stage = Stage(model)
+        await stage.open()
+        // What was meant for it counts anew.
+        for (i, words) in ["did you see her", "no she was away", "open the comments", "and what about sam", "he had to work"].enumerated() {
+            await stage.say(words, 1.8)
+            #expect(await stage.soon { model.asked.withLock { $0.count } == i + 1 && stage.done == (i < 2 ? 0 : 1) })
+            await stage.tape.play(Voice.silence(3))
+        }
+        #expect(stage.tape.isOpen)
+        await stage.say("we go without him", 1.8)
+        #expect(await stage.soon { !stage.tape.isOpen && stage.notch.state == .asleep })
+        await stage.say("open the letter")
+        #expect(model.asked.withLock { $0.count } == 6)
+    }
+
     /// The sound of the Mac is the voice of the others.
     @Test func muteMeansTheMicrophoneInACall() async {
         let stage = Stage(click)
