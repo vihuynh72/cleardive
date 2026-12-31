@@ -24,7 +24,7 @@ final class Assistant {
     }
 
     private let desk: any WorkingDesk
-    private let names: () -> [String], work: () -> [String], model: () -> String, tip: () -> String
+    private let names: () -> [String], work: () -> [String], model: () -> String, tip: () -> String, status: () -> String
     private let source: () -> any DriverSource, adviser: () -> (any DriverSource)?, finder: () -> Finder?
     private let about: AboutMe, advice = Advice(), recall: () -> Recall?
     private let show: (NotchState) -> Void
@@ -42,15 +42,16 @@ final class Assistant {
     private var earlier: [(time: Date, what: String)] = []
 
     /// `source` is asked for every request, so that a switch to another model counts from the next one on, and so are its name in
-    /// `model`, `adviser` and `finder`. `names` are those of the apps, and `work` is how the work stands that goes on by itself.
+    /// `model`, `adviser` and `finder`. `names` are those of the apps, `status` is how this Mac is doing, and `work` how the work stands
+    /// that goes on by itself.
     /// `tip` stands below the title of a request until there is more to say.
     init(desk: any WorkingDesk, log: WorkLog = WorkLog(), vocabulary: Words = Words(), names: @escaping () -> [String],
-         work: @escaping () -> [String] = { [] }, model: @escaping () -> String = { "" }, tip: @escaping () -> String = { "" },
+         work: @escaping () -> [String] = { [] }, status: @escaping () -> String = { "" }, model: @escaping () -> String = { "" }, tip: @escaping () -> String = { "" },
          source: @escaping () -> any DriverSource, adviser: @escaping () -> (any DriverSource)? = { nil },
          finder: @escaping () -> Finder? = { nil }, about: AboutMe = AboutMe(),
          recall: @escaping () -> Recall? = { nil }, show: @escaping (NotchState) -> Void) {
         (self.desk, self.log, self.vocabulary) = (desk, log, vocabulary)
-        (self.names, self.work, self.model, self.tip) = (names, work, model, tip)
+        (self.names, self.work, self.status, self.model, self.tip) = (names, work, status, model, tip)
         (self.source, self.adviser, self.finder, self.about, self.show) = (source, adviser, finder, about, show)
         self.recall = recall
     }
@@ -168,7 +169,7 @@ final class Assistant {
         // The person can have changed the page by hand.
         if about.isShared { about.share() }
         let background = Prompt.start(names: names() + vocabulary.all, work: work(), about: about.facts,
-                                      earlier: earlier.filter { $0.time > .now - 3600 }.map(\.what), mac: Power.status)
+                                      earlier: earlier.filter { $0.time > .now - 3600 }.map(\.what), mac: status())
         let recall: Pilot.Recall = { [recall = recall()] words, isWide in
             await recall?.passages(about: words, most: isWide ? 24 : 8, isSure: !isWide) ?? []
         }

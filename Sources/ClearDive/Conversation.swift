@@ -96,6 +96,7 @@ final class Conversation {
         assistant = Assistant(desk: parts.desk?(runner) ?? mac, log: parts.log, vocabulary: parts.vocabulary,
                               names: { [apps = commands.apps] in apps.all },
                               work: { jobs.runners.suffix(5).map(\.brief) },
+                              status: { [apps = commands.apps] in "\(Power.status). Open apps: \(apps.open.joined(separator: ", "))" },
                               model: { engines.chosen.name }, tip: { [weak self] in self?.tip ?? "" }, source: {
             mac.showsScreen = engines.maySeeScreen
             return engines.source

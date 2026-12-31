@@ -30,6 +30,9 @@ final class Apps {
     /// All names of all apps.
     private(set) var all: [String] = []
 
+    /// Those that are open now, as the Dock shows them.
+    var open: [String] { NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.compactMap(\.localizedName) }
+
     func has(_ name: String) -> Bool { find(name) != nil }
 
     func fullName(of name: String) -> String? { find(name)?.name }
