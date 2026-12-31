@@ -62,7 +62,7 @@ import Testing
 
     private var parts: JobRunner.Parts {
         JobRunner.Parts(program: { [base] in base.appending(path: "claude") }, path: { "/usr/bin:/bin" }, limit: .seconds(10),
-                        glance: .milliseconds(20), pause: .milliseconds(50), mostTrouble: 4)
+                        glance: .milliseconds(20), pause: .milliseconds(50), mostTrouble: 4, battery: { nil }, look: 0.1)
     }
 
     /// Each of them stands for a conversation.
@@ -267,15 +267,23 @@ import Testing
         #expect(runner.record.job.state == .done && text("fourth").contains("cut off") && text("fourth").contains("2 of 4 checks pass now"))
     }
 
-    @Test func waitsForSpace() async throws {
+    /// And goes on by itself as soon as there is enough of it.
+    @Test func waitsForSpaceAndPower() async throws {
+        let free = base.appending(path: "free").path, charger = base.appending(path: "charger").path
         var few = parts
-        (few.leastSpace, few.space) = (5, { _ in 4 })
-        let runner = try job("1) \(Self.plan) ;;", parts: few)
+        (few.leastSpace, few.space) = (5, { _ in FileManager.default.fileExists(atPath: free) ? 5 : 4 })
+        few.battery = { FileManager.default.fileExists(atPath: charger) ? nil : 0.19 }
+        let runner = try job("""
+            1) \(Self.plan) ;;
+            2) echo gallery >> a.txt; echo sun.jpg > photos.txt; report "Added both" ;;
+            """, parts: few)
         runner.start()
-        #expect(await soon { runner.record.pausedUntil != nil })
-        #expect(runner.news.hasPrefix("project waits for space on this Mac, until "))
-        await runner.stop()
-        #expect(runner.news == "project has stopped")
+        #expect(await soon { runner.news == "project waits for space on this Mac" })
+        FileManager.default.createFile(atPath: free, contents: nil)
+        #expect(await soon { runner.news == "project waits for power, so plug the Mac in" })
+        FileManager.default.createFile(atPath: charger, contents: nil)
+        #expect(await soon { runner.isOver })
+        #expect(runner.record.job.state == .done)
     }
 
     /// The person has gone on with the branch, and the job goes on too.

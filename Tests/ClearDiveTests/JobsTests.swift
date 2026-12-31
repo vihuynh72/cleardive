@@ -25,7 +25,7 @@ import Testing
 
     private func jobs() -> Jobs {
         Jobs(folder: base.appending(path: "jobs"), projects: { [site, game] in [site, game] }, made: base.appending(path: "made"),
-             parts: .init(program: { [base] in base.appending(path: "claude") }, path: { "/usr/bin:/bin" }, glance: .milliseconds(20)))
+             parts: .init(program: { [base] in base.appending(path: "claude") }, path: { "/usr/bin:/bin" }, glance: .milliseconds(20), battery: { nil }))
     }
 
     private func soon(_ isTrue: () -> Bool) async -> Bool {
@@ -99,6 +99,32 @@ import Testing
         let last = jobs()
         last.resume()
         #expect(last.runners.count == 1 && last.going.isEmpty)
+    }
+
+    /// The app can be closed between the end of a job and the morning.
+    @Test func tellsWhatNobodyHasHeardYet() async throws {
+        let before = jobs()
+        before.tell = { _ in try? await Task.sleep(for: .seconds(60)) }
+        var needs: [Bool] = []
+        before.onNeed = { needs.append($0) }
+        try before.work(on: "Pit Stop", "Add a night mode")
+        before.stopAll()
+        #expect(await soon { before.going.isEmpty })
+        #expect(needs.first == true && needs.last == false)
+
+        var told: [String] = []
+        for _ in 0..<2 {
+            let after = jobs()
+            after.tell = { told.append($0) }
+            after.resume()
+            #expect(await soon { after.runners.first?.record.isTold == true })
+        }
+        #expect(told == ["break-reminder has stopped"])
+    }
+
+    @Test func saysWhatToDoBeforeALongNight() {
+        #expect(Power.advice(battery: nil, sleepsWhenClosed: false) == nil)
+        #expect(Power.advice(battery: 0.8, sleepsWhenClosed: true)?.contains("lid") == true)
     }
 
     private func runner(_ state: Job.State, passing: Int, of all: Int) throws -> JobRunner {

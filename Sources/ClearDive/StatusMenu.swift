@@ -73,7 +73,11 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.add("About me…") { edit(AboutMe().file) }
         menu.add("Permissions…", act: acts.setUp)
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Quit Clear Dive", action: #selector(NSApplication.terminate), keyEquivalent: "q")
+        // Whoever quits it does not want to see it again in five minutes. Jobs go on the next time that it is opened.
+        menu.add("Quit Clear Dive") {
+            Power.reopensApp(false)
+            NSApp.terminate(nil)
+        }.keyEquivalent = "q"
     }
 
     /// In a text editor, where it can be searched and copied.

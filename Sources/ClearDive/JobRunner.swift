@@ -30,6 +30,8 @@ final class JobRunner {
         var wantsIn: Bool?, isIn: Bool?
         /// Something that the person has to know about it.
         var note: String?
+        /// Whether they were told how it has ended.
+        var isTold: Bool?
         /// How many commits the branch in the project is ahead.
         var commits = 0
         /// Whether the last ones are only in the copy, because git leaves a branch alone that the person is looking at.
@@ -56,6 +58,10 @@ final class JobRunner {
         /// How many bytes are free. With less than that it waits, because a full disk harms more than this work.
         var space: @Sendable (URL) -> Int = { (try? $0.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity) ?? .max }
         var leastSpace = 5_000_000_000
+        /// Nobody wants to find an empty Mac in the morning either.
+        var battery: @Sendable () -> Double? = { Power.battery }, leastBattery = 0.2
+        /// How often it looks whether that is over.
+        var look = 60.0
     }
 
     let folder: URL
@@ -164,6 +170,8 @@ final class JobRunner {
         awake = ProcessInfo.processInfo.beginActivity(options: [.idleSystemSleepDisabled, .userInitiated], reason: "Clear Dive works on a job")
     }
 
+    func wasTold() { record.isTold = true }
+
     /// The app quits. The session goes on by itself, and the next start of the app finds it again.
     func leave() { work?.cancel() }
 
@@ -189,7 +197,7 @@ final class JobRunner {
     private func goOn(with next: Job.Next, _ job: Job) {
         switch next {
         case .order(let words, _), .ask(let words, _), .startAfresh(let words):
-            (record.ended, record.isCorrected, record.isIn, record.note) = (nil, nil, nil, nil)
+            (record.ended, record.isCorrected, record.isIn, record.note, record.isTold) = (nil, nil, nil, nil, nil)
             give(words, for: job, isNew: true)
             start()
         case .end: break
@@ -372,9 +380,7 @@ final class JobRunner {
             }
             // Also a line that is not for us, such as that it tries again to reach the server.
             if record.place != before { heard = .now }
-            if record.pausedUntil == nil, parts.space(folder) < parts.leastSpace {
-                (record.pausedUntil, record.waitsFor) = (.now + 600, "space on this Mac")
-            }
+            if record.pausedUntil == nil, let what = missing { (record.pausedUntil, record.waitsFor) = (.now + parts.look, what) }
             if record.pausedUntil != nil {
                 // One that went on would cost money where paid use is switched on.
                 session.interrupt()
@@ -413,14 +419,22 @@ final class JobRunner {
         }
     }
 
+    /// What the Mac has too little of.
+    private var missing: String? {
+        if parts.space(folder) < parts.leastSpace { return "space on this Mac" }
+        return (parts.battery() ?? 1) < parts.leastBattery ? "power, so plug the Mac in" : nil
+    }
+
     private func rest() async throws {
         try Task.checkCancellation()
-        guard let end = record.pausedUntil else { return }
-        awake = nil
-        // The clock on the wall counts, because the Mac can sleep meanwhile.
-        while end > .now { try await Task.sleep(for: min(.seconds(60), .seconds(end.timeIntervalSinceNow))) }
-        stayAwake()
-        (record.pausedUntil, record.waitsFor) = (nil, nil)
+        while let end = record.pausedUntil {
+            awake = nil
+            // The clock on the wall counts, because the Mac can sleep meanwhile.
+            while end > .now { try await Task.sleep(for: min(.seconds(60), .seconds(end.timeIntervalSinceNow))) }
+            let what = missing
+            (record.pausedUntil, record.waitsFor) = (what.map { _ in .now + parts.look }, what)
+            stayAwake()
+        }
     }
 
     /// The programs of the person, and one of ours in front of them.
