@@ -10,7 +10,7 @@ final class MacDesk: WorkingDesk {
     private let apps: Apps
     private let eyes = Eyes()
     private let reader = ControlReader()
-    private let cursor: AgentCursor
+    private let cursor: AgentCursor, notch: NotchModel
     /// Whether the model in use may see the screen.
     var showsScreen = true
     /// Begins or ends work on a project that goes on by itself.
@@ -35,6 +35,7 @@ final class MacDesk: WorkingDesk {
     init(runner: Runner, apps: Apps, notch: NotchModel) {
         self.runner = runner
         self.apps = apps
+        self.notch = notch
         cursor = AgentCursor(notch: notch)
         ticket = runner.ticket()
     }
@@ -258,6 +259,17 @@ final class MacDesk: WorkingDesk {
 
     private func act(_ action: Action) async throws {
         if drawsItself, home == nil { home = CGEvent(source: nil)?.location }
+        // The model does not see the notch, and means what lies below it. A click on the notch would end the work.
+        guard action.places.contains(where: notch.covers) else { return try await run(action) }
+        notch.letsClicksThrough = true
+        defer { notch.letsClicksThrough = false }
+        // macOS needs a moment to know that, and another one to hand the click over.
+        try await Task.sleep(for: .milliseconds(30))
+        try await run(action)
+        try await Task.sleep(for: .milliseconds(30))
+    }
+
+    private func run(_ action: Action) async throws {
         do {
             try await runner.run([action], ticket: ticket, givingPointerBack: !drawsItself)
         } catch ActionError.stopped {
