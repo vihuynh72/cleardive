@@ -17,8 +17,16 @@ import Testing
     @Test(.enabled(if: NSPasteboard.withUniqueName().accessBehavior == .alwaysAllow)) func givesThePersonsTextBack() async throws {
         let clipboard = try #require(Clipboard(Answer.Text("# Tasks", isFormatted: true), on: board))
         #expect(board.string(forType: .html)?.contains("<body><h1>Tasks</h1></body>") == true && board.string(forType: .string) == "# Tasks")
-        await Task.detached { clipboard.putBack() }.value
+        #expect(await Task.detached { clipboard.isTaken() }.value)
+        clipboard.putBack()
         #expect(board.string(forType: .string) == "my own")
+        let ignored = try #require(Clipboard(Answer.Text("x"), on: board))
+        #expect(await Task.detached { !ignored.isTaken() }.value)
+        // Somebody has copied something else meanwhile.
+        board.clearContents()
+        board.setString("newer", forType: .string)
+        ignored.putBack()
+        #expect(board.string(forType: .string) == "newer")
     }
 
     @Test func writesWhatDocumentsTake() {

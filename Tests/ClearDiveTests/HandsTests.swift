@@ -56,6 +56,20 @@ import Testing
         } catch { return (recorder, error as? ActionError) }
     }
 
+    /// A text that no app takes stays on the clipboard for the app's own Paste, and the person gets theirs back at the end.
+    @Test(.enabled(if: NSPasteboard.withUniqueName().accessBehavior == .alwaysAllow)) func keepsATextThatNobodyTook() async throws {
+        let board = NSPasteboard.withUniqueName(), recorder = Recorder()
+        defer { board.releaseGlobally() }
+        board.clearContents()
+        board.setString("my own", forType: .string)
+        let hands = Hands(gate: recorder.gate, output: recorder.take, pointerPlace: recorder.pointer, isHeld: recorder.held, board: board)
+        await #expect(throws: ActionError.self) { try await hands.perform(.paste(Answer.Text("long")), ticket: recorder.gate.ticket()) }
+        #expect(board.string(forType: .string) == "long" && recorder.all.contains { $0.flags.contains(.maskCommand) })
+        hands.giveClipboardBack()
+        for _ in 0..<100 where board.string(forType: .string) != "my own" { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(board.string(forType: .string) == "my own")
+    }
+
     @Test func clicksWhereItWasTold() async {
         let place = CGPoint(x: 320, y: 240)
         let (events, error) = await run(.click(at: place))

@@ -167,6 +167,22 @@ private final class ScriptedModel: DriverSource, Driver {
         #expect(model.asked.withLock { $0.map { $0.contains("Names: Notes, Superset\n") } } == [true, false])
     }
 
+    @Test func aLongTextAppearsWhileItIsBeingWritten() async {
+        let text = "Dear Sam,\nthank you for \"the plan\". " + String(repeating: "It is good. ", count: 8) + "👩‍👩‍👧 Vi"
+        let written = text.replacing("\"", with: "\\\"").replacing("\n", with: "\\n")
+        let desk = PretendDesk(), model = ScriptedModel("click #1\ntype \"\(written)\"\nclick #2\ndone Written", "done")
+        await pilot(desk, model).run("write to sam")
+        let steps = desk.done.withLock { $0 }, parts = steps.compactMap { if case .type(let part) = $0 { part } else { nil } }
+        #expect(parts.count > 5 && parts.joined() == text && steps.first == .click(.control(1)) && steps.last == .click(.control(2)))
+    }
+
+    @Test func aLongTextEndsWhereThePersonTakesOver() async {
+        let desk = PretendDesk(), model = ScriptedModel("type \"\(String(repeating: "word ", count: 40))\"\nclick #1", "done Ok")
+        desk.trouble.withLock { $0 = [3: .person] }
+        await pilot(desk, model).run("write")
+        #expect(desk.done.withLock { $0.count } == 3 && model.last.contains("The person used the mouse"))
+    }
+
     @Test func dropsTheRestOfThePlanWhenTheScreenChanged() async {
         let desk = PretendDesk(), model = ScriptedModel("click #1\nclick #2\nclick #3\n", "done Ok")
         desk.trouble.withLock { $0 = [2: .changed("Control 2 is gone.")] }

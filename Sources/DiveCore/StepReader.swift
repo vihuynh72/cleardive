@@ -28,6 +28,18 @@ public struct StepReader: Sendable {
         }
     }
 
+    /// What has arrived of a text to type while its line is still being written, as far as that cannot change any more.
+    /// Nil for every other line.
+    public var typing: String? {
+        guard !isCutOff else { return nil }
+        let line = Self.withoutBullet(rest.drop(while: \.isWhitespace)), verb = line.prefix { !$0.isWhitespace }
+        guard verb.lowercased() == "type" else { return nil }
+        // The last sign can be the first half of another one.
+        var text = line.dropFirst(verb.count).drop(while: \.isWhitespace).dropLast()
+        if text.reversed().prefix(while: { $0 == "\\" }).count % 2 == 1 { text = text.dropLast() }
+        return Self.typed(text)?.text
+    }
+
     /// Gives back the last line, which has no end of its own. Only for an answer that has arrived whole.
     public mutating func finish() -> [Line] { read("\n") }
 

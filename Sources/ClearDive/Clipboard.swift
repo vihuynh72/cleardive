@@ -31,11 +31,15 @@ final class Clipboard: NSObject, NSPasteboardItemDataProvider, @unchecked Sendab
         taken.signal()
     }
 
-    /// Waits until an app has taken the text, because it reads the clipboard only when it gets to the key.
-    func putBack() {
-        _ = taken.wait(timeout: .now() + 2)
+    /// Whether an app takes the text. That can last a moment, because it reads the clipboard only when it gets to the key.
+    func isTaken() -> Bool {
+        guard taken.wait(timeout: .now() + 1) == .success else { return false }
         // Some look at several kinds, one after the other.
         usleep(300_000)
+        return true
+    }
+
+    func putBack() {
         // Whatever somebody has copied meanwhile stays.
         guard board.changeCount == change else { return }
         board.clearContents()

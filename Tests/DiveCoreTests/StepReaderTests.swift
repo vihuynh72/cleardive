@@ -72,6 +72,22 @@ private func read(_ answer: String) -> [Step?] {
         }
     }
 
+    /// Whatever it says is final: the whole text begins with it.
+    @Test func knowsATextBeforeItsLineIsOver() {
+        let written = #"- type "é \"ok\" \\ a\nb 👩‍👩‍👧 c""#, whole = "é \"ok\" \\ a\nb 👩‍👩‍👧 c"
+        var reader = StepReader()
+        for scalar in written.unicodeScalars {
+            _ = reader.read(String(scalar))
+            if let text = reader.typing { #expect(whole.hasPrefix(text), "\(text)") }
+        }
+        #expect(reader.typing == whole)
+        for other in ["click #1", "typed \"a\"", "say type \"hello\"", "type hello"] {
+            var reader = StepReader()
+            _ = reader.read(other)
+            #expect(reader.typing == nil, "\(other)")
+        }
+    }
+
     @Test func aLineCountsOnlyOnceItIsOver() {
         var reader = StepReader()
         #expect(reader.read("click #1").isEmpty)

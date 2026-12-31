@@ -59,6 +59,7 @@ final class MacDesk: WorkingDesk {
     func end() {
         eyes.stop()
         guard isWorking else { return }
+        runner.giveClipboardBack()
         runner.watch?.end(usesPointer: false)
         isWorking = false
         lastStep = nil
