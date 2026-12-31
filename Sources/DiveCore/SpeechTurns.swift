@@ -1,28 +1,18 @@
 import Foundation
 
-/// Decides when somebody starts and stops talking, from how loud the audio is and
-/// whether the recognized text still changes. Time is counted in audio, not on a clock,
-/// so a late buffer never changes a decision.
+/// Follows a voice: when somebody starts to talk, how long it has been silent since, and how long no new word has come.
+/// Time is counted in audio, not on a clock, so a late buffer never changes a decision.
 public struct SpeechTurns: Sendable {
     public enum Step: Equatable, Sendable {
         /// Nobody is talking.
         case waiting
         /// Nobody has said a word for 30 seconds. Comes once, until there are words again.
         case quiet
-        /// Somebody is talking, or paused only a moment ago.
+        /// Somebody is talking, or has gone quiet in a sentence that may go on.
         case speaking
-        /// The sentence is over. The last `silence` samples heard hold none of it.
-        case ended(silence: Int)
     }
 
     public static let sampleRate = 16_000
-    /// The silence that ends a command of up to four words.
-    static let shortPause = 0.3
-    /// A longer sentence has commas, and at a comma the voice can be down for 400 ms.
-    static let longPause = 0.6
-    /// In a loud room the level never drops, so text that stopped changing ends the sentence.
-    /// It has to outlast a comma and the slow word after it.
-    static let settled = 1.5
     static let quietAfter = 30.0
 
     private static let frame = sampleRate / 50
@@ -39,26 +29,24 @@ public struct SpeechTurns: Sendable {
 
     public init() {}
 
-    /// Takes the next 16 kHz samples and the text recognized so far in this sentence.
-    public mutating func hear(_ samples: [Float], text newText: String) -> Step {
+    /// The seconds since the last loud sound.
+    public var silence: Double { Self.seconds(silentFrames) }
+    /// The seconds since the last new word of the sentence, or 0 while there is none.
+    public var sameWords: Double { text.isEmpty ? 0 : Self.seconds(framesSinceWords) }
+
+    /// Takes the next 16 kHz samples.
+    public mutating func hear(_ samples: [Float]) -> Step {
         pending += samples
-        if newText != text {
-            text = newText
-            heardWords()
-        }
         var used = 0
         defer { pending.removeFirst(used) }
         while pending.count - used >= Self.frame {
             let isLoud = isLoud(pending[used..<used + Self.frame])
             used += Self.frame
+            // After a pause a new word is on its way.
+            if isLoud, silence >= 0.3, !text.isEmpty { framesSinceWords = 0 }
             silentFrames = isLoud ? 0 : silentFrames + 1
             framesSinceWords += 1
             if isLoud { speaking = true }
-            if speaking, let silence = silenceAtEnd {
-                speaking = false
-                text = ""
-                return .ended(silence: silence * Self.frame + pending.count - used)
-            }
         }
         if !reportedQuiet && framesSinceWords >= Self.frames(Self.quietAfter) {
             reportedQuiet = true
@@ -68,20 +56,22 @@ public struct SpeechTurns: Sendable {
         return speaking ? .speaking : .waiting
     }
 
-    /// Starts the wait for `quiet` again. A short word may first show up in the final text,
-    /// which `hear` never sees.
-    public mutating func heardWords() {
+    /// Takes the words of the sentence so far.
+    public mutating func read(_ newText: String) {
+        guard newText != text else { return }
+        text = newText
         framesSinceWords = 0
         reportedQuiet = false
     }
 
-    /// How many of the last frames hold no words, or nil while the sentence goes on.
-    private var silenceAtEnd: Int? {
-        let isLong = text.split(separator: " ").count > 4
-        if silentFrames >= Self.frames(isLong ? Self.longPause : Self.shortPause) { return silentFrames }
-        // A word can show before it is fully spoken, so only the last half second is surely free of it.
-        if !text.isEmpty && framesSinceWords >= Self.frames(Self.settled) { return Self.frames(0.5) }
-        return nil
+    /// Ends the sentence. Returns how many of the last samples hold none of it.
+    public mutating func end() -> Int {
+        // In a loud room there is no silence. A word can show before it is fully spoken, so after a second without
+        // a new one only the last half second is surely free of it.
+        let free = sameWords >= 1 ? max(silentFrames, Self.frames(0.5)) : silentFrames
+        speaking = false
+        text = ""
+        return free * Self.frame + pending.count
     }
 
     private mutating func isLoud(_ samples: ArraySlice<Float>) -> Bool {
@@ -91,7 +81,6 @@ public struct SpeechTurns: Sendable {
         return level > floor + 10
     }
 
-    private static func frames(_ seconds: Double) -> Int {
-        Int((seconds * Double(sampleRate / frame)).rounded())
-    }
+    private static func frames(_ seconds: Double) -> Int { Int((seconds * Double(sampleRate / frame)).rounded()) }
+    private static func seconds(_ frames: Int) -> Double { Double(frames) / Double(sampleRate / frame) }
 }

@@ -50,13 +50,6 @@ This product includes turn-1-mini, an end-of-turn detection model developed by p
 - ICSI Meeting Corpus. A. Janin et al., ICASSP 2003.
 - otoSpeech, full-duplex and task-oriented, by otoearth.
 
-## Parakeet Unified EN 0.6B
-
-The speech model. The app downloads it at the first start; it is not part of this repository.
-
-- The model is by NVIDIA, under the [NVIDIA Open Model License](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/). <https://huggingface.co/nvidia/parakeet-unified-en-0.6b>
-- The Core ML version is by Fluid Inference, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). <https://huggingface.co/FluidInference/parakeet-unified-en-0.6b-coreml>
-
 ## Geist and Geist Mono
 
 Copyright 2026 The Geist Project Authors. [SIL Open Font License 1.1](LICENSES/OFL-1.1.txt). <https://github.com/vercel/geist-font>

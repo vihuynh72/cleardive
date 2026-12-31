@@ -1,6 +1,5 @@
 import AVFoundation
 import DiveCore
-import FluidAudio
 import os
 
 enum ListenerEvent: Equatable, Sendable {
@@ -8,10 +7,12 @@ enum ListenerEvent: Equatable, Sendable {
     case loading(Double)
     /// The microphone is open, and speech is heard from now on.
     case open
-    /// The words so far in a sentence that is not over.
+    /// The words so far in a sentence that is not over. After `goesOn` only the new ones.
     case hearing(String)
-    /// A finished sentence, and how it sounded at 16 kHz.
-    case said(String, [Float])
+    /// A finished sentence, and how it sounded at 16 kHz. When the person went on after all, it comes once more as a whole.
+    case said(Heard, [Float], isMore: Bool)
+    /// The person goes on right after a sentence that seemed to be over, so there is more to come.
+    case goesOn
     /// Nobody has spoken for 30 seconds.
     case quiet
     /// Why it stopped or could not start, in words for the person.
@@ -26,10 +27,10 @@ actor Listener {
     nonisolated let meter = VoiceMeter()
 
     private let report: AsyncStream<ListenerEvent>.Continuation
-    // This encoder decodes 160 ms at a time and looks 160 ms ahead. Greedy decoding shows
-    // each word at once; beam search holds words back until the sentence is nearly over.
-    private let recognizer = StreamingUnifiedAsrManager(
-        config: UnifiedConfig(leftFrames: 70, chunkFrames: 2, rightFrames: 2), decoding: .greedy)
+    private let ears: any Hearing
+    private var judge: TurnJudge?
+    /// Asked at a pause, with the sentence so far and its sound, whether that was all. If not, the person gets more time.
+    private let isOver: @MainActor @Sendable (Heard, [Float]) async -> Bool
     private var loading: Task<Bool, Never>?
     private var microphone: Microphone?
     private var listening: Task<Void, Never>?
@@ -37,7 +38,9 @@ actor Listener {
     /// Counts the sessions, so that a late failure of an earlier microphone does not close the one in use.
     private var session = 0
 
-    init() {
+    init(ears: any Hearing = Ears(), isOver: @escaping @MainActor @Sendable (Heard, [Float]) async -> Bool) {
+        self.ears = ears
+        self.isOver = isOver
         (events, report) = AsyncStream.makeStream()
     }
 
@@ -60,7 +63,7 @@ actor Listener {
             report.yield(.failed("Clear Dive may not use the microphone. Allow it in System Settings, under Privacy & Security."))
             return
         }
-        // The recognizer holds one sentence, so a session that was stopped has to let go of it first.
+        // A session that was stopped has to be over first.
         if microphone == nil { await listening?.value }
         guard wanted, microphone == nil else { return }
 
@@ -76,7 +79,8 @@ actor Listener {
             },
             onFailure: { [session] reason in Task { await self.fail(reason, in: session) } })
         self.microphone = microphone
-        listening = Task(priority: .userInitiated) { [session] in await listen(to: audio, in: session) }
+        // Whoever reads one command after the other aloud does not go on with the last one.
+        listening = Task(priority: .userInitiated) { [session] in await listen(to: audio, in: session, joins: tape == nil) }
         microphone.start()
     }
 
@@ -94,21 +98,29 @@ actor Listener {
         report.yield(.failed(reason))
     }
 
+    /// Gives the memory of the models back. They come back with the next `start`, which takes a third of a second.
+    func rest() async {
+        guard !wanted, loading != nil else { return }
+        loading = nil
+        await ears.rest()
+    }
+
     private func loadModels() async -> Bool {
-        report.yield(.loading(0))
         do {
             let folder = URL.applicationSupportDirectory.appending(path: "Clear Dive/models")
             let reported = OSAllocatedUnfairLock(initialState: 0)
-            try await recognizer.loadModels(to: folder) { [report] progress in
-                // FluidAudio counts the download as the first half and reports nothing after it.
-                let percent = min(Int(progress.fractionCompleted * 200), 99)
+            try await ears.load(from: folder) { [report] progress in
+                let percent = min(Int(progress * 100), 99)
                 reported.withLock { last in
                     guard percent > last else { return }
                     last = percent
                     report.yield(.loading(Double(percent) / 100))
                 }
             }
+            judge = try judge ?? TurnJudge()
             report.yield(.loading(1))
+            // What earlier versions of the app used.
+            try? FileManager.default.removeItem(at: folder.appending(path: "parakeet-unified-en-0.6b"))
             return true
         } catch {
             report.yield(.failed("The speech models could not be loaded. \(error.localizedDescription)"))
@@ -116,63 +128,109 @@ actor Listener {
         }
     }
 
-    private func listen(to audio: AsyncStream<[Float]>, in session: Int) async {
-        var turns = SpeechTurns()
-        var text = ""
-        // The recognizer misses a short first word unless it hears the moment before it.
-        var recent: [Float] = []
+    // MARK: - Sentences
+
+    private struct Sentence {
         var sound: [Float] = []
-        var wasSpeaking = false
+        /// Where the new part of the sound begins, when the part before it was already taken for a whole sentence.
+        var start = 0
+        /// How much of the sound was glanced at, and how much the judge has heard.
+        var glanced = 0, judged = 0
+        var text = ""
+        /// The sentence up to the pause that the person makes just now.
+        var heard: Heard?
+        /// Whether it is known to be complete at this pause.
+        var isComplete = false
+    }
+
+    /// Whoever goes on so soon has not finished before, however much it sounded like it. That is true for four in five
+    /// of those who were cut off.
+    private static let stillTheSame = SpeechTurns.sampleRate * 12 / 10
+
+    /// The moment before a voice gets loud enough belongs to the first word.
+    private static let leadIn = SpeechTurns.sampleRate * 3 / 10
+    /// How often it glances at the words while somebody speaks.
+    private static let glance = SpeechTurns.sampleRate * 16 / 100
+
+    /// `joins` is whether somebody who goes on at once is taken to go on with the same sentence.
+    func listen(to audio: AsyncStream<[Float]>, in session: Int, joins: Bool = true) async {
+        var turns = SpeechTurns(), sentence = Sentence(), recent: [Float] = [], isOpen = false
+        /// The last sentence, unless it was complete, and how much was heard since.
+        var last: (sound: [Float], age: Int)?
         do {
-            try await recognizer.reset()
-            var isOpen = false
             for await samples in audio where !samples.isEmpty {
                 // Only the first sound proves that the microphone works.
                 if !isOpen { report.yield(.open) }
                 isOpen = true
-                // The recognizer works in steps of 160 ms and can miss a whole sentence that begins at the edge of one.
-                // Heard in small pieces they all begin at the same place in a step, and 0.94 s keeps that off the edge.
-                recent = (recent + samples).suffix(SpeechTurns.sampleRate * 94 / 100)
-                let step = turns.hear(samples, text: text)
-                switch step {
+                recent = (recent + samples).suffix(Self.leadIn)
+                last?.age += samples.count
+                switch turns.hear(samples) {
                 case .waiting:
                     break
                 case .quiet:
-                    sound = []
-                    try await recognizer.reset()
+                    sentence = Sentence()
                     report.yield(.quiet)
                 case .speaking:
-                    let new = wasSpeaking ? samples : recent
-                    sound += new
-                    let newText = try await recognize(new)
-                    guard !Task.isCancelled else { return }
-                    if newText != text { report.yield(.hearing(newText)) }
-                    text = newText
-                case .ended(let silence):
-                    sound += samples
-                    _ = try await recognize(samples)
-                    let sentence = try await recognizer.finish()
-                    guard !Task.isCancelled else { return }
-                    if !sentence.isEmpty {
-                        turns.heardWords()
-                        report.yield(.said(sentence, sound))
+                    if sentence.sound.isEmpty, let last, last.age < Self.stillTheSame {
+                        (sentence.sound, sentence.start) = (last.sound + recent, last.sound.count)
+                        report.yield(.goesOn)
+                    } else {
+                        sentence.sound += sentence.sound.isEmpty ? recent : samples
                     }
-                    try await recognizer.reset()
-                    text = ""
-                    sound = []
-                    recent = recent.suffix(silence)
+                    try await follow(&sentence, &turns)
+                    guard !Task.isCancelled else { return }
+                    guard try await isFinished(&sentence, turns) else { break }
+                    guard !Task.isCancelled else { return }
+                    if let heard = sentence.heard, !heard.text.isEmpty {
+                        report.yield(.said(heard, sentence.sound, isMore: sentence.start > 0))
+                    }
+                    last = !joins || sentence.isComplete || sentence.heard?.text.isEmpty != false ? nil : (sentence.sound, 0)
+                    recent = recent.suffix(turns.end())
+                    sentence = Sentence()
                 }
-                wasSpeaking = step == .speaking
             }
+        } catch is CancellationError {
         } catch {
             fail("Speech recognition stopped. \(error.localizedDescription)", in: session)
         }
     }
 
-    private func recognize(_ samples: [Float]) async throws -> String {
-        try await recognizer.appendAudio(SpeechConverter.buffer(of: samples))
-        try await recognizer.processBufferedAudio()
-        return await recognizer.getPartialTranscript()
+    /// Glances at the words while the voice is there, and reads the whole sentence once at each pause.
+    private func follow(_ sentence: inout Sentence, _ turns: inout SpeechTurns) async throws {
+        if turns.silence < 0.3 {
+            // The voice is back, so what was read is not all.
+            if turns.sameWords < 1 { (sentence.heard, sentence.isComplete) = (nil, false) }
+            let new = sentence.sound[sentence.start...]
+            guard new.count >= Self.leadIn, sentence.sound.count - sentence.glanced >= Self.glance else { return }
+            sentence.glanced = sentence.sound.count
+            let text = try await ears.glance(Array(new))
+            guard !text.isEmpty, text != sentence.text, !Task.isCancelled else { return }
+            (sentence.text, sentence.heard, sentence.isComplete) = (text, nil, false)
+            turns.read(text)
+            report.yield(.hearing(text))
+        }
+        // In a loud room it never gets silent, but a second without a new word means the same.
+        if sentence.heard == nil, turns.silence >= 0.3 || turns.sameWords >= 1 {
+            let heard = try await ears.read(sentence.sound)
+            sentence.heard = heard
+            guard !heard.text.isEmpty, !Task.isCancelled else { return }
+            turns.read(sentence.text.isEmpty ? heard.text : sentence.text)
+            sentence.isComplete = await isOver(heard, sentence.sound)
+        }
+    }
+
+    /// Whether the person has finished, or only stops to think.
+    private func isFinished(_ sentence: inout Sentence, _ turns: SpeechTurns) async throws -> Bool {
+        // The judge takes a few milliseconds, so it is asked 25 times a second and not with every sound.
+        guard sentence.isComplete || sentence.sound.count - sentence.judged >= SpeechTurns.sampleRate / 25 else { return false }
+        sentence.judged = sentence.sound.count
+        // Nothing but a noise.
+        if let heard = sentence.heard, heard.text.isEmpty, turns.silence >= 0.3 { return true }
+        let text = sentence.heard?.text ?? sentence.text
+        guard TurnEnd.isOver(silence: turns.silence, sameWords: turns.sameWords, text: text, isCommand: sentence.isComplete,
+                             sure: { judge?.sure(sentence.sound) ?? 0 }) else { return false }
+        if sentence.heard == nil { sentence.heard = try await ears.read(sentence.sound) }
+        return true
     }
 }
 
@@ -195,6 +253,14 @@ final class SpeechConverter: @unchecked Sendable {
             return unread
         }
         return Array(UnsafeBufferPointer(start: output.floatChannelData![0], count: Int(output.frameLength)))
+    }
+
+    /// Saves samples at 16 kHz as a sound file. Nothing for no samples.
+    static func write(_ samples: [Float], to url: URL) throws {
+        guard !samples.isEmpty else { return }
+        let settings: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: SpeechTurns.sampleRate,
+                                       AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16]
+        try AVAudioFile(forWriting: url, settings: settings).write(from: buffer(of: samples))
     }
 
     static func buffer(of samples: [Float], in format: AVAudioFormat = format) -> AVAudioPCMBuffer {
