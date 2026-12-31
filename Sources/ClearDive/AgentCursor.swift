@@ -5,12 +5,19 @@ import QuartzCore
 /// It is only a picture: clicks go through it, and the person's own pointer is not involved.
 @MainActor
 final class AgentCursor {
+    enum Mood {
+        case works
+        /// For the model.
+        case waits
+        /// While the person has the mouse.
+        case rests
+    }
+
     /// Places in it are global points with the origin at the top left, as in events. Clear while the cursor is away.
     let stage = CALayer()
-    /// Half clear while it is at rest.
-    let cursor = CALayer()
-    let grid = CALayer()
-    private let ring = shape(square(48))
+    /// The dark edge of the arrow, with the tip at its position, and the arrow itself.
+    let cursor = drawing(black, 1.5), face = drawing(black, 1.5, fill: lime)
+    let square = drawing(black, 1, fill: lime)
     private let panel: NSPanel
     private let reducesMotion: () -> Bool
     /// When the last glide is over.
@@ -27,15 +34,11 @@ final class AgentCursor {
         view.layer?.addSublayer(stage)
         self.panel.contentView = view
 
-        stage.anchorPoint = .zero
-        stage.isGeometryFlipped = true
-        stage.sublayers = [ring, cursor]
-        cursor.sublayers = [grid, Self.shape(Self.arrow)]
-        for layer in [stage, ring, grid] { layer.opacity = 0 }
-        // Core Animation would animate these by itself.
-        for layer in [stage, ring, cursor] { layer.actions = ["position": NSNull(), "bounds": NSNull()] }
-        ring.lineWidth = 1
-        fillGrid()
+        (stage.anchorPoint, stage.isGeometryFlipped, stage.actions) = (.zero, true, ["position": NSNull(), "bounds": NSNull()])
+        stage.sublayers = [square, cursor]
+        cursor.addSublayer(face)
+        (cursor.path, face.path, square.fillRule) = (Self.arrow, Self.arrow, .evenOdd)
+        (stage.opacity, square.opacity) = (0, 0)
     }
 
     /// Returns when it has arrived. Throws when the step was called off on the way, so that nobody acts at the target.
@@ -48,7 +51,7 @@ final class AgentCursor {
         let way = CGPoint(x: start.x - target.x, y: start.y - target.y), distance = hypot(way.x, way.y)
         let now = CACurrentMediaTime()
         fade(0.1) {
-            (stage.opacity, cursor.opacity) = (1, 1)
+            stage.opacity = 1
             cursor.position = target
             guard distance > 0, !reducesMotion() else { return }
             let time = Self.time(for: distance)
@@ -59,47 +62,29 @@ final class AgentCursor {
         try await Task.sleep(for: .seconds(max(0, arrival - now) * 0.95), tolerance: .zero)
     }
 
+    /// Its two colours change places when it cannot go on by itself.
+    func show(_ mood: Mood) {
+        (face.fillColor, face.strokeColor) = mood == .works ? (Self.lime, Self.black) : (Self.black, Self.lime)
+        // The lime edge needs a dark one around it, or it would be lost on a white page.
+        cursor.lineWidth = mood == .works ? 1.5 : 4
+        cursor.opacity = mood == .rests ? 0.5 : 1
+    }
+
     /// For the moment of the click: a square opens around the tip.
     func press() {
-        ring.position = cursor.position
+        square.position = cursor.position
         let open = CABasicAnimation(keyPath: "path")
-        open.fromValue = Self.square(10)
+        (open.fromValue, open.toValue) = (Self.box(10), Self.box(28))
         open.timingFunction = CAMediaTimingFunction(controlPoints: 0.23, 1, 0.32, 1)
         let clear = CAKeyframeAnimation(keyPath: "opacity")
         clear.values = [1, 1, 0]
         let both = CAAnimationGroup()
         both.animations = [open, clear]
-        both.duration = 0.3
-        ring.add(both, forKey: "press")
-    }
-
-    /// While the AI is being waited for, a lime cell goes round in a small grid beside the arrow.
-    func think(_ on: Bool) {
-        guard on != (grid.opacity > 0) else { return }
-        fade(0.12) {
-            grid.opacity = on ? 1 : 0
-            if on { cursor.opacity = 1 }
-        }
-        for (cell, colors) in zip(grid.sublayers ?? [], Self.cellColors) {
-            // Hidden cells would go on costing something.
-            guard on else { cell.removeAllAnimations(); continue }
-            let steps = CAKeyframeAnimation(keyPath: "backgroundColor")
-            steps.values = colors
-            steps.calculationMode = .discrete
-            steps.duration = 0.09 * Double(colors.count)
-            steps.repeatCount = .infinity
-            cell.add(steps, forKey: "think")
-        }
-    }
-
-    /// The person has taken over. It stays where it is, at rest, until the next glide or thought.
-    func stepBack() {
-        think(false)
-        fade(0.2) { cursor.opacity = 0.45 }
+        both.duration = 0.24
+        square.add(both, forKey: "press")
     }
 
     func hide() {
-        think(false)
         fade(0.12) {
             // A glide may have brought it back by then.
             CATransaction.setCompletionBlock { [self] in if stage.opacity == 0 { panel.orderOut(nil) } }
@@ -139,8 +124,19 @@ final class AgentCursor {
 
     // MARK: Drawing
 
-    static let lime = rgb(0xC5F24A)
-    private static let black = rgb(0x111110), dark = rgb(0x1E1E1B)
+    /// It changes at once. Core Animation would animate everything by itself.
+    final class Drawing: CAShapeLayer {
+        override func action(forKey event: String) -> (any CAAction)? { nil }
+    }
+
+    private static let lime = CGColor(srgbRed: 0xC5 / 255, green: 0xF2 / 255, blue: 0x4A / 255, alpha: 1)
+    private static let black = CGColor(srgbRed: 0x11 / 255, green: 0x11 / 255, blue: 0x10 / 255, alpha: 1)
+
+    private static func drawing(_ stroke: CGColor, _ width: CGFloat, fill: CGColor? = nil) -> Drawing {
+        let drawing = Drawing()
+        (drawing.strokeColor, drawing.lineWidth, drawing.fillColor, drawing.contentsScale) = (stroke, width, fill, 2)
+        return drawing
+    }
 
     private static let arrow: CGPath = {
         let path = CGMutablePath()
@@ -151,46 +147,11 @@ final class AgentCursor {
         return path
     }()
 
-    private static func square(_ side: CGFloat) -> CGPath {
-        let box = CGRect(x: -side / 2, y: -side / 2, width: side, height: side), path = CGMutablePath()
-        path.addRects([box, box.insetBy(dx: 3, dy: 3)])
+    /// Two squares with the lime between them, 2 points wide.
+    private static func box(_ side: CGFloat) -> CGPath {
+        let path = CGMutablePath()
+        for side in [side + 3, side - 3] { path.addRect(CGRect(x: -side / 2, y: -side / 2, width: side, height: side)) }
         return path
-    }
-
-    /// Lime, with a black line around it that keeps it visible on any page.
-    private static func shape(_ path: CGPath) -> CAShapeLayer {
-        let shape = CAShapeLayer()
-        shape.path = path
-        shape.fillRule = .evenOdd
-        shape.fillColor = lime
-        shape.strokeColor = black
-        shape.lineWidth = 1.5
-        shape.contentsScale = 2
-        return shape
-    }
-
-    /// Three by three cells in the corner of the arrow.
-    private func fillGrid() {
-        grid.frame = CGRect(x: 13, y: 13, width: 13, height: 13)
-        grid.backgroundColor = Self.black
-        for (index, colors) in Self.cellColors.enumerated() {
-            let cell = CALayer()
-            cell.frame = CGRect(x: 1 + index % 3 * 4, y: 1 + index / 3 * 4, width: 3, height: 3)
-            cell.backgroundColor = colors[0]
-            grid.addSublayer(cell)
-        }
-    }
-
-    /// What each of the nine cells shows, step by step. The lime cell goes round the middle and leaves a trail.
-    static let cellColors: [[CGColor]] = (0..<9).map { cell in
-        let trail = [lime, rgb(0x7F9A34), rgb(0x525C2E), rgb(0x34362C), dark, dark, dark, dark]
-        guard let place = [0, 1, 2, 5, 8, 7, 6, 3].firstIndex(of: cell) else { return trail.map { _ in dark } }
-        return trail.indices.map { step in trail[(step - place + trail.count) % trail.count] }
-    }
-
-    private static func rgb(_ hex: Int) -> CGColor {
-        let parts = [16, 8, 0].map { CGFloat(hex >> $0 & 0xFF) / 255 }
-        return CGColor(srgbRed: parts[0], green: parts[1], blue: parts[2], alpha: 1)
     }
 
     // MARK: Panel

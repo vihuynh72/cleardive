@@ -53,7 +53,6 @@ final class MacDesk: WorkingDesk {
         _ = runner.watch?.start()
         runner.watch?.begin(usesPointer: false)
         isWorking = true
-        cursor.think(true)
     }
 
     func end() {
@@ -73,7 +72,7 @@ final class MacDesk: WorkingDesk {
     func see() async throws -> Scene {
         try Task.checkCancellation()
         guard !macOSAsks() else { throw DeskError.person }
-        if isWorking { cursor.think(true) }
+        if isWorking { cursor.show(.waits) }
         if showsScreen { try await eyes.start() }
         guard let app = NSWorkspace.shared.frontmostApplication else { throw DeskError.refused("No app is in front.") }
         guard !Capture.staysOut(app.processIdentifier, app.bundleIdentifier ?? "") else {
@@ -127,7 +126,7 @@ final class MacDesk: WorkingDesk {
     }
 
     func waitForPerson() async {
-        cursor.stepBack()
+        cursor.show(.rests)
         // Now the pointer is where they want it.
         home = nil
         while let watch = runner.watch, watch.stillness < .milliseconds(800) || Hands.personHoldsAButton() || macOSAsks(), !Task.isCancelled {
@@ -141,7 +140,7 @@ final class MacDesk: WorkingDesk {
         guard let front = NSWorkspace.shared.frontmostApplication, front == app else {
             throw DeskError.changed("Another app has come to the front.")
         }
-        cursor.think(false)
+        cursor.show(.works)
         defer { lastStep = (ProcessInfo.processInfo.systemUptime, Self.patience(after: step, in: scene)) }
         switch step {
         case .click(let target, let button, let count, let held):

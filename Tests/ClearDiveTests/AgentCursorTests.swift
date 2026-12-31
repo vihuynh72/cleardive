@@ -60,12 +60,11 @@ import Testing
         await #expect(throws: CancellationError.self) { try await glide.value }
     }
 
-    @Test func aRingOpensWhereItIs() async throws {
+    @Test func aSquareOpensWhereItIs() async throws {
         let agent = make(), place = CGPoint(x: 400, y: 300)
         try await agent.glide(to: place)
         agent.press()
-        let ring = try #require(agent.stage.sublayers?.first)
-        #expect(ring.position == place && ring.animation(forKey: "press") != nil)
+        #expect(agent.square.position == place && agent.square.animation(forKey: "press") != nil)
     }
 
     @Test func withReducedMotionItIsThereAtOnce() async throws {
@@ -78,26 +77,14 @@ import Testing
         }
     }
 
-    @Test func exactlyOneCellIsLimeAndItMovesOnToANeighbour() {
-        let cells = AgentCursor.cellColors
-        let path = cells[0].indices.map { step in cells.indices.filter { cells[$0][step] == AgentCursor.lime } }
-        #expect(path.allSatisfy { $0.count == 1 })
-        for (cell, next) in zip(path.joined(), path.joined().dropFirst()) {
-            #expect(abs(cell / 3 - next / 3) + abs(cell % 3 - next % 3) == 1)
-        }
-    }
-
-    @Test func restsForThePersonAndWakesForTheNextStep() async throws {
-        let agent = make(), place = CGPoint(x: 100, y: 300)
-        var movingCells: Int? { agent.grid.sublayers?.count { $0.animation(forKey: "think") != nil } }
-        try await agent.glide(to: place)
-        agent.think(true)
-        #expect(agent.grid.opacity == 1 && movingCells == 9)
-        agent.stepBack()
-        #expect(agent.grid.opacity == 0 && movingCells == 0)
-        #expect(agent.cursor.opacity < 0.5 && agent.cursor.position == place)
-        try await agent.glide(to: place)
-        #expect(agent.cursor.opacity == 1)
+    @Test func showsWhomItWaitsFor() {
+        let agent = make(), atWork = (agent.face.fillColor, agent.face.strokeColor)
+        agent.show(.waits)
+        #expect((agent.face.strokeColor, agent.face.fillColor) == atWork && agent.cursor.opacity == 1)
+        agent.show(.rests)
+        #expect(agent.face.strokeColor == atWork.0 && agent.cursor.opacity == 0.5)
+        agent.show(.works)
+        #expect((agent.face.fillColor, agent.face.strokeColor) == atWork && agent.cursor.opacity == 1)
     }
 
     @Test func comesOutOfTheNotch() async throws {
