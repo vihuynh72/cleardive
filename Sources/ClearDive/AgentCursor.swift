@@ -84,8 +84,8 @@ final class AgentCursor {
                 notch.isCornerOut = false
                 // From here on the notch draws it, and lies above it. Gone any sooner, it could leave a hole for one picture.
                 try await Task.sleep(for: .milliseconds(20), tolerance: .zero)
-                cursor.opacity = 0
             }
+            cursor.opacity = 0
             // Until the end of its line is home too.
             try await Task.sleep(for: .milliseconds(150))
             panel.orderOut(nil)
@@ -111,10 +111,23 @@ final class AgentCursor {
 
     /// For the moment of the click: a square opens around the tip.
     func press() {
+        guard notch.isCornerOut else { return }
         let now = clock(), isStill = reducesMotion()
         square.position = cursor.position
         play("path", on: [square], from: now, to: now + 0.24) { Self.box(isStill ? 26 : 10 + 18 * Self.opening.value(at: ($0 - now) / 0.24)) }
         play("opacity", on: [square], from: now, to: now + 0.24) { min(1, 2 - ($0 - now) / 0.12) }
+    }
+
+    /// Before something that cannot be undone a square closes in on the place, for as long as it can still be stopped.
+    func closeIn(for time: Duration) async throws {
+        let now = clock(), seconds = time / .seconds(1), isStill = reducesMotion()
+        square.position = cursor.position
+        if notch.isCornerOut {
+            play("path", on: [square], from: now, to: now + seconds) { Self.box(isStill ? 43 : 60 - 34 * ($0 - now) / seconds) }
+            play("opacity", on: [square], from: now, to: now + seconds) { _ in 1 }
+        }
+        defer { square.removeAllAnimations() }
+        try await Task.sleep(for: time)
     }
 
     // MARK: Movement

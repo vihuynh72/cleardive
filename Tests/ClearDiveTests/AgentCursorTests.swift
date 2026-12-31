@@ -58,6 +58,9 @@ import Testing
         #expect(notch.isCornerOut && agent.cursor.opacity == 1)
         #expect(try isClose(seen(agent.cursor, in: agent), notch.corner))
         #expect(try isClose(seen(agent.cursor, in: agent, after: 1), arrow(at: 100, 300)))
+        // It drops before it turns, and comes home from below, so that it never crosses the words.
+        func isBelow(_ box: CGRect) -> Bool { box.minY - notch.corner.minY > 4 * abs(box.minX - notch.corner.minX) }
+        #expect(try isBelow(seen(agent.cursor, in: agent, after: 0.03)))
         try await glide.value
 
         // The notch has another size by then.
@@ -68,6 +71,8 @@ import Testing
         #expect(await soon { !notch.isCornerOut })
         #expect(try isClose(seen(agent.cursor, in: agent), arrow(at: 100, 300)))
         #expect(try isClose(seen(agent.cursor, in: agent, after: 1), notch.corner))
+        let time = try #require(agent.cursor.animation(forKey: "position")).duration
+        #expect(try isBelow(seen(agent.cursor, in: agent, after: time - 0.03)))
         #expect(await soon { agent.cursor.opacity == 0 && !panel.isUp })
     }
 
@@ -127,8 +132,10 @@ import Testing
         notch.state = .stopped
         #expect(!notch.isCornerOut && agent.cursor.opacity == 0)
         #expect(([agent.cursor, agent.square] + agent.line).allSatisfy { $0.animationKeys() == nil })
+        // The click was on its way already.
+        agent.press()
         #expect(await soon { !panel.isUp })
-        #expect(!notch.isCornerOut && agent.cursor.animationKeys() == nil)
+        #expect(!notch.isCornerOut && agent.cursor.animationKeys() == nil && agent.square.animationKeys() == nil)
         // The next one leaves the notch again.
         _ = await send(agent, to: CGPoint(x: 100, y: 300))
         #expect(notch.isCornerOut && agent.cursor.opacity == 1)
@@ -142,6 +149,10 @@ import Testing
         notch.state = question
         #expect(await soon { !notch.isCornerOut })
         #expect(agent.cursor.position == notch.corner.origin)
+        // The work can end at the moment it arrives.
+        agent.comeHome()
+        #expect(await soon { !panel.isUp })
+        #expect(agent.cursor.opacity == 0)
     }
 
     /// There is work that needs no cursor.
@@ -190,12 +201,19 @@ import Testing
         #expect((agent.face.fillColor, agent.face.strokeColor) == atWork)
     }
 
-    @Test func aSquareOpensWithAClick() async throws {
+    @Test func aSquareClosesInBeforeACarefulClickAndOpensWithIt() async throws {
         let agent = make()
         _ = await send(agent, to: CGPoint(x: 400, y: 300))
+        let notice = Task { try await agent.closeIn(for: .milliseconds(600)) }
+        await Task.yield()
+        #expect(try isClose(seen(agent.square, in: agent), CGRect(x: 368.5, y: 268.5, width: 63, height: 63)))
+        #expect(try isClose(seen(agent.square, in: agent, after: 0.599), CGRect(x: 385.5, y: 285.5, width: 29, height: 29), within: 0.1))
+        // What is called off leaves nothing behind.
+        notice.cancel()
+        await #expect(throws: CancellationError.self) { try await notice.value }
+        #expect(agent.square.animationKeys() == nil)
         agent.press()
-        #expect(try isClose(seen(agent.square, in: agent), CGRect(x: 393.5, y: 293.5, width: 13, height: 13)))
-        #expect(try seen(agent.square, in: agent, after: 0.239).width > 30)
+        #expect(try seen(agent.square, in: agent).width == 13 && seen(agent.square, in: agent, after: 0.239).width > 30)
     }
 
     @Test func countsFromTheTopOnEveryScreen() {
