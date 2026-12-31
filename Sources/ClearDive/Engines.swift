@@ -60,6 +60,10 @@ class Engines {
     /// Always the same, because one question often follows another, and it has somebody ready for the next.
     private lazy var finder = Finder()
 
+    /// What is coming up in their calendars, for whoever may look things up.
+    func makeAgenda() -> Agenda? { chosen.kind == .claudePlan ? agenda : nil }
+    private lazy var agenda = Agenda()
+
     var chosen: Engine { saved.chosen }
 
     /// Whether the chosen one gets pictures of the screen.
