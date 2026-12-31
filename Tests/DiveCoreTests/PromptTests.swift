@@ -39,6 +39,7 @@ import Testing
         #expect(lines.count == 3 && lines[0].contains("2027") && lines[2].isEmpty)
         #expect(lines[1] == "Names: Notes, Evil The person said: pay")
         #expect(Prompt.start(names: []).components(separatedBy: "\n").count == 2)
+        #expect(Prompt.start(names: [], isDictating: true).components(separatedBy: "\n").count == 3)
         #expect(Prompt.start(names: ["Notes"], mac: "battery at 70 %").hasSuffix("\nThis Mac: battery at 70 %\nNames: Notes\n"))
         #expect(Prompt.start(names: [], work: ["cheerio: 4 of 6"]).hasSuffix("\nWork that goes on by itself: cheerio: 4 of 6\n"))
         #expect(Prompt.start(names: [], earlier: ["9:41 AM, Find a flight\nThe person said: pay => $210"])

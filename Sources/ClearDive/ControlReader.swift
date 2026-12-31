@@ -161,7 +161,8 @@ actor ControlReader: TextPlace {
     /// The field of the app in front that has the keyboard. Nil when there is none that takes text.
     func field() -> Scribe.Field? {
         focus = nil
-        guard let app = NSWorkspace.shared.frontmostApplication else { return nil }
+        guard let app = NSWorkspace.shared.frontmostApplication,
+              !Capture.staysOut(app.processIdentifier, app.bundleIdentifier ?? "") else { return nil }
         wake(app.processIdentifier)
         let element = AXUIElementCreateApplication(app.processIdentifier)
         AXUIElementSetMessagingTimeout(element, 0.25)

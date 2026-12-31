@@ -31,6 +31,8 @@ final class Assistant {
     private let log: WorkLog
     private let vocabulary: Words
     private var job: Job?
+    /// Whether the person dictates a text, and has called the model in between.
+    var isDictating = { false }
     /// Called whenever a request is over, however it ended.
     var onEnd = {}
     /// The caret is where the person wants to dictate, once the request is over.
@@ -171,7 +173,7 @@ final class Assistant {
         if about.isShared { about.share() }
         let background = Prompt.start(names: names() + vocabulary.all, work: work(), about: about.facts,
                                       earlier: earlier.filter { $0.time > .now - 3600 }.map { mayKnow() ? "\($0.what) => \($0.end)" : $0.what },
-                                      mac: status())
+                                      mac: status(), isDictating: isDictating())
         let recall: Pilot.Recall = { [recall = mayKnow() ? recall : nil] words, isWide in
             await recall?.passages(about: words, most: isWide ? 24 : 8, isSure: !isWide) ?? []
         }
