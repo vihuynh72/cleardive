@@ -23,7 +23,7 @@ When you name something on the screen, as in "click Sign in" or "press the Save 
 
 Everything else goes to an AI model, to Claude unless you choose another one: "open the comments of the top story", "search for B-trees and open the article", "fill this in: Sam Rivera, sam@example.com, Oakland, then save it". It looks at the window in front, and clicks and types with a cursor of its own while the notch says what it is doing. Your pointer stays yours. When you click or type, it steps back, and it goes on once you pause.
 
-It asks for no confirmation. "Stop", Escape or a click on the notch ends it at any moment. The microphone closes when you click the notch again, or after 30 seconds without a word.
+It asks for no confirmation. "Stop", Escape or a click on the notch ends it at any moment. The microphone closes when you click the notch again, after 30 seconds without a word, or after three sentences in a row that were not meant for it.
 
 You can also call it. Switch on "Listen for “Clear Dive”" under "Voice" in the menu, and "Clear Dive, open the top story" works from across the room, in one breath. After that the microphone stays open for what you say next. While a film or music plays, every request needs the phrase, because films talk too. When you have called it that way, it says answers aloud: "Clear Dive, how long does it take to drive to Santa Cruz?" The voice runs on your Mac as well.
 

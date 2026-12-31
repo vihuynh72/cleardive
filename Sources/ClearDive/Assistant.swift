@@ -33,6 +33,8 @@ final class Assistant {
     private var job: Job?
     /// Whether the person dictates a text, and has called the model in between.
     var isDictating = { false }
+    /// How many sentences in a row were not meant for the computer.
+    var ignored = 0
     /// Called whenever a request is over, however it ended.
     var onEnd = {}
     /// The caret is where the person wants to dictate, once the request is over.
@@ -211,9 +213,11 @@ final class Assistant {
         case .dictates: onDictate()
         // People also talk to each other, and nobody wants to read that on their screen.
         case .ignored:
+            ignored += 1
             job.commentary = nil
             show(.listening())
         case .finished(let result):
+            ignored = 0
             keep(result)
             tell()
         case .failed(let reason):

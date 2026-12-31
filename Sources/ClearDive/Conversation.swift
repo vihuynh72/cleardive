@@ -174,9 +174,12 @@ final class Conversation {
 
     /// While a film goes on, whatever it says could pass for a request, and in a call the person talks to others. So the microphone
     /// closes after each request then, and the next one begins with "Clear Dive", or with a click.
+    /// The same after three sentences in a row that were not meant for it: somebody is there, but they talk to somebody else.
     private func hush() {
         guard isOpen, scribe == nil, !assistant.isWorking, running == 0 else { return }
-        if parts.isInACall() || isWoken && parts.isLoud() { stopListening() }
+        guard assistant.ignored >= 3 || parts.isInACall() || isWoken && parts.isLoud() else { return }
+        stopListening()
+        if case .listening = notch.state { show(resting) }
     }
 
     /// Whoever has called from afar does not see the notch. So they hear a question, what went wrong, and the answer when they
@@ -294,7 +297,7 @@ final class Conversation {
     }
 
     private func begin(with hint: (String, String)? = nil) {
-        (isOpen, isWoken, wasInACall) = (true, false, parts.isInACall())
+        (isOpen, isWoken, wasInACall, assistant.ignored) = (true, false, parts.isInACall(), 0)
         unloading?.cancel()
         commands.apps.refresh()
         Task { await engines.refresh() }
@@ -575,6 +578,7 @@ final class Conversation {
             if !assistant.isWorking { endDictation() }
         }
         if isInstead { assistant.stop() }
+        assistant.ignored = 0
         // The AI cannot have brought the caret anywhere, if it was stopped on the way there.
         dictatesNext = false
         // The caret can be somewhere else after it, or another app in front.
