@@ -20,6 +20,13 @@ import Testing
         #expect(tags([]).all.isEmpty)
     }
 
+    /// Numbered among themselves, but they keep their place in the list.
+    @Test func canBeOnlyForSome() {
+        let frames = (0..<5).map { CGRect(x: 200, y: 100 + 60 * CGFloat($0), width: 90, height: 28) }
+        let some = Tags(frames.map { Control(kind: "link", name: "reply", frame: $0) }, chosen: [1, 3, 4], in: area) { _ in 15 }
+        #expect(some.all.map(\.control) == [2, 4, 5])
+    }
+
     @Test func knowWhatCannotBeTakenBack() {
         func isFinal(_ controls: [Control]) -> [Bool] { Tags(controls, in: area) { _ in 15 }.all.map(\.isFinal) }
         let left = CGRect(x: 200, y: 200, width: 90, height: 28), right = CGRect(x: 400, y: 200, width: 90, height: 28)
@@ -46,7 +53,7 @@ import Testing
     }
 
     @Test(arguments: [("Seven.", 7, MouseButton.left, 1), ("click number 12", 12, .left, 1), ("Okay, click on the forty-two, please", 42, .left, 1), ("127", 127, .left, 1),
-                      ("double click three", 3, .left, 2), ("right-click 5", 5, .right, 1), ("to", 2, .left, 1), ("for", 4, .left, 1), ("one hundred", 100, .left, 1),
+                      ("double click three", 3, .left, 2), ("right-click 5", 5, .right, 1), ("to", 2, .left, 1), ("Too.", 2, .left, 1), ("for", 4, .left, 1), ("one hundred", 100, .left, 1),
                       ("one hundred and twelve", 112, .left, 1), ("one twenty-three", 123, .left, 1), ("two hundred five", 205, .left, 1)])
     func hearsWhichOne(said: String, number: Int, button: MouseButton, count: Int) {
         #expect(CommandMatcher.pick(in: said) == .pick(number, button: button, count: count))

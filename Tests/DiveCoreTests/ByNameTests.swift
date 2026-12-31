@@ -42,6 +42,15 @@ import Testing
                       "open Home", "sign in", "click sign in and type my name", "did you click Home", "clicking Home"])
     func leavesTheRestToAModel(said: String) { #expect(ByName.plan(for: said, in: page) == nil) }
 
+    /// Of two, a model mostly knows which one is meant, and a button in a link is one thing.
+    @Test func countsWhatHasOneName() {
+        let page = scene(("button", "Reply", nil), ("link", "Share", nil), ("button", "Reply", nil), ("link", "485 comments", nil), ("link", "12 comments", nil), ("link", "3 comments", nil),
+                         ("link", "Buy", CGRect(x: 10, y: 400, width: 90, height: 30)), ("button", "Buy", CGRect(x: 12, y: 402, width: 80, height: 26)), ("link", "Buy", CGRect(x: 10, y: 500, width: 90, height: 30)))
+        #expect(!ByName.areSeveral(for: "click reply", in: page) && ByName.areSeveral(for: "Click comments, please", in: page))
+        #expect(!ByName.areSeveral(for: "click buy", in: page) && !ByName.areSeveral(for: "what do the comments say", in: page))
+        #expect(ByName.called("click comments", in: page.controls) == [3, 4, 5])
+    }
+
     @Test func onlyWhatIsInView() {
         let below = CGRect(x: 10, y: 900, width: 100, height: 30), card = CGRect(x: 10, y: 100, width: 300, height: 200)
         #expect(ByName.plan(for: "click Help", in: scene(("link", "Help", below))) == nil)

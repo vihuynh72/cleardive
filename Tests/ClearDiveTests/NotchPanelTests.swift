@@ -11,6 +11,9 @@ import Testing
         panel.level = .floating
         let top = CGRect(x: screen.frame.midX - 240, y: screen.frame.maxY - 340, width: 480, height: 340)
         #expect(panel.constrainFrameRect(top, to: screen) == top)
+        // A pointer that is thrown up there comes to rest exactly on the edge.
+        panel.setFrame(top, display: false)
+        #expect(panel.holds(CGPoint(x: top.midX, y: top.maxY)) && !panel.holds(CGPoint(x: top.midX, y: top.maxY + 1)) && !panel.holds(CGPoint(x: top.maxX + 1, y: top.maxY)))
     }
 
     private func model() -> NotchModel {
@@ -61,14 +64,12 @@ import Testing
         var changes = 0
         model.onChange = { changes += 1 }
         model.top = CGPoint(x: 756, y: 0)
-        let below = CGPoint(x: 756 - model.size.width / 2 - 20, y: 16), under = CGPoint(x: 756, y: model.size.height + 30)
+        let below = CGPoint(x: 756 - model.size.width / 2 - 20, y: 16)
         #expect(model.reach == CGRect(x: 663.5, y: 0, width: 185, height: 33) && model.reach.contains(CGPoint(x: 756, y: 10)) && !model.reach.contains(below))
         model.state = .working("Putting the window on the left half", since: 0)
-        #expect(changes > 0 && model.reach.contains(below) && model.reach.contains(under) && !model.reach.contains(CGPoint(x: 756, y: 400)))
-        // Its corner is on the page then, and does not hang out any more.
-        let ready = model.reach.height
-        model.isCornerOut = true
-        #expect(model.reach.height == ready - 24)
+        #expect(changes > 0 && model.reach.contains(below))
+        // Its corner hangs out further down, but what is beside that has to go on taking clicks.
+        #expect(model.reach.size == model.size)
     }
 
     @Test func opensOnlyForAPointerThatStays() async {

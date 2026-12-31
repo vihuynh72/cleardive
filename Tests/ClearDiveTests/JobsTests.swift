@@ -21,7 +21,12 @@ import Testing
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: base.appending(path: "claude").path)
     }
 
-    deinit { try? FileManager.default.removeItem(at: base) }
+    deinit {
+        // A session goes on without the app, and so it would without the test.
+        let end = try? Process.run(URL(filePath: "/usr/bin/pkill"), arguments: ["-f", base.lastPathComponent])
+        end?.waitUntilExit()
+        try? FileManager.default.removeItem(at: base)
+    }
 
     private func jobs() -> Jobs {
         Jobs(folder: base.appending(path: "jobs"), projects: { [site, game] in [site, game] }, made: base.appending(path: "made"),

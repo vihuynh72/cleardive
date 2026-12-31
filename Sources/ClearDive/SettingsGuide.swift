@@ -12,7 +12,7 @@ import SwiftUI
         // What macOS asks comes from apps without a menu bar, so System Settings stays in front behind a question.
         guard let app = NSWorkspace.shared.menuBarOwningApplication, app.bundleIdentifier == name,
               let main = NSScreen.screens.first else { return nil }
-        let all = windows(of: app.processIdentifier).reduce(CGRect.null) { $0.union($1) }
+        let all = windows().filter { $0.app == app.processIdentifier }.reduce(CGRect.null) { $0.union($1.frame) }
         return all.isNull ? nil : AgentCursor.area(of: all, top: main.frame.maxY)
     }
 }

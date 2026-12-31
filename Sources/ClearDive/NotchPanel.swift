@@ -63,12 +63,8 @@ final class NotchModel: ObservableObject {
     /// The place that reacts to the pointer: the black shape once nothing moves any more, and the whole notch while it sleeps.
     var size: CGSize { state == .asleep ? layout.closed : NotchFace.size(of: state, copy, drawer: drawer, in: layout) }
 
-    /// Where it can be pressed, counted from the top left as in events. While its corner is ready to leave, that hangs out below, and
-    /// whoever aims at it means it.
-    var reach: CGRect {
-        let below: CGFloat = state.isUnderway && !isCornerOut ? 24 : 0
-        return CGRect(x: top.x - size.width / 2, y: top.y, width: size.width, height: size.height + below)
-    }
+    /// Where it can be pressed, counted from the top left as in events. No more than that, or something below it would be dead.
+    var reach: CGRect { CGRect(origin: CGPoint(x: top.x - size.width / 2, y: top.y), size: size) }
 
     /// Where the corner is, counted from the top left as in events. The cursor leaves from here, and comes home to where the
     /// corner belongs in the shape that the notch will have then.
@@ -185,9 +181,15 @@ final class NotchPanel {
         // Before the view exists, or it would slide in from the corner at launch.
         place()
         picture.contentView = NSHostingView(rootView: NotchPicture(model: model))
-        let view = TouchView(rootView: NotchTouch(model: model, setup: setup, drawer: drawer, click: { [weak self] in self?.onClick() },
-                                                  dictate: { [weak self] in self?.onDictate() }, type: { [weak self] in self?.onType() },
-                                                  send: field.send))
+        // Whoever wants to talk, dictate or type wants the notch, and not what hangs on it.
+        func instead(_ act: @escaping (NotchPanel) -> Void) -> () -> Void {
+            { [weak self] in
+                self?.drawer.close()
+                self.map(act)
+            }
+        }
+        let view = TouchView(rootView: NotchTouch(model: model, setup: setup, drawer: drawer, click: instead { $0.onClick() },
+                                                  dictate: instead { $0.onDictate() }, type: instead { $0.onType() }, send: field.send))
         view.sizingOptions = []
         view.secondClick = { [drawer] in drawer.toggle() }
         view.onPointer = { [weak self] in self?.pointer($0) }
@@ -221,7 +223,7 @@ final class NotchPanel {
         touch.setFrame(frame, display: true)
         // It can have shrunk away from under the pointer, and nobody would say so.
         DispatchQueue.main.async { [weak self] in
-            if let self, !touch.frame.contains(NSEvent.mouseLocation) { pointer(false) }
+            if let self, !touch.hasPointer { pointer(false) }
         }
     }
 
@@ -251,6 +253,10 @@ final class NonKeyPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
+    /// At the upper edge of the screen the pointer counts as above everything, for `contains`.
+    var hasPointer: Bool { holds(NSEvent.mouseLocation) }
+    func holds(_ point: CGPoint) -> Bool { NSMouseInRect(point, frame, false) }
+
     /// macOS would push it below the menu bar whenever it sits lower than that, as it does while the setup card is open.
     override func constrainFrameRect(_ frame: NSRect, to screen: NSScreen?) -> NSRect { frame }
 }
@@ -277,7 +283,7 @@ private final class TouchView<Content: View>: NSHostingView<Content> {
     override func mouseExited(with event: NSEvent) {
         guard event.trackingArea === area else { return super.mouseExited(with: event) }
         // The window grows under the pointer, and that is no leaving.
-        if window?.frame.contains(NSEvent.mouseLocation) != true { onPointer(false) }
+        if (window as? NonKeyPanel)?.hasPointer != true { onPointer(false) }
     }
 }
 
@@ -361,8 +367,6 @@ struct NotchTouch: View {
             }
             let side = NotchFace.corner, corner = CGRect(x: model.size.width - side, y: model.size.height - side, width: side, height: side)
             if case .typing = model.state { place("Send", corner, send) }
-            // It hangs out below the notch, and whoever aims at the one lit thing there means it.
-            if model.state.isUnderway, !model.isCornerOut { place("Stop", corner.offsetBy(dx: 0, dy: 16), click) }
         }
         .frame(width: model.size.width, height: model.size.height)
     }

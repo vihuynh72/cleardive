@@ -40,12 +40,20 @@ import Testing
         #expect(AppDelegate.icon?.size == CGSize(width: 18, height: 18) && AppDelegate.icon?.isTemplate == true)
         #expect(names.isEmpty && drawer.act(named: "Model") == nil)
         drawer.open()
-        #expect(names == ["Today", "Jobs", "-", "Model", "Voice", "About me", "Permissions", "-", "Quit Clear Dive"])
+        #expect(names == ["Today", "Jobs", "-", "Model", "Voice", "About me", "Permissions", "-", "What you can say", "Quit Clear Dive"])
         #expect(["Today", "Jobs", "Model", "About me", "Permissions"].map(value) == ["nothing yet", "none", "Sonnet 5.6", "0 facts", "all on"])
         // The notch stays open under it, wherever the pointer is.
         #expect(notch.state == .peek)
         notch.pointer(false) { .peek }
         #expect(notch.state == .peek && drawer.isOpen)
+        // Everything that it promises there without AI is understood without AI.
+        say("what you can say")
+        let phrases = drawer.sheet(of: .phrases).list.compactMap { if case .text(let text, _, _) = $0 { text } else { nil } }
+        for phrase in phrases.prefix(4).flatMap({ $0.matches(of: #/“([^”]+)”/#).map { String($0.output.1) } }) where phrase != "Click Sign in" {
+            #expect(CommandMatcher.match(phrase, isApp: { $0 == "Safari" }) ?? CommandMatcher.pick(in: phrase) != nil, "\(phrase)")
+        }
+        drawer.open()
+        #expect(names.first == "Today")
         say("Permissions")
         #expect(called == ["set up"] && !drawer.isOpen && notch.state == .asleep)
     }

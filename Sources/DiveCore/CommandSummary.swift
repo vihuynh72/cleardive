@@ -32,7 +32,7 @@ extension Command {
         case .window(.full): "Fill"
         case .window(let place): place.rawValue.capitalized
         case .minimize: "Away"
-        case .showNumbers: "Pick"
+        case .showNumbers, .number: "Pick"
         case .hideNumbers: "Gone"
         case .pick(let number, _, _): "\(number)"
         case .brighter: "Bright"
@@ -73,7 +73,7 @@ extension Command {
         case .window(.middle): "The window is in the middle"
         case .window(let place): "The window is \(["left", "right"].contains(place.rawValue) ? "on the" : "at the") \(place)"
         case .minimize: "Minimized"
-        case .showNumbers: "Showing numbers"
+        case .showNumbers, .number: "Showing numbers"
         case .hideNumbers: "Numbers gone"
         case .pick(let number, _, _): "Clicked number \(number)"
         case .brighter: "Brighter"

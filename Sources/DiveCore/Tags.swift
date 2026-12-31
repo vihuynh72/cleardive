@@ -16,9 +16,9 @@ public struct Tags: Equatable, Sendable {
     /// More would cover the window, and nobody finds theirs among them.
     public static let most = 250
 
-    /// As people read: line by line, and from left to right. `area` is the part of the screen that is seen, and `width` how wide a
-    /// number is.
-    public init(_ controls: [Control], in area: CGRect, width: (Int) -> CGFloat) {
+    /// As people read: line by line, and from left to right. `chosen` are those that get one, by their place in the list, and
+    /// otherwise all do. `area` is the part of the screen that is seen, and `width` how wide a number is.
+    public init(_ controls: [Control], chosen: Set<Int>? = nil, in area: CGRect, width: (Int) -> CGFloat) {
         var things: [(control: Int, frame: CGRect)] = [], final: [CGRect] = []
         for (i, control) in controls.enumerated() {
             let frame = control.frame.intersection(area)
@@ -37,11 +37,11 @@ public struct Tags: Equatable, Sendable {
             let y = thing.frame.midY
             if let last = lines.last, y - last.y < 8 { lines[lines.count - 1].things.append(thing) } else { lines.append((y, [thing])) }
         }
-        let shown = lines.flatMap { $0.things.sorted { $0.frame.minX < $1.frame.minX } }.prefix(Self.most)
+        let shown = lines.flatMap { $0.things.sorted { $0.frame.minX < $1.frame.minX } }
         // Nearly everything has an empty edge.
-        let covered = shown.map { $0.frame.insetBy(dx: 3, dy: 3) }
+        let covered = shown.prefix(2 * Self.most).map { $0.frame.insetBy(dx: 3, dy: 3) }
         var tags: [Tag] = []
-        for (control, frame) in shown {
+        for (control, frame) in shown.filter({ chosen?.contains($0.control - 1) ?? true }).prefix(Self.most) {
             let size = CGSize(width: width(tags.count + 1), height: Self.height)
             // The number of a word stands in front of it, and that of an icon above it. Behind it, it would seem to belong to the
             // next word, and below it to the next line, so that is only for where there is hardly any other room.

@@ -8,7 +8,7 @@ import SwiftUI
 @MainActor
 final class Drawer: ObservableObject {
     /// A job by its folder, and a request by its place in the list.
-    enum Page: Equatable { case home, today, request(Int), jobs, job(URL), model, voice, microphone, words, about }
+    enum Page: Equatable { case home, today, request(Int), jobs, job(URL), model, voice, microphone, words, about, phrases }
 
     /// What stands on a page. Whoever draws it and whoever hears its words read the same.
     enum Item {
@@ -72,7 +72,12 @@ final class Drawer: ObservableObject {
     func toggle() { if isOpen { close() } else if Date.now > left + 0.5 { open() } }
 
     func open() {
-        guard !isOpen, notch.state != .setup else { return }
+        guard notch.state != .setup else { return }
+        // Whoever asks for it on another page wants the first one.
+        if isOpen {
+            goesIn = false
+            return withAnimation(.notch(0.2)) { way = [.home] }
+        }
         (requests, isAllowed) = (log.today().filter { $0.end != nil }.reversed(), isReady())
         notch.holdsDrawer = true
         // Whoever is quick clicks before it has opened under the pointer.
@@ -158,6 +163,7 @@ final class Drawer: ObservableObject {
         case .microphone: microphones
         case .words: vocabulary
         case .about: facts
+        case .phrases: phrases
         }
     }
 
@@ -173,6 +179,7 @@ final class Drawer: ObservableObject {
             .row("person.text.rectangle", "About me", value: "\(about.facts.count) facts", end: .page) { self.go(to: .about) },
             .row("hand.raised", "Permissions", value: isAllowed ? "all on" : "one is missing") { self.leave(self.acts.setUp) },
             .line,
+            .row("quote.bubble", "What you can say", end: .page) { self.go(to: .phrases) },
             // Whoever quits it does not want to see it again in five minutes. Jobs go on the next time that it is opened.
             .row("power", "Quit Clear Dive") {
                 Power.reopensApp(false)
@@ -297,6 +304,18 @@ final class Drawer: ObservableObject {
         let hint = "Names that it should write as you do. It learns one when you spell it, or put it right in a text that you have dictated"
         return Sheet(title: "My words", corner: ("square.and.pencil", "Edit as a text", { self.leave { edit(self.words.file) } }),
                      top: words.all.isEmpty ? [.text(hint)] : [], list: words.all.map { word in .fact(word) { self.change { self.words.forget(word) } } })
+    }
+
+    /// Nobody can see what a voice can do.
+    private var phrases: Sheet {
+        let groups = [
+            ("At once, without AI", ["“Open Safari”, “next tab”, “left half”", "“Keep scrolling”, “faster”, “stop”", "“Click Sign in”", "“Show numbers”, then “seven”"]),
+            ("With AI", ["“Open the comments of the top story”", "“What does this page say about refunds?”", "“Reply that I am in, but an hour later”"]),
+            ("About you", ["“What's my next meeting?”, “join it”", "“What did I finish yesterday?”", "“Remember that my mails are short”"]),
+            ("Your own words", ["“Dictate”, “scratch that”, “stop dictating”"]),
+            ("While you are away", ["“Work on my website until the form sends a mail”", "“How is it going?”"]),
+        ]
+        return Sheet(title: "What you can say", list: groups.flatMap { [.heading($0)] + $1.map { .text($0, isQuiet: false) } })
     }
 
     private var facts: Sheet {

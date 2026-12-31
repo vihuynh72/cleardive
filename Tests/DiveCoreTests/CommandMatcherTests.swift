@@ -67,6 +67,7 @@ private let spoken: [(Command?, [String])] = [
     (.window(.bottom), ["put this window on the lower half"]), (.window(.middle), ["center the window", "put the window in the middle"]),
     (.window(.full), ["maximize", "Maximize this window.", "make it fill the screen"]), (.minimize, ["minimize", "Minimise the window."]),
     (.menu(""), ["open your settings", "Show me your menu, please.", "clear dive settings"]),
+    (.menu("What you can say"), ["What can I say?", "Okay, what can you do?"]),
     (.showNumbers, ["show numbers", "Show me the numbers, please.", "numbers"]), (.hideNumbers, ["hide the numbers"]),
     (.brighter, ["turn the brightness up", "Make the screen a bit brighter."]), (.dimmer, ["turn the brightness down a bit", "dim the screen"]),
     (.news, ["How is it going?", "okay, how's the job going", "status"]),

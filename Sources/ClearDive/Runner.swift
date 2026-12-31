@@ -28,6 +28,8 @@ final class Runner {
     /// Take one when a request starts, so that a stop counts from that moment on.
     func ticket() -> Gate.Ticket { gate.ticket() }
 
+    func isOpen(_ ticket: Gate.Ticket) -> Bool { gate.isOpen(ticket) }
+
     func stop() { gate.stop() }
 
     func giveClipboardBack() { hands.giveClipboardBack() }
@@ -47,6 +49,17 @@ final class Runner {
             while let action = next() {
                 try await perform(action, ticket, false)
                 try await Task.sleep(for: pause, tolerance: .zero)
+            }
+        }
+    }
+
+    /// Lets time go by in which a stop, or the person's own click or key, can still prevent what comes next.
+    func hold(for time: Duration, ticket: Gate.Ticket) async throws {
+        try await work(usesPointer: false) { [gate] in
+            let end = ContinuousClock.now + time
+            while .now < end {
+                guard gate.isOpen(ticket) else { throw ActionError.stopped }
+                try await Task.sleep(for: .milliseconds(20))
             }
         }
     }

@@ -27,12 +27,30 @@ import Testing
     }
 
     @Test func aFinalOneCanStillBeStopped() async throws {
+        for count in [1, 2] {
+            let commands = await numbered(["Search", "Close", "Delete"])
+            let deleting = Task { try await commands.run(.pick(3, count: count)) }
+            try await Task.sleep(for: .milliseconds(200))
+            #expect(commands.numbers.isShown)
+            commands.stop()
+            await #expect(throws: ActionError.stopped) { try await deleting.value }
+            #expect(clicks.isEmpty && !commands.numbers.isShown)
+        }
         let commands = await numbered(["Search", "Close", "Delete"]), start = ContinuousClock.now
-        let deleting = Task { try await commands.run(.pick(3)) }
-        try await Task.sleep(for: .milliseconds(200))
-        commands.stop()
-        await #expect(throws: ActionError.stopped) { try await deleting.value }
-        #expect(clicks.isEmpty && start.duration(to: .now) >= .milliseconds(600))
+        try await commands.run(.pick(3))
+        #expect(clicks.count == 1 && start.duration(to: .now) >= .milliseconds(600))
+    }
+
+    /// Behind another window everything stays where it was, and a click would hit what is in front of it.
+    @Test func numbersBelongToOneWindow() async throws {
+        let commands = await numbered(["Search", "Close"])
+        commands.numbers.isInFront = { _ in false }
+        await #expect(throws: ActionError.refused("Number 1 is no longer there.")) { try await commands.run(.pick(1)) }
+        #expect(clicks.isEmpty)
+        let others = await numbered(["Search", "Close"])
+        others.numbers.isInFront = { _ in false }
+        for _ in 0..<100 where others.numbers.isShown { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(!others.numbers.isShown)
     }
 
     @Test func numbersLeaveWhenThePageMoves() async throws {
