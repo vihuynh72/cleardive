@@ -30,7 +30,7 @@ It knows what you tell it about yourself. "Remember that my mails are short" add
 
 It learns your words. Spell a name once, or correct it, and it is understood from then on. "My words…" in the menu opens the list, and you can change it as you like.
 
-With a Bluetooth headset on, it listens with the microphone of your Mac. That one is ready at once, and the headset keeps its full sound. The "Microphone" menu lets you choose another one.
+With a Bluetooth headset on, it listens with the microphone of your Mac. That one is ready at once, and the headset keeps its full sound. The "Voice" menu lets you choose another one.
 
 ## Work that goes on by itself
 
@@ -40,7 +40,7 @@ With a Bluetooth headset on, it listens with the microphone of your Mac. That on
 - The result is a branch in your project. Nothing is pushed or merged, and your files stay as they are.
 - The session works in a fence. It can read and change only its copy, and it has no internet.
 - It runs on your Claude plan, and rests when nine tenths of that are used.
-- "How is it going" tells you how far it is, and "stop the job" ends it. The "Jobs" menu shows the checks and what it assumed.
+- "How is it going" tells you how far it is, and "stop the job" ends it. Under "Jobs" the menu shows its checks and what it assumed.
 
 ## Which model does it
 

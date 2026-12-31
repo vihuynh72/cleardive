@@ -1,0 +1,70 @@
+import AppKit
+import DiveCore
+import Testing
+@testable import ClearDive
+
+@MainActor @Suite final class StatusMenuTests {
+    private let folder = FileManager.default.temporaryDirectory.appending(path: "menu-\(UUID())")
+    private let notch = NotchModel()
+    private var called: [String] = []
+    private lazy var log = WorkLog(folder: folder)
+    private lazy var menu = StatusMenu(
+        notch: notch, engines: Engines(defaults: UserDefaults(suiteName: folder.lastPathComponent)!, keychain: Keychain(service: "app.cleardive.tests.none")),
+        jobs: Jobs(folder: folder.appending(path: "jobs"), projects: { [] }), log: log,
+        acts: .init(click: { [unowned self] in called.append("click") }, type: { [unowned self] in called.append("type") },
+                    checkVoice: { [unowned self] in called.append("check") }, setUp: { [unowned self] in called.append("set up") }))
+
+    deinit { try? FileManager.default.removeItem(at: folder) }
+
+    /// What it shows when it opens, with a line for each group.
+    private func titles(of list: NSMenu? = nil) -> [String] {
+        let list = list ?? menu.menu
+        list.delegate?.menuNeedsUpdate?(list)
+        return list.items.map { $0.isSeparatorItem ? "-" : $0.title.isEmpty ? $0.attributedTitle!.string : $0.title }
+    }
+
+    private func press(_ title: String, in list: NSMenu? = nil) throws {
+        let item = try #require((list ?? menu.menu).item(withTitle: title))
+        _ = item.target?.perform(item.action, with: item)
+    }
+
+    @Test func everythingHasItsPlace() throws {
+        #expect(titles() == ["Talk", "Type…", "-", "Jobs", "Say “work on”, the project and your wish", "-", "Model",
+                             "Voice", "About me…", "Permissions…", "-", "Quit Clear Dive"])
+        #expect(menu.menu.item(withTitle: "Model")?.badge?.stringValue == "Sonnet 5.6")
+        let voice = try #require(menu.menu.item(withTitle: "Voice")?.submenu)
+        #expect(titles(of: voice) == ["Microphone", "My words…", "Check my voice…", "Keep recordings for 3 days"])
+        #expect(voice.item(withTitle: "Microphone")?.submenu?.items.first?.title.hasPrefix("Automatic") == true)
+        for title in ["Talk", "Type…", "Permissions…"] { try press(title) }
+        try press("Check my voice…", in: voice)
+        #expect(called == ["click", "type", "set up", "check"])
+    }
+
+    @Test func saysWhatIsGoingOnAndStopsIt() throws {
+        notch.state = .working(request: "Fill it in", step: "Clicking Name")
+        #expect(titles().starts(with: ["Fill it in, Clicking Name", "Stop", "-", "Talk"]))
+        #expect(menu.menu.items[0].badge?.stringValue?.hasSuffix(" s") == true)
+        // A click on the notch would end the work.
+        #expect(menu.menu.item(withTitle: "Talk")?.action == nil)
+        // It goes on being the same work while the person has the mouse, which they need for the menu.
+        notch.state = .steppedBack
+        #expect(titles().contains("Stop"))
+        try press("Stop")
+        #expect(called == ["click"])
+        // The work is over, and the menu is still open.
+        notch.state = .did("Filled in")
+        try press("Stop")
+        #expect(called == ["click"] && titles().first == "Talk")
+    }
+
+    @Test func remembersTheLastResults() throws {
+        for (words, result) in [("one", "It is one"), ("two", "Two \"and\"\na half"), ("three", String(repeating: "long ", count: 20)), ("four", "")] {
+            log.write(.saying("Counting"), for: words)
+            log.write(.doing("Clicking \(words)", careful: false), for: words)
+            log.write(words == "two" ? .failed(result) : .finished(result), for: words)
+        }
+        let all = titles(), start = try #require(all.firstIndex(of: "Today"))
+        #expect(all[(start + 1)...(start + 4)] == ["Done", "long long long long long long long l…", "Two \"and\" a half", "All of today…"])
+        #expect(menu.menu.item(withTitle: "Done")?.badge?.stringValue == log.today().last?.end?.time.clock)
+    }
+}
