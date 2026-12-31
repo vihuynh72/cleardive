@@ -1,0 +1,126 @@
+import Foundation
+import Synchronization
+
+/// Runs a line of shell in a folder, and waits until it is over.
+enum Shell {
+    struct Outcome: Equatable, Sendable {
+        /// 0 when all went well, as always in a shell.
+        let code: Int32
+        /// What it printed, with its errors. Of a long text only the end, because that says what went wrong.
+        let output: String
+        /// Whether it was ended because it took too long.
+        let isLate: Bool
+    }
+
+    /// What a line may not do because somebody else has written it: use the network, or write outside of `folders`.
+    struct Fence: Sendable {
+        var folders: [URL]
+
+        /// In the language of `sandbox-exec`, where the last rule that fits counts. It wants paths without links in them.
+        var rules: String {
+            let paths = (folders.map { $0.path(percentEncoded: false).real } + ownFolders + ["/private/tmp"]).map { "(subpath \"\($0)\")" }
+            return """
+                (version 1)(allow default)(deny network*)
+                (allow network-outbound (remote ip "localhost:*") (remote unix-socket))
+                (allow network-bind network-inbound (local ip "localhost:*"))
+                (deny file-write*)(allow file-write* (subpath "/dev") \(paths.joined(separator: " ")))
+                """
+        }
+    }
+
+    /// Where programs of this person keep what is temporary, and compilers what they have made before.
+    static let ownFolders = [_CS_DARWIN_USER_TEMP_DIR, _CS_DARWIN_USER_CACHE_DIR].compactMap { which -> String? in
+        var path = [CChar](repeating: 0, count: Int(PATH_MAX))
+        return confstr(which, &path, path.count) > 0 ? String(cString: path).real : nil
+    }
+
+    /// An app that was opened from the Finder does not know where the person's own programs are, so their shell is asked,
+    /// once, because it can take a second to start.
+    static let path = ask("echo \"$PATH\"", of: ofThisPerson)
+        ?? "\(NSHomeDirectory())/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+
+    /// Where the programs of that path live in the home folder, such as `~/.nvm`. A program needs more than the folder that it
+    /// is in itself.
+    static func programFolders(in path: String, home: String = NSHomeDirectory()) -> [String] {
+        let inside = path.split(separator: ":").filter { $0.hasPrefix(home + "/.") }.map { folder in
+            "\(home)/\(folder.dropFirst(home.count + 1).prefix { $0 != "/" })"
+        }
+        return Set(inside).sorted()
+    }
+
+    static var ofThisPerson: String { ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh" }
+
+    /// The first line of what a shell answers after it has read the person's start-up files. Nil when nothing comes.
+    static func ask(_ line: String, of shell: String) -> String? {
+        let answer = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: answer) }
+        let process = Process()
+        process.executableURL = URL(filePath: shell)
+        // It answers into a file, because a pipe stays open for as long as anything runs that those files have started.
+        process.arguments = ["-l", "-i", "-c", "\(line) > '\(answer.path)'"]
+        process.standardInput = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return nil }
+        // They can hang, and an interactive shell ignores a polite request to end.
+        DispatchQueue.global().asyncAfter(deadline: .now() + 5) {
+            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+        }
+        process.waitUntilExit()
+        return (try? String(contentsOf: answer, encoding: .utf8))?.split(separator: "\n").first.map(String.init)
+    }
+
+    /// The variables of this app. Those of Claude Code and of the API stay out: with a key among them, the key would pay and
+    /// not the plan.
+    static var withoutKeys: [String: String] {
+        ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("CLAUDE") && !$0.key.hasPrefix("ANTHROPIC") }
+    }
+
+    /// `CI` tells many programs that nobody is there to answer.
+    static func environment(path: String = path) -> [String: String] { withoutKeys.merging(["PATH": path, "CI": "1"]) { $1 } }
+
+    static let longestOutput = 16_000
+
+    static func run(_ line: String, in folder: URL, fence: Fence? = nil, path: String = path, limit: Duration) async -> Outcome {
+        let process = Process(), output = Pipe(), printed = Mutex(Data()), isLate = Mutex(false)
+        let bash = ["/bin/bash", "-c", line], whole = fence.map { ["/usr/bin/sandbox-exec", "-p", $0.rules] + bash } ?? bash
+        process.executableURL = URL(filePath: whole[0])
+        process.arguments = Array(whole.dropFirst())
+        process.currentDirectoryURL = folder
+        process.environment = environment(path: path)
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = output
+        process.standardError = output
+        output.fileHandleForReading.readabilityHandler = { handle in
+            let data = handle.availableData
+            guard !data.isEmpty else { return handle.readabilityHandler = nil }
+            printed.withLock { $0 = Data(($0 + data).suffix(longestOutput)) }
+        }
+        let (running, over) = AsyncStream<Never>.makeStream()
+        process.terminationHandler = { _ in over.finish() }
+        do { try process.run() } catch { return Outcome(code: 127, output: error.localizedDescription, isLate: false) }
+        // It leads a group of its own, so whatever it has started ends with it.
+        let end = { @Sendable [group = process.processIdentifier] in _ = kill(-group, SIGKILL) }
+        let watch = Task {
+            try await Task.sleep(for: limit)
+            isLate.withLock { $0 = true }
+            end()
+        }
+        // In a task of its own, because this one may be cancelled and still has to wait for the end.
+        await withTaskCancellationHandler { await Task { for await _ in running {} }.value } onCancel: { end() }
+        watch.cancel()
+        // The last words may still be on their way. Something that was left running keeps the line open and must not hold this up.
+        for _ in 0..<20 where output.fileHandleForReading.readabilityHandler != nil { try? await Task.sleep(for: .milliseconds(10)) }
+        end()
+        output.fileHandleForReading.readabilityHandler = nil
+        return Outcome(code: process.terminationStatus, output: String(decoding: printed.withLock { $0 }, as: UTF8.self),
+                       isLate: isLate.withLock { $0 })
+    }
+}
+
+private extension String {
+    /// `/tmp` and `/var` are links into `/private`, and Foundation leaves that out.
+    var real: String {
+        guard let path = realpath(self, nil) else { return self }
+        defer { free(path) }
+        return String(cString: path)
+    }
+}
