@@ -20,7 +20,35 @@ Copyright 2026 FlashCUA contributors. [Apache License 2.0](LICENSES/Apache-2.0.t
 
 Copyright Fluid Inference. [Apache License 2.0](LICENSES/Apache-2.0.txt). <https://github.com/FluidInference/FluidAudio>
 
-Built into the app to run the speech model.
+Built into the app to run the speech models.
+
+## Cohere Transcribe 2 Nano
+
+A speech model. The app downloads it at the first start; it is not part of this repository.
+
+By Cohere, turned into Core ML by Fluid Inference. [Apache License 2.0](LICENSES/Apache-2.0.txt). <https://huggingface.co/FluidInference/cohere-transcribe-2.0-nano-coreml>
+
+## Parakeet Ultra
+
+The second speech model. The app downloads it at the first start too.
+
+By Moondream, trained further from Parakeet TDT 0.6B v3 by NVIDIA, and turned into Core ML by Fluid Inference. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). <https://huggingface.co/FluidInference/parakeet-ultra-coreml>
+
+## turn-1-mini
+
+Tells from the sound of a voice whether a sentence is over. It is part of this repository and of the app: `Sources/ClearDive/TurnJudge.mlmodelc`.
+
+Copyright 2026 p99lab (<https://p99lab.com>). [Apache License 2.0](LICENSES/Apache-2.0.txt). <https://huggingface.co/p99lab/turn-1-mini>
+
+Changed: rebuilt in Core ML from the published weights, with the sound's filters inside it, one answer for the last 8.3 seconds of sound, and most weights stored in 8 bits.
+
+This product includes turn-1-mini, an end-of-turn detection model developed by p99lab. The model was trained in part on these recordings, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Their authors do not endorse p99lab, the model or this app.
+
+- HarperValleyBank. C. Wu, M. Nafziger, A. Scodary, A. Maas, arXiv:2010.13929.
+- LibriSpeech. V. Panayotov, G. Chen, D. Povey, S. Khudanpur, ICASSP 2015.
+- AMI Meeting Corpus. J. Carletta et al., MLMI 2005.
+- ICSI Meeting Corpus. A. Janin et al., ICASSP 2003.
+- otoSpeech, full-duplex and task-oriented, by otoearth.
 
 ## Parakeet Unified EN 0.6B
 

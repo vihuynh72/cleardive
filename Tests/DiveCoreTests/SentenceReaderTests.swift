@@ -23,6 +23,18 @@ import Testing
         #expect(read(["stop", "Stop by the store."]) == [.command(.stop), .unknown])
     }
 
+    @Test func onlyAStopCountsWhenARequestGoesOn() {
+        func goOn(_ words: String..., whole: String) -> [SentenceReader.Reading] {
+            var reader = SentenceReader()
+            reader.goOn()
+            return words.map { reader.hear($0, isOver: false) { _ in false } } + [reader.hear(whole, isOver: true) { _ in false }]
+        }
+        #expect(goOn("stop", "Stop.", whole: "Open the top story. Stop.") == [.command(.stop), .done, .done])
+        // It was no stop after all, so the request counts as a whole.
+        #expect(goOn("stop", "stop by the store", whole: "Go home. Stop by the store.") == [.command(.stop), .unsure, .unknown])
+        #expect(goOn("next tab", whole: "Next tab.") == [.unsure, .unknown])
+    }
+
     @Test func startsAfreshAfterEachSentence() {
         var reader = SentenceReader()
         for _ in 1...2 {
@@ -30,5 +42,18 @@ import Testing
             #expect(reader.hear("Next tab.", isOver: true) { _ in false } == .done)
         }
         #expect(reader.hear("What time is it?", isOver: true) { _ in false } == .unknown)
+    }
+
+    @Test func knowsWhatCanHaveBeenTheSameWords() {
+        for (one, two) in [("Hopefinder", "Open Finder"), ("Fauster", "Faster"), ("Go to nodes.", "Go to Notes")] {
+            #expect(SentenceReader.areAlike(one, two), "\(one), \(two)")
+        }
+        #expect(!SentenceReader.areAlike("Open tackle men no ep tech story", "Open the App Store"))
+        #expect(!SentenceReader.areAlike("Play", ""))
+    }
+
+    @Test func comparesWordsOnly() {
+        #expect(SentenceReader.areSame("open vs code", "Open VS Code."))
+        #expect(!SentenceReader.areSame("open vs code", "Open VS Code and"))
     }
 }
