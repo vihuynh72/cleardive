@@ -133,6 +133,14 @@ import Testing
         commentary.take(.finished("Working on cheerio"), at: 103)
         #expect(commentary.state(at: 103) == .began("Working on cheerio"))
     }
+
+    @Test func aTipStandsBelowTheTitleUntilThereIsMoreToSay() {
+        var commentary = Commentary("sign me up", at: 100, model: "", tip: "Say “stop” to end it")
+        commentary.take(.saying("Signing up"), at: 101)
+        #expect(commentary.state(at: 101) == .working("Signing up", part: "Say “stop” to end it", since: 100))
+        commentary.take(.saying("The name"), at: 102)
+        #expect(commentary.state(at: 103) == .working("Signing up", part: "The name", since: 100))
+    }
 }
 
 @Suite struct NotchStateTests {

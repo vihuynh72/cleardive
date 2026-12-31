@@ -20,7 +20,7 @@ Everything else goes to an AI model, to Claude unless you choose another one: "o
 
 It asks for no confirmation. "Stop", Escape or a click on the notch ends it at any moment. The microphone closes when you click the notch again, or after 30 seconds without a word.
 
-When you cannot talk, right-click the notch and type.
+When you cannot talk, move the pointer onto the notch and click "Type instead". The three dots beside it open the menu, and so does a right-click on the notch.
 
 It looks things up while it works. "Draft a task list for my team since the last meeting, in Word": while Word opens, a second Claude reads your meeting notes, and then the list goes in. It can read what you have connected at claude.ai (Granola, Gmail, Google Calendar and Google Drive), your documents, and the web. It cannot send or change anything there.
 

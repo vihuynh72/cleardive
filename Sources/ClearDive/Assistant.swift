@@ -24,7 +24,7 @@ final class Assistant {
     }
 
     private let desk: any WorkingDesk
-    private let names: () -> [String], work: () -> [String], model: () -> String
+    private let names: () -> [String], work: () -> [String], model: () -> String, tip: () -> String
     private let source: () -> any DriverSource, adviser: () -> (any DriverSource)?, finder: () -> Finder?
     private let about: AboutMe, advice = Advice()
     private let show: (NotchState) -> Void
@@ -39,12 +39,13 @@ final class Assistant {
 
     /// `source` is asked for every request, so that a switch to another model counts from the next one on, and so are its name in
     /// `model`, `adviser` and `finder`. `names` are those of the apps, and `work` is how the work stands that goes on by itself.
+    /// `tip` stands below the title of a request until there is more to say.
     init(desk: any WorkingDesk, log: WorkLog = WorkLog(), vocabulary: Words = Words(), names: @escaping () -> [String],
-         work: @escaping () -> [String] = { [] }, model: @escaping () -> String = { "" },
+         work: @escaping () -> [String] = { [] }, model: @escaping () -> String = { "" }, tip: @escaping () -> String = { "" },
          source: @escaping () -> any DriverSource, adviser: @escaping () -> (any DriverSource)? = { nil },
          finder: @escaping () -> Finder? = { nil }, about: AboutMe = AboutMe(), show: @escaping (NotchState) -> Void) {
         (self.desk, self.log, self.vocabulary) = (desk, log, vocabulary)
-        (self.names, self.work, self.model) = (names, work, model)
+        (self.names, self.work, self.model, self.tip) = (names, work, model, tip)
         (self.source, self.adviser, self.finder, self.about, self.show) = (source, adviser, finder, about, show)
     }
 
@@ -108,7 +109,7 @@ final class Assistant {
             }
         }
         let job = job ?? start(on: heard)
-        (self.job, job.commentary, said) = (job, Commentary(heard.text, at: now, model: model()), [heard.text])
+        (self.job, job.commentary, said) = (job, Commentary(heard.text, at: now, model: model(), tip: tip()), [heard.text])
         tell()
         desk.begin()
         Task {

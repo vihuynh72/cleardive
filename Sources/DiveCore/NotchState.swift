@@ -78,4 +78,16 @@ public enum NotchState: Equatable, Sendable {
         default: nil
         }
     }
+
+    /// What is said aloud to somebody who cannot see it.
+    public var news: String? {
+        switch self {
+        case .working(let title, _, _): title
+        case .asking(let question, let answers, nil): ([question] + answers).joined(separator: ", ")
+        case .typing(let question, let answers): question.isEmpty ? nil : ([question] + answers).joined(separator: ", ")
+        case .did(let text, let proof, _): proof.isEmpty ? text : "\(text). \(proof)"
+        case .began(let text), .trouble(let text, _): text
+        default: nil
+        }
+    }
 }

@@ -58,6 +58,16 @@ import Testing
         #expect(stage.shown.last == .some(nil) && !stage.guide.isUnderway && stage.notch.state == .asleep)
     }
 
+    /// The microphone opens at the end of the setup, and not for somebody who only looks.
+    @Test func saysWhenEverythingIsAllowedAlready() async {
+        let stage = Stage()
+        stage.allowed = Set(Permission.allCases)
+        stage.guide.open()
+        #expect(await stage.soon { stage.notch.state == .did("Everything is allowed") })
+        #expect(await stage.soon { stage.notch.state == .asleep })
+        #expect(!stage.isReady && !stage.guide.isUnderway && stage.asked.isEmpty)
+    }
+
     @Test func restsWhileSystemSettingsIsAwayAndGoesOnWithAClick() async {
         let stage = Stage()
         stage.settings(true)
