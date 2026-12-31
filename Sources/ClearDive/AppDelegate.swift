@@ -22,8 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let menu = StatusMenu(notch: notch.model, engines: engines, jobs: jobs, acts: .init(
             click: conversation.toggle, type: conversation.type, checkVoice: conversation.checkVoice, setUp: notch.setup.open))
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button?.image = NSImage(systemSymbolName: "water.waves.and.arrow.down",
-                                     accessibilityDescription: "Clear Dive")
+        item.button?.image = StatusMenu.icon
         item.menu = menu.menu
         (self.notch, self.conversation, self.menu, statusItem) = (notch, conversation, menu, item)
     }

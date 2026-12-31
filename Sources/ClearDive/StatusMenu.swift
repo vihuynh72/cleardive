@@ -8,6 +8,17 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     /// What a click on the notch does, and the other things that its lines call.
     struct Acts { let click, type, checkVoice, setUp: () -> Void }
 
+    /// The notch without its lower right corner, and the corner out at work.
+    static let icon = {
+        let icon = NSImage(data: Data(#"""
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18">
+            <path d="M2 2H14V6H10V10H4Q2 10 2 8ZM12 12H16V14Q16 16 14 16H12Z"/></svg>
+            """#.utf8))
+        icon?.isTemplate = true
+        icon?.accessibilityDescription = "Clear Dive"
+        return icon
+    }()
+
     let menu = NSMenu()
     private let notch: NotchModel, engines: Engines, log: WorkLog, acts: Acts
     private let jobs: JobMenu, models: ModelMenu, voice: VoiceMenu
