@@ -1,0 +1,37 @@
+import Testing
+@testable import DiveCore
+
+@Suite struct CommandKeysTests {
+    @Test func everyCommandWithKeysCanBePressed() throws {
+        let commands: [Command] = [
+            .top, .bottom, .nextTab, .previousTab, .newTab, .closeTab, .reopenTab, .tab(3), .back, .forward,
+            .press("cmd+shift+s"), .undo(times: 3), .redo, .playPause, .volumeUp, .volumeDown,
+        ]
+        for command in commands {
+            for key in try #require(command.keys) { _ = try KeyChord(key) }
+        }
+        #expect(Command.undo(times: 3).keys?.count == 3)
+        #expect(Command.undo(times: 500).keys?.count == 20)
+        #expect(Command.stop.keys == nil)
+    }
+}
+
+@Suite struct AppNamesTests {
+    static let installed = [
+        "Google Chrome", "System Settings", "System Information", "Visual Studio Code", "Microsoft Word", "Microsoft Excel",
+        "Pages Creator Studio", "Numbers Creator Studio", "Disney+", "WhatsApp", "FaceTime", "VoiceMemos", "zoom.us", "TV",
+        "ChatGPT", "ChatGPT Classic", "-",
+    ]
+    let apps = AppNames(installed.map { ($0, $0) })
+
+    @Test(arguments: [
+        ("google chrome", "Google Chrome"), ("Chrome.", "Google Chrome"), ("settings", "System Settings"),
+        ("VS Code", "Visual Studio Code"), ("Word", "Microsoft Word"), ("pages", "Pages Creator Studio"),
+        ("Disney+", "Disney+"), ("what's app", "WhatsApp"), ("Face Time", "FaceTime"), ("voice memos", "VoiceMemos"),
+        ("Zoom", "zoom.us"), ("Apple TV", "TV"), ("chat GPT", "ChatGPT"),
+    ])
+    func finds(said: String, app: String) { #expect(apps[said] == app) }
+
+    @Test(arguments: ["source software is great", "sleep", "Microsoft", "system", "creator studio", "Disney", "apple", "", "?"])
+    func refuses(said: String) { #expect(apps[said] == nil) }
+}
