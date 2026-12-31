@@ -1,5 +1,41 @@
 extension Command {
-    /// What the notch says while the command is carried out.
+    /// What the notch says for it. There is room for one short word beside the camera.
+    public var word: String {
+        switch self {
+        // The notch opens for these, because there is more to say.
+        case .stop, .stopWork, .model, .news: summary
+        case .scroll(let direction, _), .keepScrolling(let direction): direction.rawValue.capitalized
+        case .faster: "Faster"
+        case .slower: "Slower"
+        case .top: "Top"
+        case .bottom: "End"
+        case .open: "Open"
+        case .lastApp: "Last"
+        case .nextTab: "Next"
+        case .previousTab: "Prev"
+        case .newTab: "New"
+        case .closeTab: "Close"
+        case .reopenTab: "Again"
+        case .tab(let number): "Tab \(number)"
+        case .back: "Back"
+        case .forward: "Ahead"
+        case .press("escape"): "Esc"
+        case .press("delete"): "Delete"
+        case .press("pageup"), .press("pagedown"): "Page"
+        case .press(let chord): (try? KeyChord(chord))?.signs ?? chord
+        case .undo: "Undo"
+        case .redo: "Redo"
+        // One key does both, and it does not say which one it was.
+        case .playPause: "⏯\u{FE0E}"
+        case .volumeUp: "Louder"
+        case .volumeDown: "Softer"
+        case .volume(let percent): "\(percent) %"
+        case .mute: "Mute"
+        case .unmute: "Sound"
+        }
+    }
+
+    /// The same in full, where there is room for it.
     public var summary: String {
         switch self {
         case .stop: "Stopped"

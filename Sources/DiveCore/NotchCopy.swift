@@ -4,7 +4,15 @@ import CoreGraphics
 /// the closed notch, and widths from the left edge of the words.
 public struct NotchCopy: Equatable, Sendable {
     /// The faces of the type, for whoever measures it.
-    public enum Face: Sendable { case main, quiet }
+    public enum Face: Sendable { case main, quiet, block }
+
+    /// An answer to press.
+    public struct Answer: Equatable, Sendable {
+        public let text: String
+        /// As much of it as fits.
+        public let label: String
+        public let frame: CGRect, isPicked: Bool
+    }
 
     public struct Row: Equatable, Sendable {
         public enum Kind: Equatable, Sendable {
@@ -12,15 +20,16 @@ public struct NotchCopy: Equatable, Sendable {
             case main, grey
             /// More about it.
             case quiet
+            case answers([Answer])
         }
 
         public let kind: Kind, text: String, width: CGFloat
-        /// Where the letters stand.
+        /// Where the letters stand, and for answers their upper edge.
         public let y: CGFloat
     }
 
-    /// Beside the camera: the clock that runs since a time, or a number that stands.
-    public enum Figure: Equatable, Sendable { case clock(since: Double), number(String) }
+    /// Beside the camera: the clock that runs since a time, a number that stands, or the one word for a known command.
+    public enum Figure: Equatable, Sendable { case clock(since: Double), number(String), word(String) }
 
     public private(set) var rows: [Row] = []
     public private(set) var figure: Figure?
@@ -44,6 +53,24 @@ public struct NotchCopy: Equatable, Sendable {
                 add(part, .quiet, most: 3 - rows.count { $0.kind == .quiet })
             }
         }
+        /// In two rows at most. The others can still be said.
+        func add(_ answers: [String], picked: String? = nil) {
+            var rest = answers[...]
+            for gap in [CGFloat(12), 8] where !rest.isEmpty {
+                var row: [Answer] = [], x: CGFloat = 0
+                y += gap
+                while let text = rest.first {
+                    let label = Self.shorten(text[...], room: room - 24) { width($0, .block) }, wide = width(label, .block).rounded() + 24
+                    guard x == 0 || x + wide <= room else { break }
+                    row.append(Answer(text: text, label: label, frame: CGRect(x: x, y: y, width: wide, height: 28), isPicked: text == picked))
+                    x += wide + 8
+                    rest.removeFirst()
+                }
+                rows.append(Row(kind: .answers(row), text: row.map(\.text).joined(separator: "|"), width: room, y: y))
+                y += 28
+                below = 12
+            }
+        }
 
         switch state {
         case .asleep: break
@@ -54,8 +81,9 @@ public struct NotchCopy: Equatable, Sendable {
             add("Right-click to type", .quiet)
             for line in news { add(line, .quiet) }
         case .halfway: add("Click to finish the setup")
-        case .typing(let question):
+        case .typing(let question, let answers):
             if question.isEmpty { add("Type, then press Return", .quiet) } else { add(question, most: 3) }
+            add(answers)
             // The field.
             y += 3 * 22
             below = 14
@@ -66,17 +94,21 @@ public struct NotchCopy: Equatable, Sendable {
         case .listening(let how, let such, _):
             add(how)
             add(such, .quiet)
+        case .command(let word): figure = .word(word)
         case .thinking(let since, let model):
             if let model { add("Waiting for \(model)") }
             figure = .clock(since: since)
-        case .working(let title, let since):
+        case .working(let title, let part, let since):
             add(Self.tidy(title), most: 2)
+            addQuiet(part)
             figure = .clock(since: since)
         case .paused(let title, let after):
             add(Self.tidy(title), .grey, most: 2)
             add("Paused while you use the mouse", .quiet)
             figure = .number(Self.clock(after))
-        case .asking(let question): add(question, most: 4)
+        case .asking(let question, let answers, let picked):
+            add(question, most: 4)
+            add(answers, picked: picked)
         case .did(let text, let proof, let took):
             add(Self.tidy(text), most: 5)
             addQuiet(proof)

@@ -1,5 +1,5 @@
 extension Step {
-    /// What the notch says while the step is carried out. Empty for what is said in other ways.
+    /// What is written down while the step is carried out. Empty for what is said in other ways.
     public func summary(in scene: Scene) -> String {
         switch self {
         case .click(let target, .right, _, _): "Right-clicking \(name(of: target, in: scene))"
@@ -30,4 +30,15 @@ extension Step {
         let line = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         return line.count > 40 ? line.prefix(38) + "…" : line
     }
+}
+
+/// What the notch takes from a summary.
+extension Step {
+    /// The text that was put in.
+    static func typed(in summary: String) -> String? {
+        ["Typing ", "Putting in "].first(where: summary.hasPrefix).map { String(summary.dropFirst($0.count)) }
+    }
+
+    /// Whether a helper was asked. That can take a minute, and nothing else may happen meanwhile.
+    static func asksAHelper(_ summary: String) -> Bool { summary == "Thinking it through" }
 }

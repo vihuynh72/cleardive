@@ -73,6 +73,7 @@ final class Conversation {
             assistant.isWorking ? carryOut(.stop) : assistant.stop()
         }
         notch.level = { [meter = listener.meter] in meter.level(at: $0) }
+        notch.onAnswer = { [weak self] in self?.answer($0) }
         Task { for await event in listener.events { take(event) } }
         setup.onOpen = { [weak self] in self?.close() }
         jobs.onEnd = { [weak self] in self?.announce($0) }
@@ -114,13 +115,19 @@ final class Conversation {
         if isOpen { assistant.isWorking ? stopListening() : close() }
         commands.apps.refresh()
         assistant.getReady()
-        if case .asking(let question) = assistant.state { askForWords(below: question) } else { askForWords(below: "") }
+        if case .asking(let question, let answers, _) = assistant.state { askForWords(question, answers) } else { askForWords() }
     }
 
-    private func askForWords(below question: String) {
+    private func askForWords(_ question: String = "", _ answers: [String] = []) {
         fading?.cancel()
         isTyping = true
-        notch.state = .typing(question)
+        notch.state = .typing(question, answers: answers)
+    }
+
+    /// A click on an answer counts like saying it.
+    private func answer(_ words: String) {
+        isTyping = false
+        assistant.hear(Heard(text: words, other: ""))
     }
 
     /// What was typed. Nil when the person has left without it.
@@ -336,7 +343,8 @@ final class Conversation {
         default: break
         }
         let mine = latest, wasOpen = isOpen
-        command == .stop ? show(.stopped(after: time)) : show(.did(commands.summary(of: command)), for: .seconds(1.5))
+        // Its word would close the title of the work for a moment, and what it does can be seen or heard anyway.
+        if !assistant.isWorking { show(command == .stop ? .stopped(after: time) : .command(command.word)) }
         Task {
             running += 1
             defer { running -= 1 }
@@ -381,7 +389,7 @@ final class Conversation {
         // The setup card stays until the person is done with it.
         guard notch.state != .setup, !isTyping else { return }
         // Nobody listens for the answer, so it has to be typed too.
-        if case .asking(let question) = state, !isOpen { return askForWords(below: question) }
+        if case .asking(let question, let answers, nil) = state, !isOpen { return askForWords(question, answers) }
         if case .listening = state, !isOpen { return show(resting) }
         notch.state = state
         guard let stay = time ?? state.stay else { return }

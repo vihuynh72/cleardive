@@ -16,6 +16,8 @@ final class NotchModel: ObservableObject {
     var top = CGPoint.zero
     /// How loud the voice was at a time that has passed, from 0 to 1.
     var level: (Double) -> Double = { _ in 0 }
+    /// Somebody has pressed one of the answers.
+    var onAnswer: (String) -> Void = { _ in }
 
     /// What the notch says from now on. While the corner is on its way home with it, the notch still shows what was before.
     private(set) var copy = NotchCopy(.asleep, room: 0) { _, _ in 0 }
@@ -182,17 +184,41 @@ private struct NotchView: View {
                     .frame(width: model.size.width, height: model.size.height)
                     .transition(.opacity)
             } else {
-                Color.clear
-                    .contentShape(.rect)
-                    .frame(width: model.size.width, height: model.size.height)
-                    .onHover { if model.state.isResting { model.state = !$0 ? .asleep : setup.isUnderway ? .halfway : .peek } }
-                    .onTapGesture(perform: click)
-                    .accessibilityElement()
-                    .accessibilityLabel("Clear Dive, \(model.spoken)")
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityAction(.default, click)
+                places
             }
         }
         .animation(.easeOut(duration: 0.15), value: isSetup)
+    }
+
+    /// Where the notch can be clicked: all of it, and in it the answers.
+    private var places: some View {
+        ZStack(alignment: .topLeading) {
+            // Below the others, so that a click on one of them is not one on the notch too.
+            Color.clear
+                .contentShape(.rect)
+                .onTapGesture(perform: click)
+                .accessibilityElement()
+                .accessibilityLabel("Clear Dive, \(model.spoken)")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction(.default, click)
+            ForEach(answers, id: \.text) { answer in
+                place(answer.text, answer.frame.offsetBy(dx: NotchFace.margin, dy: model.layout.closed.height)) { model.onAnswer(answer.text) }
+            }
+        }
+        .frame(width: model.size.width, height: model.size.height)
+        .onHover { if model.state.isResting { model.state = !$0 ? .asleep : setup.isUnderway ? .halfway : .peek } }
+    }
+
+    private var answers: [NotchCopy.Answer] {
+        model.copy.rows.flatMap { row -> [NotchCopy.Answer] in if case .answers(let answers) = row.kind { answers } else { [] } }
+    }
+
+    /// It catches clicks a little around it.
+    private func place(_ name: String, _ frame: CGRect, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) { Color.clear.contentShape(.rect) }
+            .buttonStyle(.plain)
+            .frame(width: frame.width + 12, height: frame.height + 12)
+            .offset(x: frame.minX - 6, y: frame.minY - 6)
+            .accessibilityLabel(name)
     }
 }
