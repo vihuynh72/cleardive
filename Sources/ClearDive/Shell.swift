@@ -12,18 +12,26 @@ enum Shell {
         let isLate: Bool
     }
 
-    /// What a line may not do because somebody else has written it: use the network, or write outside of `folders`.
+    /// What a line may not do because somebody else has written it: use the network, write outside of `folders`, or read what
+    /// is private.
     struct Fence: Sendable {
         var folders: [URL]
 
         /// In the language of `sandbox-exec`, where the last rule that fits counts. It wants paths without links in them.
-        var rules: String {
-            let paths = (folders.map { $0.path(percentEncoded: false).real } + ownFolders + ["/private/tmp"]).map { "(subpath \"\($0)\")" }
+        func rules(path: String, home: String = NSHomeDirectory()) -> String {
+            func all(_ paths: [String]) -> String { paths.map { "(subpath \"\($0)\")" }.joined(separator: " ") }
+            let places = folders.map { $0.path(percentEncoded: false).real }, own = all(places + ownFolders + ["/private/tmp"])
+            // Compilers are started from the folder around it, and have to find out where they are.
+            let around = places.map { "(literal \"\(URL(filePath: $0).deletingLastPathComponent().path(percentEncoded: false).real)\")" }.joined(separator: " ")
             return """
                 (version 1)(allow default)(deny network*)
                 (allow network-outbound (remote ip "localhost:*") (remote unix-socket))
                 (allow network-bind network-inbound (local ip "localhost:*"))
-                (deny file-write*)(allow file-write* (subpath "/dev") \(paths.joined(separator: " ")))
+                (deny file-write*)(allow file-write* (subpath "/dev") \(own))
+                (deny file-read* \(all([home, "/Users", "/Volumes"])))(allow file-read-metadata (vnode-type DIRECTORY))
+                (allow file-read* \(all(programFolders(in: path, home: home))))
+                (deny file-read* (require-all (subpath "\(home)") (regex #"/(credentials|settings[.]xml|gradle[.]properties)[^/]*$")))
+                (allow file-read* \(own) \(around))
                 """
         }
     }
@@ -39,13 +47,15 @@ enum Shell {
     static let path = ask("echo \"$PATH\"", of: ofThisPerson)
         ?? "\(NSHomeDirectory())/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
-    /// Where the programs of that path live in the home folder, such as `~/.nvm`. A program needs more than the folder that it
-    /// is in itself.
+    /// What programs need from the home folder: the folders of that path, and what compilers and package managers keep there.
     static func programFolders(in path: String, home: String = NSHomeDirectory()) -> [String] {
-        let inside = path.split(separator: ":").filter { $0.hasPrefix(home + "/.") }.map { folder in
-            "\(home)/\(folder.dropFirst(home.count + 1).prefix { $0 != "/" })"
-        }
-        return Set(inside).sorted()
+        let known = [
+            ".asdf", ".bun", ".cargo", ".config/git", ".deno", ".gitconfig", ".gradle", ".local/pipx", ".local/share/mise", ".local/share/uv",
+            ".m2", ".npm/_cacache", ".nvm", ".pyenv", ".rbenv", ".rustup", ".sdkman", ".swiftpm", ".volta", "go/pkg",
+            "Library/Android/sdk", "Library/Caches/Cypress", "Library/Caches/ms-playwright", "Library/Caches/org.swift.swiftpm",
+            "Library/Developer/Toolchains", "Library/org.swift.swiftpm", "Library/pnpm",
+        ]
+        return Set(path.split(separator: ":").map(String.init).filter { $0.hasPrefix(home + "/") } + known.map { "\(home)/\($0)" }).sorted()
     }
 
     static var ofThisPerson: String { ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh" }
@@ -81,7 +91,7 @@ enum Shell {
 
     static func run(_ line: String, in folder: URL, fence: Fence? = nil, path: String = path, limit: Duration) async -> Outcome {
         let process = Process(), output = Pipe(), printed = Mutex(Data()), isLate = Mutex(false)
-        let bash = ["/bin/bash", "-c", line], whole = fence.map { ["/usr/bin/sandbox-exec", "-p", $0.rules] + bash } ?? bash
+        let bash = ["/bin/bash", "-c", line], whole = fence.map { ["/usr/bin/sandbox-exec", "-p", $0.rules(path: path)] + bash } ?? bash
         process.executableURL = URL(filePath: whole[0])
         process.arguments = Array(whole.dropFirst())
         process.currentDirectoryURL = folder

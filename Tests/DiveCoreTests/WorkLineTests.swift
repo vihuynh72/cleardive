@@ -20,6 +20,8 @@ import Testing
 
     @Test func saysWhatItDoes() {
         #expect(read(#"{"type":"assistant","message":{"content":[{"type":"text","text":"I'll run it."}]}}"#) == nil)
+        #expect(read(#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"npm test\necho $?"}}]}}"#)
+            == .doing("Run npm test"))
         #expect(read(#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"./check.sh","description":"Run check.sh after the fix"}}]}}"#)
             == .doing("Run check.sh after the fix"))
         #expect(read(#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Edit","input":{"file_path":"/work/copy/calc.py"}}]}}"#)

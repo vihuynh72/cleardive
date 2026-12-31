@@ -78,7 +78,8 @@ public enum WorkLine: Equatable, Sendable {
     private static func doing(_ part: [String: Any]) -> String? {
         guard part["type"] as? String == "tool_use", let input = part["input"] as? [String: Any] else { return nil }
         switch part["name"] as? String {
-        case "Bash": return input["description"] as? String
+        // Not every model describes what it runs.
+        case "Bash": return input["description"] as? String ?? (input["command"] as? String).map { "Run \($0.split(separator: "\n").first?.prefix(50) ?? "")" }
         case "Edit", "Write": return (input["file_path"] as? String).map { "Edit \(URL(filePath: $0).lastPathComponent)" }
         default: return nil
         }
