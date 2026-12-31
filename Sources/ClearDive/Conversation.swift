@@ -7,7 +7,9 @@ import DiveCore
 final class Conversation {
     private let notch: NotchModel
     private let setup: SetupGuide
-    private lazy var listener = Listener { [weak self] in await self?.isOver($0, $1) ?? false }
+    private lazy var listener = Listener(isUnderway: { [weak self] in self?.isUnderway ?? false }) { [weak self] in
+        await self?.isOver($0, $1) ?? false
+    }
     private let second = SecondOpinion()
     private let commands: CommandRunner
     private let engines: Engines
@@ -19,8 +21,10 @@ final class Conversation {
     /// Whether sound has arrived since the last click.
     private var isHearing = false
     private var isMidSentence = false
-    /// Whether the last sentence has been passed on, and not only heard.
-    private var isPassedOn = true
+    /// Whether something has been made of the last sentence, and not only heard.
+    private var isAnswered = true
+    /// How many commands are going on.
+    private var running = 0
     /// What the words so far mean, worked out at the last pause.
     private var meaning: Meaning?
     /// Counts the finished sentences, so that an answer that comes late does not act after a newer one.
@@ -43,7 +47,10 @@ final class Conversation {
             desk.showsScreen = engines.maySeeScreen
             return engines.source
         }) { [weak self] in self?.show($0, for: $1) }
-        escape.act = { [weak self] in self?.assistant.stop() }
+        escape.act = { [weak self] in
+            guard let self else { return }
+            assistant.isWorking ? carryOut(.stop) : assistant.stop()
+        }
         notch.level = { [meter = listener.meter] in meter.level(at: $0) }
         Task { for await event in listener.events { take(event) } }
         getReady()
@@ -63,6 +70,8 @@ final class Conversation {
     /// Stops the AI. When it is not at work, opens the microphone or closes it.
     func toggle() {
         if assistant.isWorking { return carryOut(.stop) }
+        // While it says what went wrong it looks closed, so a click means: listen again.
+        if isOpen, case .trouble = notch.state { return show(resting) }
         isOpen ? close() : open()
     }
 
@@ -102,6 +111,9 @@ final class Conversation {
     private func close(showing last: NotchState) {
         (isOpen, isHearing) = (false, false)
         check = nil
+        // The next session begins afresh, and what is still being worked out for this one comes too late.
+        (sentence, isMidSentence, meaning, isAnswered) = (SentenceReader(), false, nil, true)
+        sentences += 1
         assistant.stop()
         commands.stop()
         show(last, for: last == .asleep ? nil : .seconds(6))
@@ -136,25 +148,25 @@ final class Conversation {
             sentences += 1
             sentence.goOn()
             assistant.hold()
-        case .onlyNoise(let heard, let sound):
-            sentence = SentenceReader()
-            // The noise can have come before the sentence was passed on.
-            isPassedOn ? assistant.goOn() : take(.said(heard, sound, isMore: false))
         case .said(let heard, let sound, let isMore):
-            (isMidSentence, isPassedOn) = (false, false)
+            (isMidSentence, isAnswered) = (false, false)
             sentences += 1
             let mine = sentences, known = meaning
             meaning = nil
             Task {
                 let meaning = if let known, known.heard == heard { known } else { await understand(heard, sound) }
                 guard mine == sentences, isOpen else { return }
-                isPassedOn = true
+                isAnswered = true
                 hear(meaning, sound, isMore: isMore)
             }
-        case .quiet: if !assistant.isWorking { close() }
+        // The microphone does not wait for ever for an answer either.
+        case .quiet: if assistant.isAsking || !assistant.isWorking && running == 0 { close() }
         case .failed(let reason): close(showing: .trouble(reason))
         }
     }
+
+    /// Whether the last sentence can still be changed by what follows it.
+    private var isUnderway: Bool { !isAnswered || assistant.isWorking }
 
     // MARK: Understanding
 
@@ -167,9 +179,19 @@ final class Conversation {
     private func understand(_ heard: Heard, _ sound: [Float]) async -> Meaning {
         func match(_ text: String) -> Command? { CommandMatcher.match(text, isApp: commands.apps.has) { engines.named($0) != nil } }
         let one = match(heard.text), two = match(heard.other)
-        guard one == nil, two == nil, asksForAnApp(heard.text), let third = await second.text(of: sound),
+        guard one == nil, two == nil, asksForAnApp(heard.text), let third = await secondOpinion(on: sound),
               SentenceReader.areAlike(heard.text, third) else { return Meaning(heard: heard, command: .agreed(one, two)) }
         return Meaning(heard: heard, command: match(third))
+    }
+
+    /// Nobody is heard while this is awaited, not even a stop, and macOS may have to fetch its model first.
+    private func secondOpinion(on sound: [Float]) async -> String? {
+        await withTaskGroup(of: String?.self) { [second] group in
+            group.addTask { await second.text(of: sound) }
+            group.addTask { try? await Task.sleep(for: .milliseconds(700)); return nil }
+            defer { group.cancelAll() }
+            return await group.next() ?? nil
+        }
     }
 
     /// Unusual names are the one thing that Apple's recognizer is better at, because it can be told which ones there are.
@@ -194,8 +216,13 @@ final class Conversation {
         let isDone = sentence.hear(heard.text, isOver: true, isApp: commands.apps.has) == .done
         keep(sound, [heard.text, heard.other], isDone ? "done early" : meaning.command.map(commands.summary) ?? "asked the model")
         if isDone { return }
-        // What became of its beginning is with the model by now, so the whole goes there too.
-        if let command = meaning.command, !isMore { carryOut(command) } else { assistant.hear(heard) }
+        // What became of its beginning is with the model by now, so the whole goes there too. And "top" or "down" can be
+        // the answer to its question.
+        if let command = meaning.command, !isMore, command == .stop || !assistant.isAsking {
+            carryOut(command)
+        } else {
+            assistant.hear(heard)
+        }
     }
 
     private func hear(_ meaning: Meaning, in check: VoiceCheck) {
@@ -216,7 +243,10 @@ final class Conversation {
     // MARK: Doing
 
     private func carryOut(_ command: Command) {
-        if command == .stop { assistant.stop() }
+        // Without work this ends a guess at what turned out to be a command. And the AI could do nothing while it keeps
+        // scrolling.
+        let isInstead = switch command { case .stop, .keepScrolling: true; default: !assistant.isWorking }
+        if isInstead { assistant.stop() }
         latest += 1
         if case .model(let name) = command { return switchModel(to: name) }
         let mine = latest
@@ -224,6 +254,8 @@ final class Conversation {
         show(done)
         Task {
             var end = done
+            running += 1
+            defer { running -= 1 }
             do {
                 try await commands.run(command)
             } catch ActionError.stopped {
@@ -243,7 +275,7 @@ final class Conversation {
     }
 
     /// What the notch shows while nothing is going on.
-    private var resting: NotchState { isOpen ? check?.state() ?? .listening : .asleep }
+    private var resting: NotchState { isOpen ? check?.state() ?? assistant.state ?? .listening : .asleep }
 
     /// With a time, the state then makes room again, unless something newer is on show.
     private func show(_ state: NotchState, for time: Duration? = nil) {

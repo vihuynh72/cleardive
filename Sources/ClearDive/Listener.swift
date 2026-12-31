@@ -13,8 +13,6 @@ enum ListenerEvent: Equatable, Sendable {
     case said(Heard, [Float], isMore: Bool)
     /// The person goes on right after a sentence that seemed to be over, so there is more to come.
     case goesOn
-    /// But that was only a noise. The sentence before it was over after all, and comes along once more.
-    case onlyNoise(Heard, [Float])
     /// Nobody has spoken for 30 seconds.
     case quiet
     /// Why it stopped or could not start, in words for the person.
@@ -33,6 +31,8 @@ actor Listener {
     private var judge: TurnJudge?
     /// Asked at a pause, with the sentence so far and its sound, whether that was all. If not, the person gets more time.
     private let isOver: @MainActor @Sendable (Heard, [Float]) async -> Bool
+    /// Whether what was said last can still be changed. Once it is done, whoever speaks begins a new sentence.
+    private let isUnderway: @MainActor @Sendable () -> Bool
     private var loading: Task<Bool, Never>?
     private var microphone: Microphone?
     private var listening: Task<Void, Never>?
@@ -40,8 +40,10 @@ actor Listener {
     /// Counts the sessions, so that a late failure of an earlier microphone does not close the one in use.
     private var session = 0
 
-    init(ears: any Hearing = Ears(), isOver: @escaping @MainActor @Sendable (Heard, [Float]) async -> Bool) {
+    init(ears: any Hearing = Ears(), isUnderway: @escaping @MainActor @Sendable () -> Bool = { true },
+         isOver: @escaping @MainActor @Sendable (Heard, [Float]) async -> Bool) {
         self.ears = ears
+        self.isUnderway = isUnderway
         self.isOver = isOver
         (events, report) = AsyncStream.makeStream()
     }
@@ -153,11 +155,11 @@ actor Listener {
     /// of those who were cut off.
     private static let stillTheSame = SpeechTurns.sampleRate * 12 / 10
 
-    /// Somebody who really goes on has said a word by then. A film or a fan has not, and must not hold up the work.
+    /// Whoever speaks has said a word by then. Before that it was a chair or a fan, which is no part of a sentence.
     private static let longestNoise = SpeechTurns.sampleRate * 12 / 10
 
-    /// The moment before a voice gets loud enough belongs to the first word.
-    private static let leadIn = SpeechTurns.sampleRate * 3 / 10
+    /// The moment before a voice is taken for one belongs to the first word.
+    private static let leadIn = SpeechTurns.sampleRate * 36 / 100
     /// How often it glances at the words while somebody speaks.
     private static let glance = SpeechTurns.sampleRate * 16 / 100
 
@@ -166,7 +168,7 @@ actor Listener {
     func listen(to audio: AsyncStream<[Float]>, in session: Int, joins: Bool = true, ready: () async -> Bool = { true }) async {
         var turns = SpeechTurns(), sentence = Sentence(), recent: [Float] = [], isOpen = false
         /// The last sentence, unless it was complete, and how much was heard since.
-        var last: (heard: Heard, sound: [Float], age: Int)?
+        var last: (sound: [Float], age: Int)?
         do {
             for await samples in audio where !samples.isEmpty {
                 if !isOpen {
@@ -184,28 +186,21 @@ actor Listener {
                     sentence = Sentence()
                     report.yield(.quiet)
                 case .speaking:
-                    if sentence.sound.isEmpty, let last, last.age < Self.stillTheSame {
+                    if sentence.sound.isEmpty, let last, last.age < Self.stillTheSame, await isUnderway() {
                         (sentence.sound, sentence.start) = (last.sound + recent, last.sound.count)
-                        report.yield(.goesOn)
                     } else {
                         sentence.sound += sentence.sound.isEmpty ? recent : samples
                     }
-                    if let before = last, sentence.start > 0, sentence.text.isEmpty,
-                       turns.silence >= 0.3 || sentence.sound.count - sentence.start >= Self.longestNoise {
-                        report.yield(.onlyNoise(before.heard, before.sound))
-                        last = nil
-                        recent = recent.suffix(turns.end())
-                        sentence = Sentence()
-                        break
+                    if sentence.text.isEmpty, sentence.heard == nil, sentence.sound.count - sentence.start >= Self.longestNoise {
+                        sentence = Sentence(sound: recent)
                     }
                     try await follow(&sentence, &turns)
                     guard !Task.isCancelled else { return }
                     guard try await isFinished(&sentence, turns) else { break }
                     guard !Task.isCancelled else { return }
-                    last = nil
                     if let heard = sentence.heard, !heard.text.isEmpty {
                         report.yield(.said(heard, sentence.sound, isMore: sentence.start > 0))
-                        if joins, !sentence.isComplete { last = (heard, sentence.sound, 0) }
+                        last = joins && !sentence.isComplete ? (sentence.sound, 0) : nil
                     }
                     recent = recent.suffix(turns.end())
                     sentence = Sentence()
@@ -227,13 +222,15 @@ actor Listener {
             sentence.glanced = sentence.sound.count
             let text = try await ears.glance(Array(new))
             guard !text.isEmpty, text != sentence.text, !Task.isCancelled else { return }
+            if sentence.start > 0, sentence.text.isEmpty { report.yield(.goesOn) }
             (sentence.text, sentence.heard, sentence.isComplete) = (text, nil, false)
             turns.read(text)
             report.yield(.hearing(text))
         }
         // In a loud room it never gets silent, but a second without a new word means the same.
         if sentence.heard == nil, turns.silence >= 0.3 || turns.sameWords >= 1 {
-            let heard = try await ears.read(sentence.sound)
+            let isNoise = sentence.start > 0 && sentence.text.isEmpty
+            let heard = isNoise ? Heard(text: "", other: "") : try await ears.read(sentence.sound)
             sentence.heard = heard
             guard !heard.text.isEmpty, !Task.isCancelled else { return }
             turns.read(sentence.text.isEmpty ? heard.text : sentence.text)
@@ -249,7 +246,8 @@ actor Listener {
         // Nothing but a noise.
         if let heard = sentence.heard, heard.text.isEmpty, turns.silence >= 0.3 { return true }
         let text = sentence.heard?.text ?? sentence.text
-        guard TurnEnd.isOver(silence: turns.silence, sameWords: turns.sameWords, text: text, isCommand: sentence.isComplete,
+        guard TurnEnd.isOver(silence: turns.silence, sameWords: turns.sameWords, sinceWord: turns.sinceWord, text: text,
+                             isCommand: sentence.isComplete,
                              sure: { judge?.sure(sentence.sound) ?? 0 }) else { return false }
         if sentence.heard == nil { sentence.heard = try await ears.read(sentence.sound) }
         return true

@@ -40,6 +40,9 @@ final class MacDesk: Desk {
     /// Before a request. From here to `end` the person's clicks and keys count, and Escape stops the work.
     func begin() {
         guard !isWorking else { return }
+        // Something that goes on until somebody says stop would hold up every step.
+        runner.stop()
+        ticket = runner.ticket()
         _ = runner.watch?.start()
         runner.watch?.begin(usesPointer: false)
         isWorking = true
@@ -58,6 +61,7 @@ final class MacDesk: Desk {
     // MARK: - Seeing
 
     func see() async throws -> Scene {
+        try Task.checkCancellation()
         guard !macOSAsks() else { throw DeskError.refused("macOS has a question for you. Answer it, then tell me again.") }
         if isWorking { cursor.think(true) }
         if showsScreen { try await eyes.start() }
@@ -155,7 +159,11 @@ final class MacDesk: Desk {
             try await act(.type(text))
         case .key(.selectAll): try await selectAll(in: front)
         case .key(let chord): try await act(.press(chord))
-        case .open(let name): try await open(name)
+        case .open(let name):
+            // What comes after it in the same plan is meant for what was opened.
+            let opened = try await open(name)
+            for _ in 0..<100 where NSWorkspace.shared.frontmostApplication != opened { try await Task.sleep(for: .milliseconds(10)) }
+            app = opened
         // Those are words for the person, which the loop passes on itself.
         case .careful, .look, .say, .ask, .done, .ignore, .heard, .learn: break
         }
@@ -192,12 +200,12 @@ final class MacDesk: Desk {
         }
     }
 
-    private func open(_ name: String) async throws {
+    private func open(_ name: String) async throws -> NSRunningApplication {
         let address = name.contains("://") ? name : "https://" + name
         if apps.has(name) {
-            try await apps.open(name)
+            return try await apps.open(name)
         } else if name.contains("."), !name.contains(" "), let url = URL(string: address), ["http", "https"].contains(url.scheme) {
-            NSWorkspace.shared.open(url)
+            return try await NSWorkspace.shared.open(url, configuration: .init())
         } else {
             throw DeskError.refused("There is no app and no address called \"\(name)\".")
         }

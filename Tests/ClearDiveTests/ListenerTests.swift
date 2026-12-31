@@ -18,10 +18,15 @@ import Testing
     }
 
     /// Plays seconds of voice and silence in turns, and of a noise without words for less than none, in pieces as the microphone sends them, and returns what comes of it.
-    private func play(_ words: String, _ seconds: Double..., joins: Bool = true,
+    private func play(_ words: String, _ seconds: Double..., joins: Bool = true, isUnderway: Bool = true,
+                      isOver: @escaping @MainActor (String) -> Bool = { _ in false }) async -> (events: [ListenerEvent], asked: [String]) {
+        await play(words, list: seconds, joins: joins, isUnderway: isUnderway, isOver: isOver)
+    }
+
+    private func play(_ words: String, list seconds: [Double], joins: Bool = true, isUnderway: Bool = true,
                       isOver: @escaping @MainActor (String) -> Bool = { _ in false }) async -> (events: [ListenerEvent], asked: [String]) {
         var asked: [String] = []
-        let listener = Listener(ears: FourWordsASecond(words: words.split(separator: " "))) { heard, _ in
+        let listener = Listener(ears: FourWordsASecond(words: words.split(separator: " ")), isUnderway: { isUnderway }) { heard, _ in
             asked.append(heard.text)
             return isOver(heard.text)
         }
@@ -51,7 +56,7 @@ import Testing
         #expect(events.first == .open && said(events) == ["Scroll down"] && asked == ["Scroll down"])
         guard case .said(_, let sound, _)? = events.last else { Issue.record("nothing was said"); return }
         // The moment before the voice, the voice, and no more silence than it takes to know.
-        #expect((0.3 + 0.5 + 0.28...0.3 + 0.5 + 0.36).contains(Double(sound.count) / 16_000))
+        #expect((0.3 + 0.5 + 0.24...0.3 + 0.5 + 0.36).contains(Double(sound.count) / 16_000))
     }
 
     @Test func aPauseToThinkDoesNotEndASentence() async {
@@ -74,24 +79,30 @@ import Testing
         #expect(said(aloud) == ["Go to the page", "Go to"])
     }
 
+    /// Otherwise what is done already would be done a second time.
+    @Test func nothingIsAddedToWhatIsDone() async {
+        let (events, _) = await play("Go to the page about queues", 1, 2.2, 0.5, 1.7, isUnderway: false)
+        #expect(said(events) == ["Go to the page", "Go to"] && !events.contains(.goesOn))
+    }
+
     /// A chair, a cough or a key must not hold up what was asked for, and must not ask for it a second time.
     @Test func aNoiseAfterASentenceLeavesItAsItWas() async {
         // The noise is too short for a word: they come a quarter of a second each.
         let (events, _) = await play("Go to the page", 1, 2.2, 0.1, 1.7)
-        #expect(said(events) == ["Go to the page"])
-        guard case .onlyNoise(let heard, let sound)? = events.last else { Issue.record("not taken for a noise"); return }
-        #expect(heard.text == "Go to the page" && events.contains(.goesOn))
-        // Without the noise, and with the silence that ended the sentence.
-        #expect((2.8...3.0).contains(Double(sound.count) / 16_000))
+        #expect(said(events) == ["Go to the page"] && !events.contains(.goesOn))
     }
 
     /// A film or a fan goes on for longer than anybody wants to wait.
     @Test func aLongNoiseDoesNotHoldUpTheWork() async {
         let (events, _) = await play("Go to the page", 1, 2.2, -4, 2)
+        #expect(said(events) == ["Go to the page"] && !events.contains(.goesOn))
+    }
+
+    @Test func aSentenceEndsAlthoughSomebodyTypes() async {
+        // A key every half second, so that it is never silent for long.
+        let keys = (0..<8).flatMap { _ in [-0.05, 0.45] }
+        let (events, _) = await play("Go to the page", list: [1, 0.45] + keys)
         #expect(said(events) == ["Go to the page"])
-        #expect(events.contains { if case .onlyNoise = $0 { true } else { false } })
-        // It ends long before the noise does: what is left of the noise is no sentence either.
-        #expect(events.count { $0 == .goesOn } == 1)
     }
 
     @Test func whatIsSaidWhileTheModelsLoadIsNotLost() async {

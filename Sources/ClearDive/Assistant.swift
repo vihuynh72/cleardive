@@ -10,8 +10,6 @@ final class Assistant {
         var work: Task<Void, Never>?
         /// False while the person may still go on speaking.
         var isMeant = false
-        /// Whether it was meant already, and only waits because the person seemed to go on.
-        var isHeld = false
 
         init(words: String, pilot: Pilot) { (self.words, self.pilot) = (words, pilot) }
     }
@@ -19,11 +17,13 @@ final class Assistant {
     private let desk: MacDesk
     private let names: () -> [String]
     private let source: () -> any DriverSource
-    private let show: (NotchState, Duration?) -> Void
+    private let tell: (NotchState, Duration?) -> Void
     private let log = WorkLog()
     private let vocabulary = Words()
     private var job: Job?
     private var relaxing: Task<Void, Never>?
+    /// What the notch shows of the work while it goes on, so that it can come back after something else.
+    private(set) var state: NotchState?
     /// What was heard last, what was understood, and what is being done for it.
     private var words = "", request = "", step = ""
 
@@ -34,10 +34,17 @@ final class Assistant {
         self.desk = desk
         self.names = names
         self.source = source
-        self.show = show
+        tell = show
     }
 
     var isWorking: Bool { job?.isMeant == true }
+    /// Whether it cannot go on without an answer.
+    var isAsking: Bool { if case .asking = state { isWorking } else { false } }
+
+    private func show(_ new: NotchState, _ time: Duration?) {
+        state = isWorking && time == nil && new != .listening ? new : nil
+        tell(new, time)
+    }
 
     /// Called when somebody starts to speak, so that nothing has to start up once the request is there.
     func getReady() {
@@ -66,10 +73,19 @@ final class Assistant {
     func hear(_ heard: Heard) {
         // What was heard can be wrong, so the words are not shown before the model has made something of them.
         (words, request, step) = (heard.text, "", "")
-        show(.working(request: "", step: ""), nil)
-        if let job, job.isMeant { return _ = Task { await job.pilot.hear(heard.text, or: heard.second) } }
+        if let job, job.isMeant {
+            job.words = heard.text
+            show(.working(request: "", step: ""), nil)
+            return _ = Task {
+                // It can have finished at this very moment.
+                guard await !job.pilot.hear(heard.text, or: heard.second) else { return }
+                end(job)
+                hear(heard)
+            }
+        }
         let job = job ?? start(on: heard)
-        (self.job, job.isMeant, job.isHeld) = (job, true, false)
+        (self.job, job.isMeant) = (job, true)
+        show(.working(request: "", step: ""), nil)
         desk.begin()
         Task {
             // The correction has to come first, or the plan for the earlier words would be carried out.
@@ -81,17 +97,9 @@ final class Assistant {
     /// The person was not done after all. What was begun waits until `hear` has the rest.
     func hold() {
         guard let job, job.isMeant else { return }
-        (job.isMeant, job.isHeld) = (false, true)
+        job.isMeant = false
         show(.listening, nil)
         Task { await job.pilot.hold() }
-    }
-
-    /// The person was done after all, so what was begun goes on.
-    func goOn() {
-        guard let job, job.isHeld else { return }
-        (job.isMeant, job.isHeld) = (true, false)
-        show(.working(request: request, step: step), nil)
-        Task { await job.pilot.confirm() }
     }
 
     private func correct(_ job: Job, _ heard: Heard) async {
@@ -101,8 +109,10 @@ final class Assistant {
     }
 
     func stop() {
+        relaxing?.cancel()
         job?.work?.cancel()
-        if let job { end(job) }
+        (job, state) = (nil, nil)
+        desk.end()
     }
 
     private func start(on heard: Heard) -> Job {
@@ -121,7 +131,7 @@ final class Assistant {
     /// A stop ends the job at once, although its work may take a moment to notice.
     private func end(_ job: Job) {
         guard self.job === job else { return }
-        self.job = nil
+        (self.job, state) = (nil, nil)
         desk.end()
     }
 
