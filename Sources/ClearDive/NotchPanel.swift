@@ -154,8 +154,8 @@ private struct NotchLine: View {
                 switch state {
                 // It turns lime only once the microphone is open.
                 case .loading: Circle().fill(.white.opacity(0.35)).frame(width: 7, height: 7)
-                case .listening: Circle().fill(SetupCard.lime).frame(width: 7, height: 7)
-                case .did: Image(systemName: "checkmark").foregroundStyle(SetupCard.lime)
+                case .listening: Circle().fill(Ink.lime).frame(width: 7, height: 7)
+                case .did: Image(systemName: "checkmark").foregroundStyle(Ink.lime)
                 case .missed: Image(systemName: "questionmark")
                 case .trouble: Image(systemName: "exclamationmark")
                 case .asleep, .peek, .setup, .reading: EmptyView()

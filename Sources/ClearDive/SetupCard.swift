@@ -113,8 +113,6 @@ final class SetupGuide: ObservableObject {
 
 /// Three permissions with a tick or an empty ring each, and what to do about the missing ones.
 struct SetupCard: View {
-    static let lime = Color(red: 0xC5 / 255, green: 0xF2 / 255, blue: 0x4A / 255)
-
     let report: PermissionReport
     let outcome: SetupOutcome
     let overrideList: Bool
@@ -124,13 +122,13 @@ struct SetupCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Three switches, once")
-                .font(.system(size: 15, weight: .semibold))
+                .font(Font(Ink.sans(15, .semibold)))
                 .accessibilityAddTraits(.isHeader)
             ForEach(Permission.allCases, id: \.self, content: row)
             Spacer(minLength: 0)
             footer
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Ink.ink)
         .padding(EdgeInsets(top: 10, leading: 26, bottom: 14, trailing: 26))
     }
 
@@ -138,18 +136,19 @@ struct SetupCard: View {
         let title = permission.title(overrideList: overrideList)
         let allowed = report.allowed.contains(permission)
         return HStack(spacing: 12) {
-            Image(systemName: allowed ? "checkmark.circle.fill" : "circle")
-                .font(.system(size: 17))
-                .foregroundStyle(allowed ? Self.lime : .white.opacity(0.45))
+            Rectangle()
+                .fill(allowed ? Ink.ink : Ink.cells[0])
+                .strokeBorder(allowed ? Ink.ink : Ink.muted)
+                .frame(width: 12, height: 12)
                 .accessibilityLabel(allowed ? "\(title), allowed" : "\(title), not allowed yet")
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(Font(Ink.sans(13, .medium)))
                     .accessibilityHidden(true)
                 if !allowed {
                     Text(report.advice(for: permission, overrideList: overrideList))
-                        .font(.system(size: 11))
-                        .foregroundStyle(.white.opacity(0.7))
+                        .font(Font(Ink.sans(11, .regular)))
+                        .foregroundStyle(Ink.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -169,9 +168,14 @@ struct SetupCard: View {
             case .waiting: EmptyView()
             case .stuck:
                 Text("Almost there. Quit Clear Dive and open it again.")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.white.opacity(0.7))
-            case .ready: Text("Ready").font(.system(size: 13, weight: .semibold))
+                    .font(Font(Ink.sans(11, .regular)))
+                    .foregroundStyle(Ink.muted)
+            case .ready:
+                Text("Ready")
+                    .font(Font(Ink.sans(13, .semibold)))
+                    .foregroundStyle(Ink.onLime)
+                    .padding(.horizontal, 6)
+                    .background(Ink.lime)
             }
             Spacer(minLength: 0)
             if outcome != .ready {
@@ -189,12 +193,12 @@ private struct PillStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(main ? .black : .white)
+            .font(Font(Ink.sans(12, .semibold)))
+            .foregroundStyle(main ? Ink.onLime : Ink.ink)
             .padding(.horizontal, 12)
             .frame(height: 26)
-            .background(main ? SetupCard.lime : .white.opacity(0.14), in: .capsule)
-            .contentShape(.capsule)
+            .background(main ? Ink.lime : Ink.hairline)
+            .contentShape(.rect)
             .opacity(configuration.isPressed ? 0.7 : 1)
     }
 }
