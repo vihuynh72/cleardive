@@ -6,6 +6,8 @@ public enum NotchState: Equatable, Sendable {
     case peek
     /// The card that asks for the missing permissions.
     case setup
+    /// The person types what they want, below this question or a hint when it is empty.
+    case typing(String)
     /// The speech model is on its way, from 0 to 1. At 1 only the microphone still has to open.
     case loading(Double)
     /// The microphone is open. The words are not shown while they are spoken, only that there is a voice.
@@ -33,7 +35,7 @@ public enum NotchState: Equatable, Sendable {
 
     public var isMicrophoneOpen: Bool {
         switch self {
-        case .asleep, .peek, .setup, .loading, .trouble: false
+        case .asleep, .peek, .setup, .typing, .loading, .trouble: false
         case .listening, .did, .stopped, .missed, .working, .steppedBack, .asking, .reading: true
         }
     }

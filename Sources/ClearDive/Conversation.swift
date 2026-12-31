@@ -33,6 +33,8 @@ final class Conversation {
     /// Whether sound has arrived since the last click.
     private var isHearing = false
     private var isMidSentence = false
+    /// Nothing covers the field while the person types.
+    private var isTyping = false
     /// Whether something has been made of the last sentence, and not only heard.
     private var isAnswered = true
     /// How many commands are going on.
@@ -63,6 +65,7 @@ final class Conversation {
         }) { [weak self] in self?.show($0, for: $1) }
         escape.act = { [weak self] in
             guard let self else { return }
+            take(typed: nil)
             assistant.isWorking ? carryOut(.stop) : assistant.stop()
         }
         notch.level = { [meter = listener.meter] in meter.level(at: $0) }
@@ -84,10 +87,36 @@ final class Conversation {
 
     /// Stops the AI. When it is not at work, opens the microphone or closes it.
     func toggle() {
+        if isTyping { return take(typed: nil) }
         if assistant.isWorking { return carryOut(.stop) }
         // While it says what went wrong it looks closed, so a click means: listen again.
         if isOpen, case .trouble = notch.state { return show(resting) }
         isOpen ? close() : open()
+    }
+
+    /// Lets the person type a request instead of saying it.
+    func type() {
+        guard parts.isAllowed() else { return setup.open() }
+        // The microphone would hear the keys. The work goes on, because what is typed can be meant for it.
+        if isOpen { assistant.isWorking ? stopListening() : close() }
+        commands.apps.refresh()
+        assistant.getReady()
+        if case .asking(let question) = assistant.state { askForWords(below: question) } else { askForWords(below: "") }
+    }
+
+    private func askForWords(below question: String) {
+        fading?.cancel()
+        isTyping = true
+        notch.state = .typing(question)
+    }
+
+    /// What was typed. Nil when the person has left without it.
+    func take(typed text: String?) {
+        guard isTyping else { return }
+        isTyping = false
+        // A question that was left open stays on show, but without the field.
+        guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return notch.state = resting }
+        match(text).map(carryOut) ?? assistant.hear(Heard(text: text, other: ""))
     }
 
     /// Lets the person read commands aloud. They are only heard, not carried out.
@@ -125,14 +154,18 @@ final class Conversation {
     func close() { close(showing: .asleep) }
 
     private func close(showing last: NotchState) {
+        stopListening()
+        assistant.stop()
+        commands.stop()
+        show(last, for: last == .asleep ? nil : .seconds(6))
+    }
+
+    private func stopListening() {
         (isOpen, isHearing) = (false, false)
         check = nil
         // The next session begins afresh, and what is still being worked out for this one comes too late.
         (sentence, isMidSentence, meaning, isAnswered) = (SentenceReader(), false, nil, true)
         sentences += 1
-        assistant.stop()
-        commands.stop()
-        show(last, for: last == .asleep ? nil : .seconds(6))
         Task { await listener.stop() }
         restLater()
     }
@@ -305,13 +338,16 @@ final class Conversation {
     }
 
     /// What the notch shows while nothing is going on.
-    private var resting: NotchState { isOpen ? check?.state() ?? assistant.state ?? .listening : .asleep }
+    private var resting: NotchState { check?.state() ?? assistant.state ?? (isOpen ? .listening : .asleep) }
 
     /// With a time, the state then makes room again, unless something newer is on show.
     private func show(_ state: NotchState, for time: Duration? = nil) {
         fading?.cancel()
         // The setup card stays until the person is done with it.
-        guard notch.state != .setup else { return }
+        guard notch.state != .setup, !isTyping else { return }
+        // Nobody listens for the answer, so it has to be typed too.
+        if case .asking(let question) = state, !isOpen { return askForWords(below: question) }
+        if state == .listening, !isOpen { return show(resting) }
         notch.state = state
         guard let time else { return }
         fading = Task {
