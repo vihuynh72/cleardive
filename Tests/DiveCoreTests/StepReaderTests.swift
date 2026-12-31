@@ -15,7 +15,7 @@ private func read(_ answer: String) -> [Step?] {
         (#"type "say \"hi\"\n""#, .type("say \"hi\"\n")), ("key cmd+t", .key(try! KeyChord("cmd+t"))),
         ("scroll down 3", .scroll(.down, amount: 3)), ("scroll left 3 #12", .scroll(.left, amount: 3, at: .control(12))),
         ("open Safari", .open("Safari")), ("open youtube.com", .open("youtube.com")),
-        ("careful", .careful("")), ("careful Sending to Sam.", .careful("Sending to Sam")), ("look", .look), ("say Found three results.", .say("Found three results.")),
+        ("again 40", .again(40)), ("careful", .careful("")), ("careful Sending to Sam.", .careful("Sending to Sam")), ("look", .look), ("say Found three results.", .say("Found three results.")),
         ("ask Sam Lee or Sam Ortiz?", .ask("Sam Lee or Sam Ortiz?", [])),
         ("ask Which Sam? | Sam Lee |Sam Ortiz", .ask("Which Sam?", ["Sam Lee", "Sam Ortiz"])), ("done Sent to Sam.", .done("Sent to Sam.")),
         ("done", .done("")), ("ignore", .ignore), ("heard Open VS Code", .heard("Open VS Code")), ("learn Cognee.", .learn("Cognee")),

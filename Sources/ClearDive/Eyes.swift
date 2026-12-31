@@ -42,6 +42,21 @@ final class Eyes: Sendable {
     func hasChanged(in region: CGRect?, since start: TimeInterval) -> Bool {
         current.withLock { $0?.capture }?.hasChanged(in: region, since: start) ?? false
     }
+
+    /// What the screen shows around a place, to find the same again.
+    func patch(at point: CGPoint) -> Patch? {
+        current.withLock { $0?.capture }?.look { pixels, toPixels in
+            let place = point.applying(toPixels)
+            return Patch(around: Int(place.x), Int(place.y), in: pixels)
+        } ?? nil
+    }
+
+    /// Where it is on the screen now, in global points and from the top.
+    func places(like patch: Patch, in region: CGRect) -> [CGPoint] {
+        current.withLock { $0?.capture }?.look { pixels, toPixels in
+            patch.places(in: pixels, area: region.applying(toPixels)).map { $0.applying(toPixels.inverted()) }
+        } ?? []
+    }
 }
 
 /// One run of the stream. Its pictures go with it, so an old one can never be taken for a new one.
@@ -212,6 +227,17 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Send
     /// As far as it is known now.
     func rest(in region: CGRect?, since start: TimeInterval) -> TimeInterval {
         state.withLock { $0.stillness.rest(in: region, since: start) }
+    }
+
+    /// The newest frame as numbers, and the way from global points to its pixels.
+    func look<Found>(_ body: (Pixels, CGAffineTransform) -> Found) -> Found? {
+        guard let (image, area) = state.withLock({ $0.end == nil ? $0.frame : nil }) else { return nil }
+        CVPixelBufferLockBaseAddress(image, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(image, .readOnly) }
+        guard let start = CVPixelBufferGetBaseAddress(image)?.assumingMemoryBound(to: UInt32.self) else { return nil }
+        let size = CVImageBufferGetDisplaySize(image)
+        return body(Pixels(start, width: Int(size.width), height: Int(size.height), row: CVPixelBufferGetBytesPerRow(image) / 4),
+                    CGAffineTransform(scaleX: size.width / area.width, y: size.height / area.height).translatedBy(x: -area.minX, y: -area.minY))
     }
 
     // MARK: What macOS sends

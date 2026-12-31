@@ -10,6 +10,7 @@ public enum Prompt {
         Write only steps, one on each line, and no other words:
         click #N\tthe control with that number; also double #N and right #N
         click X,Y\ta place in the picture, for what is not in the list
+        again N\tafter a click: clicks whatever looks like that place, wherever it shows up next, at most N times and many times a second. For games, tests of speed and long rows of the same button
         drag #N #N\tor with places: drag X,Y X,Y
         type "TEXT"\tinto what has the keyboard, so click the field first; \\" is a quote, \\\\ a backslash and \\n Return
         key KEYS\tsuch as cmd+t, return, escape or pagedown; signs as they are: cmd+- cmd+= cmd+,
