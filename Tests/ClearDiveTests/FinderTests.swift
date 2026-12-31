@@ -35,13 +35,15 @@ import Testing
 
     func finder(limit: Duration = .seconds(20)) -> Finder {
         Finder(limit: limit, source: ClaudePlan(
-            model: "any", system: "", rights: Finder.rights, program: { [folder] in folder.appending(path: "claude") }, folder: folder))
+            model: "any", system: "", rights: Finder.rights, program: { [folder] in folder.appending(path: "claude") }, folder: folder),
+               background: { "Their projects:\n" })
     }
 
     func text(_ name: String) -> String { (try? String(contentsOf: folder.appending(path: name), encoding: .utf8)) ?? "" }
 
     @Test func givesOnlyTheAnswer() async throws {
         #expect(try await finder().answer("the tasks") == "<<< markdown\n# Tasks\n- Sam: \"print\" it\n>>>")
+        #expect(text("asked").contains(#"Their projects:\nthe tasks"#))
     }
 
     @Test func aLongAnswerEndsAfterAWord() async throws {
@@ -73,5 +75,23 @@ import Testing
         #expect(Set(Finder.allowed.map { $0.components(separatedBy: "__")[2].prefix { $0 != "_" } }) == ["get", "list", "read", "search"])
         #expect(!Finder.allowed.contains { tool in Finder.hidden.contains { fnmatch($0, tool, 0) == 0 } })
         #expect(zip(Finder.rights, Finder.rights.dropFirst()).contains { $0 == ("--permission-mode", "dontAsk") })
+    }
+
+    /// What was done lately, and what other tools have noted, without a look into folders for which macOS would ask.
+    @Test func knowsTheProjectsAndTheNotes() async throws {
+        let home = folder.appending(path: "home"), site = home.appending(path: "code/site"), notes = home.appending(path: ".claude/projects/site/memory")
+        for folder in [site, notes, home.appending(path: "Documents/essay/.git")] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+        let known = ["projects": [site.path: [:], home.appending(path: "Documents/essay").path: [:]]]
+        try JSONSerialization.data(withJSONObject: known).write(to: home.appending(path: ".claude.json"))
+        try "- [Red car](red-car.md) — the game where you drive\nNot a note\n".write(to: notes.appending(path: "MEMORY.md"), atomically: true, encoding: .utf8)
+        let git = "git init -q; git config user.name Sam; git config user.email sam@example.com; GIT_COMMITTER_DATE='2020-01-01T00:00:00' git commit -q --allow-empty -m Old; GIT_COMMITTER_DATE=\"$(date -v-1d +%FT12:00:00)\" git commit -q --allow-empty -m 'Draw the road'; for i in $(seq 41); do git commit -q --allow-empty -m \"Part $i\"; done"
+        #expect(await Shell.run(git, in: site, limit: .seconds(20)).code == 0)
+        let brief = await Traces.brief(home: home)
+        #expect(brief.contains("| site: \(site.path)\n") && brief.contains("| essay: "))
+        // However much was done today, yesterday has a line of its own.
+        #expect(brief.contains(", site: Part 41; Part 40;") && brief.contains("; Part 2 and 1 more\n"))
+        #expect(brief.contains(", site: Draw the road\n") && !brief.contains("Old"))
+        #expect(brief.contains("/projects/site/memory:\n| red-car.md: Red car — the game where you drive\n") && !brief.contains("Not a note"))
+        #expect(await Traces.brief(home: folder.appending(path: "nobody")) == "")
     }
 }

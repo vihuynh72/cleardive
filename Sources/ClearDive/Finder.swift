@@ -5,17 +5,18 @@ import Foundation
 /// web. It is a second conversation with Claude on their plan, with the connectors that they have added at claude.ai.
 /// It can read, and nothing else.
 struct Finder: Sendable {
-    private let limit: Duration, source: any DriverSource
+    private let limit: Duration, source: any DriverSource, background: @Sendable () async -> String
 
-    /// `limit` is how long an answer may take.
-    init(limit: Duration = .seconds(90), source: any DriverSource = claude) {
-        (self.limit, self.source) = (limit, source)
+    /// `limit` is how long an answer may take, and `background` what comes before each question.
+    init(limit: Duration = .seconds(90), source: any DriverSource = claude, background: @escaping @Sendable () async -> String = { await Traces.brief() }) {
+        (self.limit, self.source, self.background) = (limit, source, background)
     }
 
-    /// `question` says as well what is known about the person. What belongs in a document stands in the answer between a line `<<<` and a line `>>>`. Several questions can go on at the
-    /// same time.
+    /// `question` says as well what is known about the person. What belongs in a document stands in the answer between a line
+    /// `<<<` and a line `>>>`. Several questions can go on at the same time.
     func answer(_ question: String, picture: Data? = nil) async throws -> String {
-        let driver = try await source.next()
+        async let before = background()
+        let driver = try await source.next(), question = await before + question
         defer { driver.end() }
         let answer = try await withThrowingTaskGroup(of: String.self) { group in
             defer { group.cancelAll() }
@@ -43,7 +44,7 @@ struct Finder: Sendable {
 
     private static var claude: ClaudePlan {
         let engine = Engine.claude(.claudePlan)[0]
-        return ClaudePlan(model: engine.model, effort: engine.effort, system: system, rights: rights, keepsOneReady: false)
+        return ClaudePlan(model: engine.model, effort: engine.effort, system: system, rights: rights)
     }
 
     private static let system = """
@@ -54,7 +55,9 @@ struct Finder: Sendable {
         The person is waiting, so take the shortest way. Look only where the answer has to be, and somewhere else only when it is not there. Write nothing before a call, make calls that do not need each other at the same time, and stop as soon as you know enough.
         Meetings: search_meetings with from_date a month ago and no query lists them, newest first, and get_meetings has the notes of one with its tasks. The notes are enough for tasks and promises, and a transcript is only for what they leave open. "The last meeting" is the last one that has taken place with the people who are meant, and not a class.
         Dates: list_events shows only the main calendar, so call list_calendars at the same time, and then look into those of the person and their teams.
-        Files on this Mac: Bash with mdfind -onlyin ~ -attr kMDItemLastUsedDate 'kMDItemDisplayName == "*WORD*"cd && kMDItemContentTypeTree == "public.composite-content"', and without the last condition when nothing comes. Answer with the whole path of the one that was used last.
+        Files on this Mac: Bash runs mdfind and nothing else, so no cd, grep or git. mdfind -onlyin ~ -attr kMDItemLastUsedDate 'kMDItemDisplayName == "*WORD*"cd && kMDItemContentTypeTree == "public.composite-content"', and without the last condition when nothing comes. Answer with the whole path of the one that was used last.
+
+        Projects: which there are, what was finished in them on each day and which notes Claude Code has taken comes with the question, each line with a | in front. What the person did on a day stands there, so answer that without a call. Otherwise Read what fits best, two or three at once: a note, or README.md, CLAUDE.md or docs/log.md in the folder of a project.
 
         Then write only the answer:
         What was asked for comes first, in plain words without Markdown, 1000 characters at most. No greeting, no word about how you found it or what was missing on the way, no advice, no offer.
@@ -90,7 +93,8 @@ struct Finder: Sendable {
 
     private static let settings = {
         let folders = ["Desktop", "Documents", "Downloads", "Library/Mobile Documents"]
-        let files = folders.flatMap { folder in ["md", "pdf", "txt"].map { "Read(~/\(folder)/**/*.\($0))" } }
+        // Notes and projects are anywhere, and keys do not lie in files of that kind.
+        let files = ["Read(~/**/*.md)"] + folders.flatMap { folder in ["pdf", "txt"].map { "Read(~/\(folder)/**/*.\($0))" } }
         let settings: [String: Any] = [
             // People have dozens of connectors, and each one makes the start slower.
             "allowedMcpServers": connectors.map { ["serverUrl": "https://\($0.1)/*"] },
