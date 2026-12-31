@@ -11,7 +11,7 @@ BIN="$(swift build -c release --arch arm64 --show-bin-path)/ClearDive"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/ClearDive"
-cp -R Fonts "$APP/Contents/Resources/"
+cp -R Fonts Sources/ClearDive/TurnJudge.mlmodelc "$APP/Contents/Resources/"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
