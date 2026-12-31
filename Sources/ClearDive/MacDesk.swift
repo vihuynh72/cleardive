@@ -19,7 +19,7 @@ final class MacDesk: WorkingDesk {
     // From the last look.
     private var ticket: Gate.Ticket
     private var app: NSRunningApplication?
-    private var window = CGRect.zero
+    private var window = CGRect.zero, title = ""
     /// When the last step was done, in seconds since the Mac started, and how long its effect may take to show.
     private var lastStep: (at: TimeInterval, patience: TimeInterval)?
     /// Where the last click went, and what was there before it.
@@ -91,6 +91,7 @@ final class MacDesk: WorkingDesk {
         ticket = runner.ticket()
         try Task.checkCancellation()
         let reading = await reader.read(app.processIdentifier)
+        title = reading?.title ?? ""
         // Those in the title bar come from macOS.
         drawsItself = (reading?.controls ?? []).allSatisfy { $0.frame.maxY < window.minY + 40 }
         return Scene(app: app.localizedName ?? "", title: reading?.title ?? "", controls: reading?.controls ?? [],
@@ -99,7 +100,24 @@ final class MacDesk: WorkingDesk {
 
     func text() async -> String? {
         guard showsScreen, let app else { return nil }
-        return await reader.wholeText(app.processIdentifier)
+        // It draws its text itself, and gives away only its menus.
+        return title.contains("- Google Docs") ? await copyAll() : await reader.wholeText(app.processIdentifier)
+    }
+
+    /// As a person would do it. The caret is at the end afterwards, where most people go on.
+    private func copyAll() async -> String? {
+        // Nothing is pressed for words that may not be meant yet.
+        while !isWorking, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
+        guard !Task.isCancelled, let clipboard = Clipboard(Answer.Text(""), on: .general) else { return nil }
+        defer { clipboard.putBack() }
+        do {
+            try await act(.press(.selectAll))
+            try await act(.press(KeyChord("cmd+c")))
+            let text = await clipboard.copied()
+            try await act(.press(KeyChord("right")))
+            // With the keyboard in the address bar it is only that.
+            return text.flatMap { $0.contains("docs.google.com/") && !$0.contains(where: \.isWhitespace) ? nil : $0 }
+        } catch { return nil }
     }
 
     func hasReacted() async -> Bool {

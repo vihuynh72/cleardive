@@ -29,6 +29,23 @@ import Testing
         #expect(board.string(forType: .string) == "newer")
     }
 
+    /// What an app copies for us is read, and leaves no trace.
+    @Test(.enabled(if: NSPasteboard.withUniqueName().accessBehavior == .alwaysAllow)) func readsWhatAnAppCopies() async throws {
+        let clipboard = try #require(Clipboard(Answer.Text(""), on: board))
+        async let text = clipboard.copied()
+        try await Task.sleep(for: .milliseconds(50))
+        board.clearContents()
+        board.setString("the whole document", forType: .string)
+        #expect(await text == "the whole document")
+        clipboard.putBack()
+        #expect(board.string(forType: .string) == "my own")
+        // An app that copies nothing.
+        let other = try #require(Clipboard(Answer.Text(""), on: board))
+        #expect(await other.copied() == nil)
+        other.putBack()
+        #expect(board.string(forType: .string) == "my own")
+    }
+
     @Test func writesWhatDocumentsTake() {
         let html = { (text: String) in Clipboard.html(text).replacing(#/ (class|style)="[^"]*"/#, with: "") }
         #expect(html("# Tasks\n\n- **Sam**: write `a < b`\n  - twice\n- [Send](https://a.example/?b=1&c)\n\nBye")

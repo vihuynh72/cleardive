@@ -1,10 +1,12 @@
 import AppKit
 import DiveCore
 
-/// A text that lies on the clipboard for one paste. Afterwards the clipboard holds again what the person has copied.
+/// A text that lies on the clipboard for one paste, or what an app copies for us. Afterwards the clipboard holds again what the
+/// person has copied.
 final class Clipboard: NSObject, NSPasteboardItemDataProvider, @unchecked Sendable {
     private let board: NSPasteboard, text: Answer.Text
-    private let kept: [NSPasteboardItem], change: Int
+    private let kept: [NSPasteboardItem]
+    private var change: Int
     private let taken = DispatchSemaphore(value: 0)
 
     /// Nil where macOS would ask the person first whether their clipboard may be read.
@@ -37,6 +39,15 @@ final class Clipboard: NSObject, NSPasteboardItemDataProvider, @unchecked Sendab
         // Some look at several kinds, one after the other.
         usleep(300_000)
         return true
+    }
+
+    /// What an app has copied since. Nil when nothing comes within a second and a half.
+    func copied() async -> String? {
+        for _ in 0..<150 where board.changeCount == change { try? await Task.sleep(for: .milliseconds(10)) }
+        guard board.changeCount != change else { return nil }
+        // That was not the person, so it goes as well.
+        change = board.changeCount
+        return board.string(forType: .string)
     }
 
     func putBack() {

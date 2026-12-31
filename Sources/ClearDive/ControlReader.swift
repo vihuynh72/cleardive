@@ -114,8 +114,9 @@ actor ControlReader: TextPlace {
             }
             queue += v[2] as? [AXUIElement] ?? []
         }
-        // A document counts more than the labels around it.
-        return documents.max { $0.count < $1.count }.flatMap { $0.isEmpty ? nil : $0 } ?? labels.joined(separator: "\n")
+        // A document counts more than the labels around it. Word has a text for each page.
+        let document = documents.joined(separator: "\n")
+        return document.isEmpty ? labels.joined(separator: "\n") : document
     }
 
     /// On a page it goes from mark to mark, and elsewhere the field knows it.
