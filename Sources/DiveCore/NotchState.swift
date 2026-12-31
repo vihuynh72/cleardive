@@ -50,6 +50,14 @@ public enum NotchState: Equatable, Sendable {
         }
     }
 
+    /// Whether the person may want to type now, or to see the menu, while there is something else on the notch.
+    public var offersMore: Bool {
+        switch self {
+        case .listening, .command, .did, .stopped, .missed, .trouble: true
+        default: false
+        }
+    }
+
     /// A request is worked on, so its corner is ready to leave.
     public var isUnderway: Bool {
         switch self {
