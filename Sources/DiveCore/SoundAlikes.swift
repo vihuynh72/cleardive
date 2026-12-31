@@ -5,7 +5,7 @@ import Foundation
 public struct SoundAlikes {
     private let names: [(name: String, letters: String, sound: [Character], words: Int)]
     /// Whether a word is one that everybody knows, as it is written.
-    private let isKnown: (String) -> Bool
+    let isKnown: (String) -> Bool
 
     public init(_ names: [String], isKnown: @escaping (String) -> Bool) {
         self.names = names.map { ($0, Self.letters($0), Self.sound(of: $0), $0.split(separator: " ").count) }
@@ -49,6 +49,42 @@ public struct SoundAlikes {
                 && Self.distance(name.sound, sound) <= name.sound.count / 5 && parts.contains { !isKnown($0) }
         }
         return found.map { start + $0.name + end }
+    }
+
+    /// The names that somebody has put right in a text by hand: what stands there now instead of something that sounds the same.
+    /// Whatever else they have changed says nothing about names.
+    public func learned(from typed: String, to now: String) -> [String] {
+        let old = typed.split(whereSeparator: \.isWhitespace).map(String.init), new = now.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !old.isEmpty, old.count <= 400, new.count <= 4000 else { return [] }
+        // How many words are the same, in the same order, from each place on.
+        var same = Array(repeating: Array(repeating: 0, count: new.count + 1), count: old.count + 1)
+        for i in old.indices.reversed() {
+            for j in new.indices.reversed() { same[i][j] = old[i] == new[j] ? same[i + 1][j + 1] + 1 : max(same[i + 1][j], same[i][j + 1]) }
+        }
+        var names: [String] = [], i = 0, j = 0, start = (0, 0)
+        func compare() {
+            let wrong = old[start.0..<i], right = new[start.1..<j]
+            guard (1...3).contains(wrong.count), (1...3).contains(right.count) else { return }
+            let name = right.joined(separator: " ").trimmingCharacters(in: .punctuationCharacters), heard = wrong.joined(separator: " ")
+            let a = Self.sound(of: heard), b = Self.sound(of: name)
+            guard b.count >= 3, Self.letters(heard) != Self.letters(name), a == b || a.first == b.first && Self.distance(a, b) <= b.count / 5,
+                  name.split(separator: " ").contains(where: { !isKnown($0.lowercased()) }) else { return }
+            names.append(name)
+        }
+        while i < old.count, j < new.count {
+            if old[i] == new[j], same[i][j] == same[i + 1][j + 1] + 1 {
+                // What stands before the first word that is the same can be somebody else's text.
+                if i > 0 { compare() }
+                (i, j) = (i + 1, j + 1)
+                start = (i, j)
+            } else if same[i + 1][j] >= same[i][j + 1] { i += 1 } else { j += 1 }
+        }
+        if start != (0, 0) {
+            // The last words of the text, and as many of those that stand there now.
+            (i, j) = (old.count, min(new.count, start.1 + old.count - start.0))
+            compare()
+        }
+        return names
     }
 
     private static func letters(_ text: String) -> String {

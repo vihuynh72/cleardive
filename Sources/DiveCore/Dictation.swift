@@ -196,12 +196,13 @@ public enum Dictation {
         return !places.isEmpty
     }
 
-    /// The key for a new line. In a chat Return sends, and where it does not, Shift changes nothing or little.
+    /// The key for a new line. In a chat Return sends, and where it does not, Shift changes nothing or little. `classes` are
+    /// those of a field in a web page, or in an app that is made of web pages, as VS Code is with its terminal.
     /// shortcut: goes by the best known apps, ask the field itself once apps can tell.
-    public static func newLine(in app: String, title: String) -> String {
+    public static func newLine(in app: String, title: String, classes: [String] = []) -> String {
         let terminals = ["terminal", "iterm", "ghostty", "warp", "kitty", "alacritty", "wezterm"], app = app.lowercased()
         let documents = ["textedit", "notes", "word", "excel", "pages", "mail", "outlook", "xcode", "obsidian"]
-        if terminals.contains(where: app.contains) { return "ctrl+j" }
+        if terminals.contains(where: app.contains) || classes.contains(where: { $0.hasPrefix("xterm") }) { return "ctrl+j" }
         return documents.contains { app.hasSuffix(".\($0)") } || title.contains("- Google Docs") ? "return" : "shift+return"
     }
 }
@@ -218,6 +219,9 @@ public struct DictatedText: Sendable {
     public init() {}
 
     public mutating func forget() { typed = [] }
+
+    /// All that it has typed and that may still be there.
+    public var all: String { typed.joined() }
 
     /// They are changed together from now on.
     public mutating func joinTheLastTwo() {

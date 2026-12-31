@@ -41,7 +41,7 @@ Say "start dictating", and your words are typed into the field that has the keyb
 - They appear half a second after you have said them, without "um" and without what you said twice. "At ten, no, eleven" becomes "at eleven".
 - "New line", "new paragraph", "scratch that", "next field" and "press enter" do what they say, and "stop dictating" ends it. A new line never sends a message.
 - What begins with "Clear Dive" is a request and no text: "Clear Dive, make the last sentence shorter".
-- Names from "My words" are found by their sound and spelled your way.
+- Names from "My words" are found by their sound and spelled your way. When you put a name right by hand, it learns that too.
 
 What you dictate stays on your Mac. The corrections are made by the model that comes with macOS, where Apple Intelligence is on.
 

@@ -69,6 +69,15 @@ import DiveCore
         return true
     }
 
+    func text() async -> String? { isBlind ? nil : text }
+
+    /// The person puts something right by hand, and goes back to the end.
+    func change(_ old: String, to new: String) {
+        catchUp()
+        letters = Array(String(letters).replacing(old, with: new))
+        selected = letters.count..<letters.count
+    }
+
     func skip(_ kept: String, after text: String) async -> Bool {
         catchUp()
         guard String(letters[selected.upperBound...]).hasPrefix(kept) else { return false }

@@ -372,9 +372,13 @@ final class Conversation {
         if !isOpen { open() }
         guard isOpen, scribe == nil else { return }
         assistant.stop()
-        let new = Scribe(runner: runner, names: parts.vocabulary.alikes, place: parts.place, corrected: parts.corrected)
+        let new = Scribe(runner: runner, names: { [words = parts.vocabulary] in words.alikes }, place: parts.place, corrected: parts.corrected)
         new.onChange = { [weak self] in self.map { $0.show($0.resting) } }
         new.onTrouble = { [weak self] in self?.show(.trouble($0)) }
+        new.onName = { [weak self] name in
+            self?.parts.vocabulary.learn(name)
+            if self?.assistant.isWorking == false { self?.show(.did("I spell it \(name) from now on")) }
+        }
         new.onEnd = { [weak self] wish in
             self?.show(.command("Done"))
             self?.endDictation()

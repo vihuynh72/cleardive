@@ -1,5 +1,5 @@
 import AppKit
-import DiveCore
+@testable import DiveCore
 import Testing
 
 @MainActor struct SoundAlikesTests {
@@ -21,6 +21,19 @@ import Testing
         ("Cogni's page is empty.", "Cognee's page is empty."),
         ("Open clear dive. Quinn has it.", "Open Clear Dive. Quynh has it."),
     ]) func findsTheName(heard: String, meant: String) { #expect(names.corrected(heard) == meant) }
+
+    /// Whoever puts a name right by hand need not say it again.
+    @Test(arguments: [
+        ("Put it into Cogni and ask Quinn about it.", "Put it into Cognee and ask Quynh about it.", ["Cognee", "Quynh"]),
+        ("The Parade F site is down.", "Hello! The Paradev site is down. Bye.", ["Paradev"]),
+        ("Send them to V. Hine.", "Send them to Vi Huynh.", ["Vi Huynh"]),
+        ("Is there a way to get their car?", "Is their a way to get there car?", []),
+        ("We meet at three.", "We meet at four, and Marisol comes too.", []),
+        ("It rains.", "Something else is here now.", []), ("It rains.", "", []), ("", "Cognee", []),
+        ("Put it into Cognee.", "Put it into Cognee", []),
+    ]) func learnsFromWhatThePersonPutsRight(typed: String, now: String, names: [String]) {
+        #expect(SoundAlikes([], isKnown: self.names.isKnown).learned(from: typed, to: now) == names)
+    }
 
     @Test(arguments: [
         "We should move the meeting to Friday because the room is taken.", "I had a notion that some granola would be nice.",
