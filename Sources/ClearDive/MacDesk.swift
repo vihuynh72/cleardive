@@ -260,6 +260,10 @@ final class MacDesk: WorkingDesk {
         guard case .control(let number) = target else { return seen }
         // A window can reach over the edge of the screen, where nobody can click.
         let visible = window.intersection(CGDisplayBounds(display(of: window)))
+        if scene.controls[number - 1].kind == "option", let frame = await reader.frame(of: number), let list = await reader.list(hiding: number - 1) {
+            try await scroll(to: frame, in: list.intersection(window))
+            try await Task.sleep(for: .milliseconds(150), tolerance: .zero)
+        }
         guard let frame = await reader.frame(of: number)?.intersection(visible.isEmpty ? window : visible), !frame.isEmpty else {
             throw DeskError.changed("Control \(number) is no longer there.")
         }
@@ -272,24 +276,46 @@ final class MacDesk: WorkingDesk {
     private func place(ofNew name: String, in app: NSRunningApplication, besides before: [DiveCore.Control]) async throws -> CGPoint {
         guard !Capture.staysOut(app.processIdentifier, app.bundleIdentifier ?? "") else { throw DeskError.refused("This app holds passwords.") }
         let end = ProcessInfo.processInfo.systemUptime + 1.5 + (lastStep?.patience ?? 0), screen = CGDisplayBounds(display(of: window))
-        var last: DiveCore.Control?, why = "Nothing called \(name) has come up.", unclear: (names: [String], until: TimeInterval)?
+        var last: DiveCore.Control?, why = "Nothing called \(name) has come up.", unclear: (names: [String], until: TimeInterval)?, scrolls = 0
         while ProcessInfo.processInfo.systemUptime < min(end, unclear?.until ?? end) {
+            let all = await newcomers.read(app.processIdentifier, withTexts: true)?.controls ?? []
             // Nobody has listed the texts before, but the picture knows where something has changed.
-            let controls = (await newcomers.read(app.processIdentifier, withTexts: true)?.controls ?? []).filter { $0.kind != "text" || eyes.hasChanged(in: $0.frame, since: lookedAt) }
-            switch ByName.newcomer(called: name, in: controls, besides: before) {
+            let old = before + all.filter { $0.kind == "text" && !eyes.hasChanged(in: $0.frame, since: lookedAt) }
+            // A long list shows only its beginning.
+            var hidden: (frame: CGRect, list: CGRect)?
+            switch ByName.newcomer(called: name, in: all, besides: old) {
             case .one(let number):
-                let frame = controls[number].frame.intersection(screen)
-                if controls[number] == last, !frame.isEmpty { return CGPoint(x: frame.midX, y: frame.midY) }
-                (last, unclear) = (controls[number], nil)
+                let frame = all[number].frame.intersection(screen), isStill = all[number] == last
+                (last, unclear) = (all[number], nil)
+                // Chrome guesses the first time it is asked what is on top, and knows it the second time.
+                let list = await newcomers.list(hiding: number)
+                guard isStill, !frame.isEmpty else { break }
+                guard let list, scrolls < 3 else { return CGPoint(x: frame.midX, y: frame.midY) }
+                hidden = (all[number].frame, list)
             case .several(let names):
                 (why, last) = ("More than one is called like that: \(names.prefix(8).joined(separator: "; "))", nil)
                 // Suggestions get fewer with every letter that arrives. After that nobody waits.
                 if unclear?.names != names { unclear = (names, ProcessInfo.processInfo.systemUptime + 0.4) }
-            case .none: (last, unclear) = (nil, nil)
+            case .none:
+                (last, unclear) = (nil, nil)
+                let outside = scrolls < 3 ? await newcomers.hidden(beside: ByName.newcomers(in: all, besides: old)) : []
+                if case .one(let number) = ByName.newcomer(called: name, in: outside.map(\.control), besides: []) { hidden = (outside[number].control.frame, outside[number].list) }
+            }
+            if let hidden {
+                scrolls += 1
+                try await scroll(to: hidden.frame, in: hidden.list.intersection(window))
             }
             try await Task.sleep(for: .milliseconds(40), tolerance: .zero)
         }
         throw DeskError.changed(why)
+    }
+
+    /// Brings the rest of a list into view, like a person, with the pointer on it.
+    private func scroll(to hidden: CGRect, in list: CGRect) async throws {
+        guard !list.isEmpty else { return }
+        let middle = CGPoint(x: list.midX, y: list.midY)
+        try await cursor.glide(to: middle)
+        try await act(.scroll(dx: 0, dy: Int32((hidden.midY - middle.y).rounded()), at: middle))
     }
 
     /// Without a look by the model in between, so it is as fast as the picture. It ends when there is nothing like it for a while.
