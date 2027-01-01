@@ -32,7 +32,7 @@ public enum Command: Equatable, Sendable {
     case stop
     case scroll(Direction, Distance)
     /// Only up or down.
-    case keepScrolling(Direction)
+    case keepScrolling(Direction, isSlow: Bool = false)
     case faster, slower
     case top, bottom
     /// The name of an app on this Mac, as it was heard, so its capitals may differ.
@@ -66,6 +66,8 @@ public enum Command: Equatable, Sendable {
     case dark(Bool)
     /// Nothing more is wanted, so the microphone closes.
     case rest
+    /// From now on the microphone stays open until the person closes it.
+    case stayOn
     /// An AI model, by the name that was heard.
     case model(String)
     /// A line of the app's own menu, by its name. Without one it opens.

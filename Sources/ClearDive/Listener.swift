@@ -52,6 +52,12 @@ actor Listener {
 
     /// Whether the person wants to call it with "Clear Dive".
     static let setting = "listensForClearDive"
+    /// How many seconds without a word it waits for the next one, and 0 for ever.
+    static let length = "listensFor"
+    static func patience(in defaults: UserDefaults = .standard) -> Int? {
+        let seconds = defaults.object(forKey: length) as? Int ?? 300
+        return seconds == 0 ? nil : seconds
+    }
 
     /// Everything that happens, in order, for one reader.
     nonisolated let events: AsyncStream<ListenerEvent>

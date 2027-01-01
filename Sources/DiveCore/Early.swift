@@ -1,0 +1,15 @@
+/// Why a request is not met yet, although a model says that it is done. Models like to stop when something has only begun.
+enum Early: String {
+    case begun = "That has only begun. It had time to finish meanwhile: bring the result into view for the person, and say done when it is there."
+    case handedBack = "The person wants all of it without having to say more. Go on by yourself until nothing of it is left."
+
+    /// `text` is what the model says at the end, and `request` what the person has said last.
+    init?(_ text: String, for request: String) {
+        // "Jazz is playing" and "The timer is running" are what somebody wanted.
+        let work = #/(?i)\b(?:is|are|it's) (?:now |still |just )?(?:writing|loading|generating|thinking|preparing|uploading|sending|searching|processing|working|creating|building|answering|replying|responding|rendering|saving|translating)\b|^(?:asking|waiting|loading|generating|writing|sending|uploading|working|searching)\b/#
+        if text.contains(work) { self = .begun; return }
+        // Whoever says only "next" wants one step.
+        guard text.contains(#/(?i)\bsay ["“'‘]/#), CommandMatcher.request(in: request).words > 2 else { return nil }
+        self = .handedBack
+    }
+}

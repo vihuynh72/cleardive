@@ -124,6 +124,34 @@ private final class ScriptedModel: DriverSource, Driver {
         #expect(model.ended.withLock { $0 } == 1)
     }
 
+    /// "It is writing" is no result. It gets the time to finish, and then the model has to show what there is.
+    @Test func whatHasOnlyBegunIsNotDone() async {
+        let desk = PretendDesk(), model = ScriptedModel("click #1\ndone Venice is writing 5 ideas", "scroll down 3\ndone The 5 ideas are there")
+        // It comes while nobody asks the model.
+        desk.late.withLock { $0 = 6 }
+        await pilot(desk, model).run("give me five ideas for a reel")
+        #expect(events.list.last == .finished("The 5 ideas are there") && model.asked.withLock { $0.count } == 2)
+        #expect(model.last.contains("Not carried out, nor anything after it: done Venice is writing 5 ideas\nReason: That has only begun."))
+        #expect(model.last.contains("Download"))
+    }
+
+    /// Nobody waits for ever for something that never ends.
+    @Test func whatNeverEndsIsLeftAlone() async {
+        let model = ScriptedModel("done It is loading", "done It is loading", "done It is loading")
+        await pilot(PretendDesk(), model).run("open the page")
+        #expect(events.list.last == .finished("It is loading") && model.asked.withLock { $0.count } == 3)
+    }
+
+    @Test(arguments: [("keep going so I can see all of it", 2), ("Okay, next one please.", 1)]) func handsNothingBack(request: String, asked: Int) async {
+        let model = ScriptedModel("scroll down 3\ndone Idea 3 is up. Say \"next\".", "scroll down 3\ndone That was the last one")
+        await pilot(PretendDesk(), model).run(request)
+        #expect(model.asked.withLock { $0.count } == asked)
+    }
+
+    @Test(arguments: ["Jazz is playing", "The timer is running", "The comments are open", "Sam says hi", "Dark mode is on"]) func aResultIsDone(text: String) {
+        #expect(Early(text, for: "do what I want you to do") == nil)
+    }
+
     /// Whom the model can ask. Each piece of the answer comes once the model has been asked so many times.
     private func helper(_ pieces: (after: Int, text: String)..., model: ScriptedModel, asked: @escaping @Sendable (String) -> Void = { _ in }) -> Pilot.Ask {
         { _, question, _ in

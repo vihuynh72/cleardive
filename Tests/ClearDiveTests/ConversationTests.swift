@@ -166,7 +166,7 @@ private final class PretendModel: DriverSource, Driver {
     private let center = NotificationCenter()
     var isDictationThere = true
 
-    init(_ models: PretendModel..., isNew: Bool = false, wakes: Bool = false, longestDictation: Duration = .seconds(900)) {
+    init(_ models: PretendModel..., isNew: Bool = false, wakes: Bool = false, longestDictation: Duration = .seconds(900), patience: Int? = 30) {
         let engines = PretendEngines(defaults: Memory(), keychain: Keychain(service: "app.cleardive.tests.none"))
         engines.models = models
         self.engines = engines
@@ -182,7 +182,7 @@ private final class PretendModel: DriverSource, Driver {
             runner: { [weak self] in self?.escape = $0; return Runner(gate: gate, hands: hands, watch: nil) },
             desk: { [weak self] in let desk = PretendDesk($0); self?.desk = desk; return desk },
             isAllowed: { true }, log: WorkLog(folder: folder), vocabulary: Words(file: folder.appending(path: "words.txt")),
-            about: AboutMe(file: folder.appending(path: "about me.txt"), copy: folder.appending(path: "rules/about.md")), recall: nil, wakes: { wakes }, isLoud: { [weak self] in self?.isLoud == true },
+            about: AboutMe(file: folder.appending(path: "about me.txt"), copy: folder.appending(path: "rules/about.md")), recall: nil, wakes: { wakes }, isLoud: { [weak self] in self?.isLoud == true }, patience: { patience }, patienceForAnAnswer: 90, staysOn: {}, pace: .milliseconds(20),
             isInACall: { [weak self] in self?.isInACall == true },
             mouth: { [mouth] in mouth }, center: center, isDictationThere: { [weak self] in self?.isDictationThere == true }, longestDictation: longestDictation, deafness: { [weak self] in self?.deafness },
             place: field, corrected: { $0 }, isMouseInUse: { [weak self] in self?.isMouseInUse == true },
@@ -290,7 +290,7 @@ private final class PretendModel: DriverSource, Driver {
         await stage.open()
         await stage.say("text sam")
         #expect(await stage.soon { stage.notch.state == .asking("Which Sam?") })
-        await stage.say("", 31)
+        await stage.say("", 91)
         #expect(await stage.soon { !stage.tape.isOpen && !stage.isWatching && stage.notch.state == .asleep })
     }
 
@@ -647,6 +647,65 @@ private final class PretendModel: DriverSource, Driver {
         #expect(stage.done == 1 && stage.says == "Ok")
         stage.conversation.toggle()
         #expect(await stage.soon { stage.tape.isOpen })
+    }
+
+    /// Whoever reads says nothing for a while.
+    @Test func waitsAsLongAsThePersonWants() async {
+        let stage = Stage(click, patience: 60)
+        await stage.open()
+        await stage.tape.play(Voice.silence(31))
+        await stage.wait()
+        #expect(stage.tape.isOpen)
+        await stage.tape.play(Voice.silence(31))
+        #expect(await stage.soon { !stage.tape.isOpen })
+    }
+
+    /// The work would be given up without the answer.
+    @Test func aQuestionWaitsForSomebodyWhoHasToLookItUp() async {
+        let stage = Stage(PretendModel { $0 == "the second one" ? "click #2\ndone Ok" : "ask Which one?" })
+        await stage.open()
+        await stage.say("open the comments")
+        #expect(await stage.soon { stage.says == "Which one?" })
+        await stage.tape.play(Voice.silence(61))
+        await stage.wait()
+        #expect(stage.tape.isOpen && stage.says == "Which one?")
+        await stage.say("the second one")
+        #expect(await stage.soon { stage.done == 1 && stage.says == "Ok" })
+    }
+
+    /// Only the person ends it. A call belongs to the others, and after it the microphone is open again.
+    @Test func alwaysOnStaysOnUntilAClick() async {
+        let stage = Stage(click, patience: nil)
+        #expect(await stage.soon { stage.tape.isOpen })
+        await stage.tape.play(Voice.silence(61))
+        await stage.wait()
+        #expect(stage.tape.isOpen)
+        stage.isInACall = true
+        await stage.say("open the comments")
+        #expect(await stage.soon { !stage.tape.isOpen })
+        stage.isInACall = false
+        #expect(await stage.soon { stage.tape.isOpen })
+        stage.conversation.toggle()
+        #expect(await stage.soon { !stage.tape.isOpen })
+        await stage.wait()
+        #expect(!stage.tape.isOpen)
+    }
+
+    /// Somebody else is spoken to, so nothing of it goes to the AI until it is called.
+    @Test func alwaysOnWaitsForItsNameWhileOthersTalk() async {
+        let model = PretendModel { $0 == "open the comments" ? "click #1\ndone Ok" : "ignore" }, stage = Stage(model, patience: nil)
+        #expect(await stage.soon { stage.tape.isOpen })
+        await stage.say("", 0.5)
+        for (number, words) in ["did you see that", "it was so good", "we should go again"].enumerated() {
+            await stage.say(words)
+            #expect(await stage.soon { model.asked.withLock { $0.count } == number + 1 && !stage.isThinking })
+        }
+        #expect(await stage.soon { stage.notch.state == .did("Say “Clear Dive” when you need me") }, "\(stage.notch.state) \(stage.tape.isOpen)")
+        await stage.say("and then we had dinner")
+        await stage.wait()
+        #expect(model.asked.withLock { $0.count } == 3)
+        await stage.say("hey clear dive open the comments")
+        #expect(await stage.soon { stage.done == 1 })
     }
 
     /// Somebody dictates into another app, and that one says so.
