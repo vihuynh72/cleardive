@@ -4,7 +4,7 @@ import Testing
 @testable import ClearDive
 
 /// On a clipboard of its own, never on that of the person.
-@Suite(.serialized, .timeLimit(.minutes(1))) final class ClipboardTests {
+@MainActor @Suite(.serialized, .timeLimit(.minutes(1))) final class ClipboardTests {
     private let board = NSPasteboard.withUniqueName()
 
     init() {
@@ -12,7 +12,7 @@ import Testing
         board.setString("my own", forType: .string)
     }
 
-    deinit { board.releaseGlobally() }
+    isolated deinit { board.releaseGlobally() }
 
     @Test(.enabled(if: NSPasteboard.withUniqueName().accessBehavior == .alwaysAllow)) func givesThePersonsTextBack() async throws {
         let clipboard = try #require(Clipboard(Answer.Text("# Tasks", isFormatted: true), on: board))

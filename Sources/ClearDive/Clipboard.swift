@@ -2,17 +2,30 @@ import AppKit
 import DiveCore
 
 /// A text that lies on the clipboard for one paste, or what an app copies for us. Afterwards the clipboard holds again what the
-/// person has copied.
-final class Clipboard: NSObject, NSPasteboardItemDataProvider, @unchecked Sendable {
-    private let board: NSPasteboard, text: Answer.Text
-    private let kept: [NSPasteboardItem]
+/// person has copied. Only on the main thread, because AppKit uses the clipboard there too, and macOS comes there for a promised text.
+/// Two threads in it at once bring the app down.
+@MainActor
+final class Clipboard {
+    /// The text, until an app wants it.
+    private final class Promise: NSObject, NSPasteboardItemDataProvider, Sendable {
+        let text: Answer.Text, taken = DispatchSemaphore(value: 0)
+
+        init(_ text: Answer.Text) { self.text = text }
+
+        func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {
+            item.setString(type == .html ? Clipboard.document(text.words) : text.words, forType: type)
+            taken.signal()
+        }
+    }
+
+    private let board: NSPasteboard, kept: [NSPasteboardItem]
+    private nonisolated let promise: Promise
     private var change: Int
-    private let taken = DispatchSemaphore(value: 0)
 
     /// Nil where macOS would ask the person first whether their clipboard may be read.
     init?(_ text: Answer.Text, on board: NSPasteboard) {
         guard board.accessBehavior == .alwaysAllow else { return nil }
-        (self.board, self.text) = (board, text)
+        (self.board, promise) = (board, Promise(text))
         // An item belongs to its board, so it takes new ones to put them back.
         kept = (board.pasteboardItems ?? []).map { old in
             let new = NSPasteboardItem()
@@ -20,22 +33,23 @@ final class Clipboard: NSObject, NSPasteboardItemDataProvider, @unchecked Sendab
             return new
         }
         change = board.clearContents()
-        super.init()
         let item = NSPasteboardItem()
-        item.setDataProvider(self, forTypes: (text.isFormatted ? [.html] : []) + [.string])
+        item.setDataProvider(promise, forTypes: (text.isFormatted ? [.html] : []) + [.string])
         // Clipboard managers leave alone what says this of itself.
         item.setData(Data(), forType: .init("org.nspasteboard.TransientType"))
         board.writeObjects([item])
     }
 
-    func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {
-        item.setString(type == .html ? Self.document(text.words) : text.words, forType: type)
-        taken.signal()
+    /// Leaves a text there for the person, for as long as they like.
+    static func leave(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
     }
 
-    /// Whether an app takes the text. That can last a moment, because it reads the clipboard only when it gets to the key.
-    func isTaken() -> Bool {
-        guard taken.wait(timeout: .now() + 1) == .success else { return false }
+    /// Whether an app takes the text. That can last a moment, because it reads the clipboard only when it gets to the key. Whoever waits
+    /// for that must not hold up the main thread, where the text is handed out.
+    nonisolated func isTaken() -> Bool {
+        guard promise.taken.wait(timeout: .now() + 1) == .success else { return false }
         // Some look at several kinds, one after the other.
         usleep(300_000)
         return true
@@ -56,7 +70,9 @@ final class Clipboard: NSObject, NSPasteboardItemDataProvider, @unchecked Sendab
         board.clearContents()
         if !kept.isEmpty { board.writeObjects(kept) }
     }
+}
 
+nonisolated extension Clipboard {
     /// Word uses the styles of the document only for what it takes to be its own. Other apps do not mind.
     private static func document(_ markdown: String) -> String {
         """

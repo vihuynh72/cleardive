@@ -150,8 +150,7 @@ final class Drawer: ObservableObject {
     }
 
     private func copy(_ text: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
+        Clipboard.leave(text)
         close()
     }
 
