@@ -85,6 +85,8 @@ public enum Prompt {
         case answered(String, Answer), asked(String)
         /// What the person's notes say about what they said.
         case noted([String])
+        /// It wanted to look again, and for so many seconds nothing new has come.
+        case waited(Int)
         /// The text of the page or document in front, or what matters of it, and how many words all of it has.
         case text(String, words: Int)
         /// The request, an answer, or something new while the work goes on. `or` is how a second recognizer heard it.
@@ -105,6 +107,7 @@ public enum Prompt {
             case .person: news.append("The person used the mouse or the keyboard. Go on from what is there now.")
             case .notForYou: news.append("So that was not for you. Go on with what you were asked to do.")
             case .noted(let lines): news += noted(lines)
+            case .waited(let seconds): news.append("Nothing new has come for \(seconds) seconds.")
             case .text(let text, let words): news += written(text, words)
             case .asked(let question): news.append("The answer is still on its way to: \(oneLine(question))")
             case .answered(let question, let answer):

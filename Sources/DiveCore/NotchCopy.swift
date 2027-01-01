@@ -107,7 +107,8 @@ public struct NotchCopy: Equatable, Sendable {
                 rows.append(Row(kind: .job(Job(name: job.name, now: now, done: job.done, all: job.all)), text: job.name, width: room, y: y))
             }
         case .halfway: add(hint ?? "Click to finish the setup")
-        case .typing(let question, let answers):
+        case .typing(let question, let answers, let why):
+            if !why.isEmpty { add(why, .quiet) }
             add(question, most: 3)
             add(answers)
             if typed == 0 { add(question.isEmpty ? "What should it do?" : "Type the answer", .grey) } else { y += y == 0 ? 21 : 22 }

@@ -10,6 +10,8 @@ struct InputDevice: Equatable {
     /// In samples a second.
     var rate = 48_000.0
     var isBuiltIn = false, isBluetooth = false
+    /// The phone, which would light up for it, or a program that passes for a microphone. Only for somebody who chooses it.
+    var isLent = false
     /// Whether macOS uses it unless an app says otherwise.
     var isStandard = false
 
@@ -24,9 +26,19 @@ struct InputDevice: Equatable {
             guard let rate = try? device.nominalSampleRate, rate > 0 else { return nil }
             return InputDevice(id: device.id, uid: uid, name: name, rate: rate, isBuiltIn: way == kAudioDeviceTransportTypeBuiltIn,
                                isBluetooth: way == kAudioDeviceTransportTypeBluetooth || way == kAudioDeviceTransportTypeBluetoothLE,
+                               isLent: way.map(lent.contains) ?? false,
                                isStandard: device.id == standard)
         }
     }
+
+    private static let lent = [kAudioDeviceTransportTypeVirtual, kAudioDeviceTransportTypeAggregate, kAudioDeviceTransportTypeAutoAggregate,
+                               kAudioDeviceTransportTypeContinuityCaptureWired, kAudioDeviceTransportTypeContinuityCaptureWireless]
+
+    /// With the lid closed macOS cuts it off, and it still looks like one that works.
+    var isDeaf: Bool { isBuiltIn && Self.isLidClosed }
+
+    /// Why nobody can be heard now. Nil when somebody can.
+    static var deafness: String? { current.map { $0.isDeaf ? "The lid is closed" : nil } ?? "There is no microphone" }
 
     /// Whether another app plays something, which can pass for somebody who speaks.
     static var isDrownedOut: Bool {
@@ -65,7 +77,8 @@ struct InputDevice: Equatable {
     /// A Bluetooth headset needs a second or two to switch its microphone on, and from then on all
     /// that plays in it sounds like a phone call. So the Mac listens with its own, unless its lid is closed.
     static func pick(from all: [InputDevice], chosen: String?, isLidClosed: Bool = isLidClosed) -> InputDevice? {
-        let standard = all.first(where: \.isStandard)
+        let all = isLidClosed && all.contains { !$0.isBuiltIn && (!$0.isLent || $0.uid == chosen) } ? all.filter { !$0.isBuiltIn } : all
+        let standard = all.first(where: \.isStandard) ?? all.first { isLidClosed && !$0.isLent }
         return all.first { $0.uid == chosen }
             ?? (standard?.isBluetooth == true && !isLidClosed ? all.first(where: \.isBuiltIn) : nil) ?? standard
     }

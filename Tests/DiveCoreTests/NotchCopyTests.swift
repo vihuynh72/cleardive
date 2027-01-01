@@ -28,6 +28,8 @@ import Testing
     @Test func theFieldGrowsWithTheText() {
         #expect(copy(.typing()).rows.map(\.kind) == [.grey] && copy(.typing(), typed: 1).rows.isEmpty)
         #expect([0, 1, 2, 5].map { copy(.typing(), typed: $0).height } == [35, 35, 57, 123])
+        let closed = copy(.typing(why: "The lid is closed, so type it"))
+        #expect(closed.rows.map(\.kind) == [.quiet, .grey] && closed.field.map { $0 > 21 } == true)
         let asked = copy(.typing("Which Sam?", answers: ["Lee", "Ortiz"]), typed: 1, room: 100)
         #expect(copy(.typing()).field == 21 && asked.field == 83 && asked.height == 97)
     }

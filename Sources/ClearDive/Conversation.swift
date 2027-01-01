@@ -21,6 +21,8 @@ final class Conversation {
         /// Whether the person is in a call, or records something.
         var isInACall: @MainActor () -> Bool = { InputDevice.isUsedElsewhere }
         var mouth: @MainActor () -> any Speaking = { Mouth.own }
+        /// Why nobody can be heard now. Nil when somebody can.
+        var deafness: @MainActor () -> String? = { InputDevice.deafness }
         /// Whether somebody who has called from afar wants to hear the answers.
         var answersAloud: @MainActor () -> Bool = { Mouth.isWanted }
         /// The field that has the keyboard, and who carries out what somebody corrects while they dictate.
@@ -278,6 +280,7 @@ final class Conversation {
         if talking != nil { return silence() }
         // While it says what went wrong it looks closed, so a click means: listen again.
         if isOpen, case .trouble = notch.state { return show(resting) }
+        if !isOpen, parts.isAllowed(), !setup.isUnderway, let why = parts.deafness() { return askForWords(why: "\(why), so type it") }
         isOpen ? close() : open()
     }
 
@@ -293,10 +296,10 @@ final class Conversation {
         if case .asking(let question, let answers, _) = assistant.state { askForWords(question, answers) } else { askForWords() }
     }
 
-    private func askForWords(_ question: String = "", _ answers: [String] = []) {
+    private func askForWords(_ question: String = "", _ answers: [String] = [], why: String = "") {
         fading?.cancel()
         isTyping = true
-        notch.state = .typing(question, answers: answers)
+        notch.state = .typing(question, answers: answers, why: why)
     }
 
     /// A click on an answer counts like saying it.
@@ -327,6 +330,7 @@ final class Conversation {
 
     private func open(with hint: (String, String)? = nil) {
         guard parts.isAllowed(), !setup.isUnderway else { return setup.open() }
+        if let why = parts.deafness() { return show(.trouble("\(why). Connect a headset, or choose a microphone in the menu under Voice")) }
         begin(with: hint)
         show(resting)
         // Whoever reads one command after the other aloud does not go on with the last one.

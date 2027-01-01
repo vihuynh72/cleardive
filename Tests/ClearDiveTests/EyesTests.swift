@@ -46,6 +46,14 @@ import Testing
         #expect(try #require(image.colorAt(x: 1000, y: 400)).redComponent > 0.9)
     }
 
+    /// With one screen it is that one, also for a window that nobody can see.
+    @Test func findsTheDisplayOfAWindow() {
+        let main = CGMainDisplayID(), all = CGDisplayBounds(main)
+        for window in [all, CGRect(x: all.midX, y: all.midY, width: 400, height: 300), .zero, CGRect(x: -90_000, y: 0, width: 400, height: 300)] {
+            #expect(display(of: window) == main || NSScreen.screens.count > 1)
+        }
+    }
+
     @Test func thereIsNeverAnOldPicture() throws {
         #expect(capture.picture() == nil)
         capture.take(try sample())

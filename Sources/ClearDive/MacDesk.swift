@@ -46,8 +46,9 @@ final class MacDesk: WorkingDesk {
 
     /// Starts what takes a moment, before a request may come.
     func getReady() async {
-        if showsScreen { try? await eyes.start() }
-        if let app = NSWorkspace.shared.frontmostApplication { await reader.wake(app.processIdentifier) }
+        guard let app = NSWorkspace.shared.frontmostApplication else { return }
+        if showsScreen { try? await eyes.start(on: display(of: frontWindow(of: app.processIdentifier) ?? .zero)) }
+        await reader.wake(app.processIdentifier)
     }
 
     /// Before a request. From here to `end` the person's clicks and keys count, and Escape stops the work.
@@ -80,14 +81,15 @@ final class MacDesk: WorkingDesk {
         try Task.checkCancellation()
         guard !macOSAsks() else { throw DeskError.person }
         if isWorking { cursor.show(.waits) }
-        if showsScreen { try await eyes.start() }
         guard let app = NSWorkspace.shared.frontmostApplication else { throw DeskError.refused("No app is in front.") }
         guard !Capture.staysOut(app.processIdentifier, app.bundleIdentifier ?? "") else {
             throw DeskError.refused("\(app.localizedName ?? "This app") holds passwords, so I do not look at it.")
         }
         self.app = app
         freshField = nil
-        window = frontWindow(of: app.processIdentifier) ?? NSScreen.main?.frame ?? .zero
+        window = frontWindow(of: app.processIdentifier) ?? CGDisplayBounds(CGMainDisplayID())
+        // They may have moved it to another screen.
+        if showsScreen { try await eyes.start(on: display(of: window)) }
         await reader.wake(app.processIdentifier)
         _ = await hasReacted()
         await eyes.settled(in: window, within: .seconds(1.5))
@@ -242,7 +244,7 @@ final class MacDesk: WorkingDesk {
         guard let seen = scene.point(of: target) else { throw DeskError.refused("There is no such control or place: \(target).") }
         guard case .control(let number) = target else { return seen }
         // A window can reach over the edge of the screen, where nobody can click.
-        let visible = window.intersection(CGDisplayBounds(CGMainDisplayID()))
+        let visible = window.intersection(CGDisplayBounds(display(of: window)))
         guard let frame = await reader.frame(of: number)?.intersection(visible.isEmpty ? window : visible), !frame.isEmpty else {
             throw DeskError.changed("Control \(number) is no longer there.")
         }
