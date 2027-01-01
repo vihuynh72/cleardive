@@ -42,7 +42,7 @@ final class Drawer: ObservableObject {
     }
 
     /// What its lines call.
-    struct Acts { var checkVoice = {}, doze = {}, setUp = {} }
+    struct Acts { var checkVoice = {}, doze = {}, setUp = {}; var askForKey: (_ provider: String?) -> Void = { _ in } }
 
     /// The way to the page that is on show. Empty while it is closed.
     @Published private(set) var way: [Page] = []
@@ -282,9 +282,9 @@ final class Drawer: ObservableObject {
         sheet.list.append(.heading("Keys"))
         for name in Set(engines.providers + ["Claude API", "OpenAI"]).sorted() {
             sheet.list.append(engines.providers.contains(name) ? .row("key", name, value: "remove the key") { self.change { self.engines.removeKey(for: name) } }
-                : .row("key", name, value: "add a key") { self.leave { KeyDialog.ask(name, for: self.engines) } })
+                : .row("key", name, value: "add a key") { self.leave { self.acts.askForKey(name) } })
         }
-        sheet.bottom.append(.row("plus", "Another server") { self.leave { KeyDialog.ask(nil, for: self.engines) } })
+        sheet.bottom.append(.row("plus", "Another server") { self.leave { self.acts.askForKey(nil) } })
         return sheet
     }
 

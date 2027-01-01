@@ -65,6 +65,8 @@ final class Conversation {
     private var isMidSentence = false
     /// Nothing covers the field while the person types.
     private var isTyping = false
+    /// What is done with the typed text when it is no request.
+    private var use: ((String) -> Void)?
     /// Whether something has been made of the last sentence, and not only heard.
     private var isAnswered = true
     /// Types what is said, as long as the person dictates.
@@ -297,14 +299,45 @@ final class Conversation {
         if case .asking(let question, let answers, _) = assistant.state { askForWords(question, answers) } else { askForWords() }
     }
 
-    private func askForWords(_ question: String = "", _ answers: [String] = [], why: String = "") {
+    private func askForWords(_ question: String = "", _ answers: [String] = [], why: String = "", isSecret: Bool = false) {
         fading?.cancel()
         isTyping = true
-        notch.state = .typing(question, answers: answers, why: why)
+        notch.state = .typing(question, answers: answers, why: why, isSecret: isSecret)
+    }
+
+    /// Asks for something that is no request. When it cannot be used, it says why and asks again.
+    private func ask(for thing: String, _ answers: [String] = [], why: String = "", isSecret: Bool = false, _ use: @escaping (String) throws -> Void) {
+        if isOpen { close() }
+        askForWords(thing, answers, why: why, isSecret: isSecret)
+        self.use = { [weak self] text in
+            self?.notch.state = self?.resting ?? .asleep
+            do { try use(text) } catch { self?.ask(for: thing, answers, why: error.localizedDescription, isSecret: isSecret, use) }
+        }
+    }
+
+    /// For a provider, and without one for another server, which also needs an address and a model.
+    func askForKey(_ provider: String?, then: @escaping () -> Void) {
+        let place = "It stays in the keychain of this Mac"
+        if let provider {
+            return ask(for: "Key for \(provider)", why: place, isSecret: true) { [engines] in
+                try engines.keychain.save($0, for: provider)
+                then()
+            }
+        }
+        ask(for: "Address of the server", why: "Such as https://example.com/v1") { [weak self, engines] address in
+            try Engines.place(address)
+            self?.ask(for: "Name of the model") { model in
+                self?.ask(for: "Key for the server", ["No key"], why: place, isSecret: true) { key in
+                    try engines.addServer(at: address, model: model, key: key == "No key" ? "" : key)
+                    then()
+                }
+            }
+        }
     }
 
     /// A click on an answer counts like saying it.
     private func answer(_ words: String) {
+        if use != nil { return take(typed: words) }
         isTyping = false
         assistant.hear(Heard(text: words, other: ""))
     }
@@ -312,9 +345,11 @@ final class Conversation {
     /// What was typed. Nil when the person has left without it.
     func take(typed text: String?) {
         guard isTyping else { return }
-        isTyping = false
+        let use = use
+        (isTyping, self.use) = (false, nil)
         // A question that was left open stays on show, but without the field.
         guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return notch.state = resting }
+        if let use { return use(text) }
         match(text).map(carryOut) ?? ask(Heard(text: text, other: ""))
     }
 

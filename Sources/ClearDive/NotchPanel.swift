@@ -156,6 +156,8 @@ final class NotchPanel {
     let setup: SetupGuide
     /// What a click on the notch does, and what its icons do.
     var onClick = {}, onDictate = {}, onType = {}
+    /// What was typed on it, or nil when the person has left without it.
+    var onTyped: (String?) -> Void = { _ in }
     /// Everything else.
     let drawer: Drawer
     let field = TypingField()
@@ -200,6 +202,11 @@ final class NotchPanel {
         // One turn later, when the notch knows how many lines stand above the field.
         typingWatch = model.$state.map { if case .typing = $0 { true } else { false } }.removeDuplicates()
             .receive(on: DispatchQueue.main).sink { [weak self] isTyping in isTyping ? self?.openField() : self?.field.close() }
+        // The field closes with every answer, and there can be a next question.
+        field.onEnd = { [weak self] text in
+            self?.onTyped(text)
+            if case .typing = self?.model.state { self?.openField() }
+        }
         screenWatch = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -230,7 +237,8 @@ final class NotchPanel {
     private func openField() {
         guard let line = model.copy.field else { return }
         let left = picture.frame.midX - model.size.width / 2 + NotchFace.margin
-        field.open(on: CGPoint(x: left, y: picture.frame.maxY - model.layout.closed.height - line), room: NotchFace.room(in: model.layout.closed))
+        let isSecret = if case .typing(_, _, _, true) = model.state { true } else { false }
+        field.open(on: CGPoint(x: left, y: picture.frame.maxY - model.layout.closed.height - line), room: NotchFace.room(in: model.layout.closed), isSecret: isSecret)
     }
 
     /// Sits on the screen with a notch, or at the top of the main screen when there is none.
