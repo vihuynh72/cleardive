@@ -51,6 +51,13 @@ import Testing
         #expect(await recall.passages(about: "judges of the red team") == [])
     }
 
+    /// In Greenwich an evening in America is already the next day, and a morning in Asia still the one before.
+    @Test(arguments: [0, 23]) func datesANoteByTheCalendarHere(hour: Int) async throws {
+        let time = try #require(Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 2, hour: hour, minute: 30)))
+        try FileManager.default.setAttributes([.modificationDate: time], ofItemAtPath: notes.appending(path: "judges.md").path)
+        #expect(await recall().passages(about: "Who is judging, and in which team?").first?.contains(", 2026-12-02: Two judges") == true)
+    }
+
     @Test func aKeyStaysHere() async throws {
         try write("The red car asks its server with sk-proj-a1B2c3D4e5F6g7H8i9J0k1L2 for the road.", to: notes.appending(path: "server.md"))
         let found = await recall().passages(about: "Which server does the car ask?")
@@ -73,10 +80,11 @@ import Testing
         var database: OpaquePointer?
         sqlite3_open(file.path, &database)
         let columns = "title, subtitle, narrative, text, facts, concepts"
+        let evening = try #require(Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 2, hour: 23))).formatted(.iso8601)
         #expect(sqlite3_exec(database, """
             CREATE TABLE observations (id INTEGER PRIMARY KEY, project TEXT, created_at TEXT, \(columns));
             CREATE VIRTUAL TABLE observations_fts USING fts5(\(columns), content='observations', content_rowid='id');
-            INSERT INTO observations VALUES (1, 'shop', '2026-12-02T10:00:00Z', 'Neon is the database of the shop', '', 'It runs on the free plan.', '', '', '');
+            INSERT INTO observations VALUES (1, 'shop', '\(evening)', 'Neon is the database of the shop', '', 'It runs on the free plan.', '', '', '');
             INSERT INTO observations VALUES (2, 'shop', '2026-12-30T10:00:00Z', 'The shop has a new sign', '', 'It hangs at the door of the shop.', '', '', '');
             INSERT INTO observations_fts(observations_fts) VALUES ('rebuild');
             """, nil, nil, nil) == SQLITE_OK)

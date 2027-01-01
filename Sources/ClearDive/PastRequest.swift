@@ -23,6 +23,8 @@ struct PastRequest {
 extension Date {
     /// Such as 3:41.
     var clock: String { formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute()) }
+    /// Such as 2026-12-31, by the calendar here. In Greenwich an evening in America is already the next day.
+    var day: String { formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day()) }
 }
 
 extension WorkLog {

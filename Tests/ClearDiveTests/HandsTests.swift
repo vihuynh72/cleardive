@@ -4,6 +4,13 @@ import Synchronization
 import Testing
 @testable import ClearDive
 
+extension Hands {
+    /// They ask nothing of this Mac, so it makes no difference what the person does there meanwhile.
+    @MainActor convenience init(pretending gate: Gate, output: @escaping (CGEvent) -> Void, board: NSPasteboard = .general) {
+        self.init(gate: gate, output: output, pointerPlace: { .zero }, isHeld: { false }, isAtAPassword: { false }, board: board)
+    }
+}
+
 /// Runs the hands with a recorder in place of macOS, so no event leaves the test.
 @MainActor @Suite(.onAScreen) struct HandsTests {
     final class Recorder: @unchecked Sendable {
@@ -24,7 +31,7 @@ import Testing
         static let home = CGPoint(x: 700, y: 500)
         var push = CGVector.zero
         private(set) var travelled = CGVector.zero
-        var isHeld = false
+        var isHeld = false, isAtAPassword = { false }
         /// How often macOS still says that a button is down after a click.
         var echo = 0
 
@@ -41,9 +48,9 @@ import Testing
         }
     }
 
-    private func hands(_ recorder: Recorder) -> Hands {
-        Hands(gate: recorder.gate, output: recorder.take, pointerPlace: recorder.pointer,
-              travelled: { recorder.travelled }, isHeld: recorder.held)
+    private func hands(_ recorder: Recorder, board: NSPasteboard = .general) -> Hands {
+        Hands(gate: recorder.gate, output: recorder.take, pointerPlace: recorder.pointer, travelled: { recorder.travelled },
+              isHeld: recorder.held, isAtAPassword: recorder.isAtAPassword, board: board)
     }
 
     private func run(_ action: Action, stopAfter: Int = .max, givingPointerBack: Bool = false,
@@ -57,12 +64,12 @@ import Testing
     }
 
     /// A text that no app takes stays on the clipboard for the app's own Paste, and the person gets theirs back at the end.
-    @Test(.enabled(if: NSPasteboard.withUniqueName().accessBehavior == .alwaysAllow)) func keepsATextThatNobodyTook() async throws {
-        let board = NSPasteboard.withUniqueName(), recorder = Recorder()
+    @Test(.withAClipboard) func keepsATextThatNobodyTook() async throws {
+        let board = NSPasteboard.own(), recorder = Recorder()
         defer { board.releaseGlobally() }
         board.clearContents()
         board.setString("my own", forType: .string)
-        let hands = Hands(gate: recorder.gate, output: recorder.take, pointerPlace: recorder.pointer, isHeld: recorder.held, board: board)
+        let hands = hands(recorder, board: board)
         await #expect(throws: ActionError.self) { try await hands.perform(.paste(Answer.Text("long")), ticket: recorder.gate.ticket()) }
         #expect(board.string(forType: .string) == "long" && recorder.all.contains { $0.flags.contains(.maskCommand) })
         hands.giveClipboardBack()
@@ -72,17 +79,17 @@ import Testing
 
     /// A Copy button, and every text field of the app, use the clipboard while the hands paste. Two threads in it at once bring the app down,
     /// so this has a process of its own.
-    @Test(.enabled(if: NSPasteboard.withUniqueName().accessBehavior == .alwaysAllow)) func theRestOfTheAppUsesTheClipboardToo() async {
+    @Test(.withAClipboard) func theRestOfTheAppUsesTheClipboardToo() async {
         await #expect(processExitsWith: .success) { try await HandsTests.pasteWhileTheAppCopies() }
     }
 
     private static func pasteWhileTheAppCopies() async throws {
-        let board = NSPasteboard.withUniqueName(), gate = Gate()
+        let board = NSPasteboard.own(), gate = Gate()
         defer { board.releaseGlobally() }
         // Many hands, because a single paste rarely meets the other thread.
         var busy = 12
         for _ in 0..<busy {
-            let hands = Hands(gate: gate, output: { _ in }, pointerPlace: { .zero }, isHeld: { false }, board: board)
+            let hands = Hands(pretending: gate, output: { _ in }, board: board)
             Task {
                 for _ in 0..<6 { try? await hands.perform(.paste(Answer.Text("Text")), ticket: gate.ticket()) }
                 busy -= 1
@@ -122,6 +129,21 @@ import Testing
     @Test func pressesTabAndReturnInsideAText() async {
         let (events, _) = await run(.type("a\tb\n"))
         #expect(events.all.filter { $0.type == .keyDown }.map { $0.getIntegerValueField(.keyboardEventKeycode) } == [0, 48, 0, 36])
+    }
+
+    @Test func writesNothingIntoAPasswordField() async throws {
+        let board = NSPasteboard.own(), recorder = Recorder()
+        defer { board.releaseGlobally() }
+        recorder.isAtAPassword = { true }
+        for action in [Action.type("secret"), .paste(Answer.Text("secret"))] {
+            await #expect(throws: ActionError.self) { try await hands(recorder, board: board).perform(action, ticket: recorder.gate.ticket()) }
+        }
+        #expect(recorder.all.isEmpty)
+        // In a form it can be the field after Tab.
+        let form = Recorder(), isTab = { (event: CGEvent) in event.getIntegerValueField(.keyboardEventKeycode) == 48 }
+        form.isAtAPassword = { [unowned form] in form.all.contains(where: isTab) }
+        await #expect(throws: ActionError.self) { try await hands(form).perform(.type("a\tsecret"), ticket: form.gate.ticket()) }
+        #expect(form.all.last.map(isTab) == true)
     }
 
     @Test func holdsModifiersAroundTheKeyAndLetsThemGo() async throws {

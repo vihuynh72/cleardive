@@ -2,9 +2,10 @@ import Foundation
 import Testing
 @testable import ClearDive
 
-@Suite(.onAScreen) struct ShellTests {
+@Suite(.onAScreen) final class ShellTests {
     private let folder = FileManager.default.temporaryDirectory.appending(path: "shell-\(UUID())")
     init() throws { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+    deinit { try? FileManager.default.removeItem(at: folder) }
 
     private func run(_ line: String, fence: Shell.Fence? = nil, limit: Duration = .seconds(20)) async -> Shell.Outcome {
         await Shell.run(line, in: folder, fence: fence, limit: limit)

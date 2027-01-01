@@ -27,14 +27,14 @@ actor Meetings {
 
     private func read(now: Date) async {
         let isFirst = time == .distantPast, start = Calendar.current.date(byAdding: .day, value: -30, to: now)!
-        let wish = isFirst ? "Read the meetings with from_date \(start.formatted(.iso8601.year().month().day()))."
-            : "Read the meetings with updated_after \(time.formatted(.iso8601)) and from_date \(start.formatted(.iso8601.year().month().day()))."
+        let wish = isFirst ? "Read the meetings with from_date \(start.day)."
+            : "Read the meetings with updated_after \(time.formatted(.iso8601)) and from_date \(start.day)."
         // Without a network it is tried again soon.
         guard let answer = try? await finder.answer("Now: \(now.formatted(date: .complete, time: .shortened)) (\(TimeZone.current.identifier)). \(wish)") else { return }
         guard let new = Self.meetings(in: answer) else { return next = now + (isFirst ? 6 * 3600 : 300) }
         // One that has changed takes the place of the old one.
         let days = { (meeting: Meeting) in meeting.name.prefix(10) }, old = meetings.filter { old in !new.contains { Self.areSame($0, old) } }
-        meetings = (new + old).filter { days($0) >= start.formatted(.iso8601.year().month().day())[...] }.sorted { $0.name > $1.name }
+        meetings = (new + old).filter { days($0) >= start.day[...] }.sorted { $0.name > $1.name }
         time = now
     }
 

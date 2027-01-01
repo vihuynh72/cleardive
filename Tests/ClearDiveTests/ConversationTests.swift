@@ -158,6 +158,7 @@ private final class PretendModel: DriverSource, Driver {
     /// Whether the model may see the screen.
     var maySee: Bool { get { engines.maySee } set { engines.maySee = newValue } }
     private var desk: PretendDesk!, escape: (@MainActor () -> Void)?
+    private let folder = FileManager.default.temporaryDirectory.appending(path: "conversation-\(UUID())")
 
     /// Whether a film plays, whether another app uses the microphone, and whether the mouse was moved lately.
     var isLoud = false, isInACall = false, isMouseInUse = true, deafness: String?
@@ -166,12 +167,11 @@ private final class PretendModel: DriverSource, Driver {
     var isDictationThere = true
 
     init(_ models: PretendModel..., isNew: Bool = false, wakes: Bool = false, longestDictation: Duration = .seconds(900)) {
-        let folder = FileManager.default.temporaryDirectory.appending(path: "conversation-\(UUID())")
         let engines = PretendEngines(defaults: Memory(), keychain: Keychain(service: "app.cleardive.tests.none"))
         engines.models = models
         self.engines = engines
         setup = SetupGuide(notch: notch)
-        let gate = recorder.gate, hands = Hands(gate: gate, output: recorder.take, pointerPlace: { .zero }, isHeld: { false })
+        let gate = recorder.gate, hands = Hands(pretending: gate, output: recorder.take)
         let hearing = Listener.Parts(ears: PretendEars(), judge: { [tape] _ in tape.sure.withLock { $0 } }, models: folder, mayListen: { true }) { [tape] hear, _ in
             tape.ear.withLock { $0.ear = Tape.Ear(hear: hear) }
             return tape
@@ -188,6 +188,8 @@ private final class PretendModel: DriverSource, Driver {
             place: field, corrected: { $0 }, isMouseInUse: { [weak self] in self?.isMouseInUse == true },
             isNew: { _ in isNew }))
     }
+
+    deinit { try? FileManager.default.removeItem(at: folder) }
 
     var done: Int { desk.done.count }
     var isWatching: Bool { desk.isWatching }
