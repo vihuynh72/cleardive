@@ -190,6 +190,7 @@ final class Drawer: ObservableObject {
             .row("clock", "Today", value: requests.isEmpty ? "nothing yet" : "\(requests.count) done", end: .page) { self.go(to: .today) },
             .row("checklist", "Jobs", value: standing, end: .page) { self.go(to: .jobs) },
             .line,
+            .row("timer", "Keep listening", value: Listener.patience(in: defaults).map { seconds in Self.allLengths.first { $0.0 == seconds }?.1 ?? "" } ?? "Always", end: .page) { self.go(to: .patience) },
             .row("cpu", "Model", value: engines.chosen.name, end: .page) { self.go(to: .model) },
             .row("waveform", "Voice", value: InputDevice.standing, end: .page) { self.go(to: .voice) },
             .row("person.text.rectangle", "About me", value: "\(about.facts.count) facts", end: .page) { self.go(to: .about) },
@@ -201,8 +202,13 @@ final class Drawer: ObservableObject {
                 Power.reopensApp(false)
                 NSApp.terminate(nil)
             },
+            .text("Version of \(Self.version)"),
         ])
     }
+
+    /// When the app that runs was built, so that anybody can see whether it is the newest.
+    private static let version = ((try? Bundle.main.executableURL?.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .now)
+        .formatted(.dateTime.month().day().hour().minute())
 
     private var today: Sheet {
         Sheet(title: "Today", top: requests.isEmpty ? [.text("What you ask for stands here, with how it ended")] : [], list: requests.enumerated().map { i, request in
@@ -293,7 +299,6 @@ final class Drawer: ObservableObject {
         var sheet = Sheet(title: "Voice", top: [.row("ear", "Listen for “Clear Dive”", end: .isOn(hearsItsName), act: switchItsName)])
         if hearsItsName { sheet.top.append(.row("speaker.wave.2", "Answer aloud when called", end: .isOn(answers)) { self.toggle(Mouth.setting, from: answers) }) }
         sheet.top += [
-            .row("timer", "Keep listening", value: Listener.patience(in: defaults).map { seconds in Self.allLengths.first { $0.0 == seconds }?.1 ?? "" } ?? "Always", end: .page) { self.go(to: .patience) },
             .row("mic", "Microphone", value: InputDevice.standing, end: .page) { self.go(to: .microphone) },
             .line,
             .row("character.book.closed", "My words", value: "\(words.all.count)", isFigure: true, end: .page) { self.go(to: .words) },
