@@ -44,14 +44,16 @@ public enum ByName {
         return ways.lazy.map { way in controls.filter { way($0.element) } }.first { !$0.isEmpty } ?? []
     }
 
-    /// What has come up since a list was made, and has the name. `unsure` holds what it could be.
-    public enum Newcomer: Equatable { case none, one(Int), unsure([String]) }
+    /// What has come up since a list was made, and has the name. `moved` was there before, but somewhere else, and `unsure` holds what
+    /// it could be.
+    public enum Newcomer: Equatable { case none, one(Int), moved(Int), unsure([String]) }
+
+    private static func distance(_ a: Control, _ b: Control) -> CGFloat { max(abs(a.frame.minX - b.frame.minX), abs(a.frame.minY - b.frame.minY)) }
 
     /// Which of them were not there before, by their place in the list. What has only moved is not new: of one name there are as many
     /// new ones as there are more than before.
     public static func newcomers(in controls: [Control], besides before: [Control]) -> [Int] {
         func key(_ control: Control) -> String { "\(control.kind) \(control.name)" }
-        func distance(_ a: Control, _ b: Control) -> CGFloat { max(abs(a.frame.minX - b.frame.minX), abs(a.frame.minY - b.frame.minY)) }
         var old = Dictionary(grouping: before, by: key), fresh: [Int] = []
         for i in controls.indices {
             let name = key(controls[i])
@@ -80,19 +82,27 @@ public enum ByName {
         // "Wi-Fi" is "wifi", but "1.5" is not "15".
         func isSame(_ one: Named) -> Bool { one.words == wanted || String(letters(one.element.name)) == text && !text.contains(where: \.isNumber) }
         func begins(_ one: Named) -> Bool { one.words.starts(with: wanted) && !isFinal(one.element.name) }
+        // A text often lies in a row or a link of the same name, and it does not matter which of them is clicked.
+        func only(_ all: [Named]) -> Named? {
+            let one = all.min { $0.element.frame.width * $0.element.frame.height < $1.element.frame.width * $1.element.frame.height }
+            return one.flatMap { one in all.allSatisfy { $0.element.frame.intersects(one.element.frame) } ? one : nil }
+        }
         // Of two with the same name, one that says that it can be clicked counts more than a mere text. In a long text many names occur.
         let ways: [(Named) -> Bool] = [{ !isText($0) && isSame($0) }, isSame, { !isText($0) && begins($0) }, { begins($0) && $0.element.name.count < 80 },
                                        { $0.element.kind == "option" && !isFinal($0.element.name) }]
         guard var found = ways.lazy.map({ way in new.filter(way) }).first(where: { !$0.isEmpty }) else {
             let near = new.filter { $0.element.name.count < 80 }.map(\.element.name)
-            return near.isEmpty ? .none : .unsure(near)
+            guard near.isEmpty else { return .unsure(near) }
+            // The 12th lies elsewhere in the next month, and so does a product once the list is sorted. Of two, nobody knows which one is
+            // meant, and what sends, pays or deletes has to be new.
+            let was = before.enumerated().map { ($0.offset, $0.element, words($0.element.name)) }.filter(isSame)
+            guard !isFinal(name), let now = only(named.filter(isSame)), let old = only(was), distance(now.element, old.element) >= 4 else { return .none }
+            return .moved(now.offset)
         }
         // Beside an open menu there can be a button of the same name, which has only come with the pointer.
         let inMenu = found.filter { ["menuitem", "option"].contains($0.element.kind) }
         if inMenu.count == 1 { found = inMenu }
-        // A text often lies in a row or a link of the same name, and it does not matter which of them is clicked.
-        let one = found.min { $0.element.frame.width * $0.element.frame.height < $1.element.frame.width * $1.element.frame.height }!
-        return found.allSatisfy { $0.element.frame.intersects(one.element.frame) } ? .one(one.offset) : .unsure(found.map(\.element.name))
+        return only(found).map { .one($0.offset) } ?? .unsure(found.map(\.element.name))
     }
 
     /// Small and without accents, and "9:30am" in three pieces. "Don't" stays one word.

@@ -100,6 +100,20 @@ import Testing
         #expect(ByName.newcomer(called: name, in: now, besides: []) == found)
     }
 
+    /// The 12th lies elsewhere in the next month, and a product once the list is sorted. Whoever has archived a row means no other one.
+    @Test func findsWhatHasOnlyMoved() {
+        func month(from first: Int, left: Int = 0) -> [Control] {
+            (first..<first + 28).map { Control(kind: "button", name: "\($0 - first + 1)", frame: CGRect(x: left + 40 * ($0 % 7), y: 30 * ($0 / 7), width: 32, height: 28)) }
+        }
+        func rows(_ names: String...) -> [Control] { names.enumerated().map { Control(kind: "button", name: $1, frame: CGRect(x: 600, y: 40 * $0, width: 80, height: 28)) } }
+        #expect(ByName.newcomer(called: "12", in: month(from: 1), besides: month(from: 5)) == .moved(11))
+        #expect(ByName.newcomer(called: "Add Zenbook", in: rows("Add Zenbook", "Add Aspire"), besides: rows("Add Aspire", "Add Zenbook")) == .moved(0))
+        // Two months beside each other, and one that looks like the one before it.
+        #expect(ByName.newcomer(called: "12", in: month(from: 1) + month(from: 1, left: 400), besides: month(from: 5) + month(from: 5, left: 400)) == .none)
+        #expect(ByName.newcomer(called: "12", in: month(from: 1), besides: month(from: 1)) == .none)
+        #expect(ByName.newcomer(called: "Archive", in: rows("Archive"), besides: rows("Reply", "Archive", "Archive")) == .none)
+    }
+
     /// The second of three was removed without a question, and the third has moved up. It must not be removed too.
     @Test func whatHasOnlyMovedIsNotNew() {
         func rows(_ places: CGFloat...) -> [Control] { places.map { Control(kind: "button", name: "Remove", frame: CGRect(x: 600, y: $0, width: 80, height: 28)) } }
