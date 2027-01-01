@@ -88,8 +88,10 @@ private struct DrawerRow: View {
                 Icon(icon).foregroundStyle(isOver || isLit ? Ink.ink : Ink.muted)
                 Text(name).foregroundStyle(Ink.ink).lineLimit(1)
                 Spacer(minLength: 0)
-                // The name gives way, because half a number says nothing.
-                if !value.isEmpty { (isFigure ? Ink.figure(value) : Text(value)).foregroundStyle(Ink.muted).fixedSize() }
+                // Half a number says nothing. Of two words the longer one gives way.
+                if isFigure { Ink.figure(value).foregroundStyle(Ink.muted).fixedSize() } else if !value.isEmpty {
+                    Text(value).foregroundStyle(Ink.muted).lineLimit(1).truncationMode(.middle)
+                }
                 switch end {
                 case .none: EmptyView()
                 case .page: Icon("chevron.right", size: 10).foregroundStyle(Ink.faint).frame(width: 8)

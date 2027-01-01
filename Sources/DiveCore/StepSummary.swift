@@ -15,6 +15,7 @@ extension Step {
         case .work(let project, let wish): wish.lowercased() == "stop" ? "Stopping the work on \(project)" : "Starting to work on \(project)"
         case .consult(.thinker, _): "Thinking it through"
         case .consult(.finder, let question): "Looking up: \(Self.short(question))"
+        case .consult(.almanac, let question): question.hasPrefix("rate") ? "Checking the rate" : "Checking the weather"
         case .paste(let text): "Putting in \(Self.short(text?.words ?? ""))"
         case .save(let name, _): "Opening \(name)"
         case .read: "Reading the page"
@@ -46,5 +47,5 @@ extension Step {
     static let writing = "Writing it"
 
     /// Whether it is what a helper does. That can take a minute, and nothing else may happen meanwhile.
-    static func asksAHelper(_ summary: String) -> Bool { ["Thinking it through", writing].contains(summary) || summary.hasPrefix("Looking up: ") }
+    static func asksAHelper(_ summary: String) -> Bool { ["Thinking it through", writing, "Checking the rate", "Checking the weather"].contains(summary) || summary.hasPrefix("Looking up: ") }
 }

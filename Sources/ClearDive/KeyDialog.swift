@@ -3,7 +3,12 @@ import AppKit
 /// Asks for a key, and without a provider for another server, which also needs an address and a model.
 @MainActor
 enum KeyDialog {
+    /// On a turn of its own. Asked for by voice, everything else on the main thread would stand still until somebody answers.
     static func ask(_ provider: String?, for engines: Engines) {
+        RunLoop.main.perform(inModes: [.common]) { MainActor.assumeIsolated { show(provider, for: engines) } }
+    }
+
+    private static func show(_ provider: String?, for engines: Engines) {
         let key = NSSecureTextField(), address = NSTextField(string: "https://"), model = NSTextField()
         (key.placeholderString, model.placeholderString) = ("Key", "Model")
         let fields = provider == nil ? [address, model, key] : [key], stack = NSStackView(views: fields)

@@ -26,6 +26,10 @@ final class Drawer: ObservableObject {
         var act: (@MainActor () -> Void)? { switch self { case .row(_, _, _, _, _, let act), .choice(_, _, _, let act): act; default: nil } }
         /// Its value says so, and not its name.
         var removes: Bool { if case .row(_, _, let value, _, _, _) = self { value.hasPrefix("remove") } else { false } }
+        /// Nil for what is no switch.
+        var isOn: Bool? { if case .row(_, _, _, _, .isOn(let isOn), _) = self { isOn } else { nil } }
+        /// Whether it only leads to another page, or chooses. The rest does something that nobody may have meant.
+        var canBeMisheard: Bool { switch self { case .choice, .row(_, _, _, _, .page, _): true; default: false } }
     }
 
     struct Sheet {
@@ -50,7 +54,7 @@ final class Drawer: ObservableObject {
 
     let notch: NotchModel, engines: Engines, jobs: Jobs, about: AboutMe, words: Words, defaults: UserDefaults
     private let setup: SetupGuide, log: WorkLog, isReady: () -> Bool
-    private var watch: AnyCancellable?, outside: Any?
+    private var watch: AnyCancellable?, work: AnyCancellable?, outside: Any?
     /// When a click elsewhere has closed it.
     private var left = Date.distantPast
 
@@ -58,12 +62,13 @@ final class Drawer: ObservableObject {
          words: Words = Words(), defaults: UserDefaults = .standard, isReady: @escaping () -> Bool = { Permissions.here().next == nil }) {
         (self.notch, self.setup, self.engines, self.jobs, self.log) = (notch, setup, engines, jobs, log)
         (self.about, self.words, self.defaults, self.isReady) = (about, words, defaults, isReady)
-        // Whoever clicks to talk wants the notch, and the AI has to see what lies below it. Work that goes on already leaves it open.
+        // The AI has to see what lies below it. Work that goes on already leaves it open.
         watch = notch.$state.sink { [weak self] new in
             guard let self, isOpen else { return }
             let isGoingOn = switch notch.state { case .thinking, .working, .paused, .asking: true; default: false }
-            if notch.state.isResting && !new.isResting || !isGoingOn && new.isUnderway { close() }
+            if new == .setup || !isGoingOn && new.isUnderway { close() }
         }
+        work = jobs.changes.sink { [weak self] in if self?.isOpen == true { self?.change() } }
     }
 
     var isOpen: Bool { !way.isEmpty }
@@ -83,8 +88,9 @@ final class Drawer: ObservableObject {
         // Whoever is quick clicks before it has opened under the pointer.
         if notch.state == .asleep { notch.state = setup.isUnderway ? .halfway : .peek }
         go(to: .home)
-        // It never has the keyboard, so it only looks on.
+        // It never has the keyboard, so it only looks on. The hands of the AI click elsewhere too.
         outside = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] event in
+            guard event.cgEvent?.getIntegerValueField(.eventSourceUserData) != HandsMark.value else { return }
             if event.type != .keyDown { self?.left = .now }
             if event.type != .keyDown || event.keyCode == 53 { self?.close() }
         }
@@ -117,15 +123,17 @@ final class Drawer: ObservableObject {
         guard let page = way.last else { return nil }
         // Without the small words around it, in both of them.
         func letters(_ text: String) -> String { CommandMatcher.request(in: text).lowercased().filter { $0.isLetter || $0.isNumber } }
-        let name = letters(said.replacing(#/(?i)\b(?:open|show|click|press|choose|pick|take|use|go to|switch to)(?: on)?(?: the)? (?=\S)/#, with: ""))
+        let small = #/(?i)\b(?:open|show|click|press|choose|pick|take|use|go to|switch to|turn|switch)(?: on| off)?(?: the)? (?=\S)|\s(?:on|off)\W*$/#
+        let name = letters(said.replacing(small, with: "")), isOff = said.contains(#/(?i)\boff\b/#)
         guard !name.isEmpty else { return nil }
-        // A name alone does not say that something goes for good.
-        let lines = sheet(of: page).items.filter { !$0.removes }.compactMap { item in item.name.map { (name: letters($0), act: item.act!) } }
+        // A name alone does not say that something goes for good, nor that a switch goes off.
+        let lines = sheet(of: page).items.filter { item in item.isOn.map { $0 == isOff } ?? !(isOff || item.removes) }
+            .compactMap { item in item.name.map { (name: letters($0), act: item.act!, canBeMisheard: item.canBeMisheard) } }
         let ways = [("back", back), ("goback", back)] + ["close", "closeit", "closethis", "closethemenu", "closeyourmenu", "closethesettings", "closeyoursettings"].map { ($0, close) }
-        if let line = lines.first(where: { $0.name == name }) ?? ways.first(where: { $0.0 == name }) { return line.1 }
+        if let act = lines.first(where: { $0.name == name })?.act ?? ways.first(where: { $0.0 == name })?.1 { return act }
         guard isLoose else { return nil }
         if ways.contains(where: { SentenceReader.areAlike($0.0, name) }) { return name.first == "c" ? close : back }
-        let alike = lines.filter { SentenceReader.areAlike($0.name, name) && !["remove", "quit"].contains(where: $0.name.hasPrefix) }
+        let alike = lines.filter { $0.canBeMisheard && SentenceReader.areAlike($0.name, name) }
         return alike.count == 1 ? alike[0].act : nil
     }
 
@@ -156,7 +164,7 @@ final class Drawer: ObservableObject {
         case .home: home
         case .today: today
         case .request(let number): requests.indices.contains(number) ? sheet(of: requests[number]) : Sheet()
-        case .jobs: work
+        case .jobs: allJobs
         case .job(let folder): jobs.runners.first { $0.folder == folder }.map(sheet) ?? Sheet()
         case .model: models
         case .voice: voice
@@ -200,7 +208,7 @@ final class Drawer: ObservableObject {
                      list: [.text("“\(request.words)”", isQuiet: false)] + request.steps.map { .text($0, icon: "arrow.turn.down.right") } + [end].compactMap { $0 })
     }
 
-    private var work: Sheet {
+    private var allJobs: Sheet {
         let hint = "Say “work on”, the project and your wish. It goes on by itself until that is done, also while you are away"
         return Sheet(title: "Jobs", top: jobs.runners.isEmpty ? [.text(hint)] : [], list: jobs.runners.reversed().map { runner in
             let (icon, value) = Self.standing(of: runner.record)
@@ -262,8 +270,10 @@ final class Drawer: ObservableObject {
         if engines.chosen.kind == .server, !engines.chosen.isOnThisMac {
             sheet.bottom.append(.row("eye", "May see my screen", end: .isOn(engines.maySeeScreen)) { self.change(self.engines.toggleSight) })
         }
+        // There can be many of them too.
+        sheet.list.append(.heading("Keys"))
         for name in Set(engines.providers + ["Claude API", "OpenAI"]).sorted() {
-            sheet.bottom.append(engines.providers.contains(name) ? .row("key", name, value: "remove the key") { self.change { self.engines.removeKey(for: name) } }
+            sheet.list.append(engines.providers.contains(name) ? .row("key", name, value: "remove the key") { self.change { self.engines.removeKey(for: name) } }
                 : .row("key", name, value: "add a key") { self.leave { KeyDialog.ask(name, for: self.engines) } })
         }
         sheet.bottom.append(.row("plus", "Another server") { self.leave { KeyDialog.ask(nil, for: self.engines) } })
@@ -310,7 +320,7 @@ final class Drawer: ObservableObject {
     private var phrases: Sheet {
         let groups = [
             ("At once, without AI", ["“Open Safari”, “next tab”, “left half”", "“Keep scrolling”, “faster”, “stop”", "“Click Sign in”", "“Show numbers”, then “seven”"]),
-            ("With AI", ["“Open the comments of the top story”", "“What does this page say about refunds?”", "“Reply that I am in, but an hour later”"]),
+            ("With AI", ["“Open the comments of the top story”", "“What does this page say about refunds?”", "“What's the weather tomorrow?”", "“Reply that I am in, but an hour later”"]),
             ("About you", ["“What's my next meeting?”, “join it”", "“What did I finish yesterday?”", "“Remember that my mails are short”"]),
             ("Your own words", ["“Dictate”, “scratch that”, “stop dictating”"]),
             ("While you are away", ["“Work on my website until the form sends a mail”", "“How is it going?”"]),

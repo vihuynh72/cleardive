@@ -42,6 +42,15 @@ import Testing
         // What it calls by name is enough.
         #expect(await agenda.lines(about: "Where is physics?", now: now).count == 1)
         #expect(await agenda.lines(about: "Scroll down and open the second story", now: now).isEmpty)
+        #expect(await agenda.lines(about: "Search Google for red shoes", now: now).isEmpty)
+    }
+
+    /// Cut off, a link leads nowhere. Those of Teams have more than 200 letters.
+    @Test func keepsTheWholeLink() async {
+        let link = "https://teams.microsoft.com/l/meetup-join/" + String(repeating: "19%3ameeting_", count: 20) + "/0", reader = Reader("| Thu Dec 31, 2:00 PM - 2:30 PM | Planning with the whole crew of the hackathon | \(link)")
+        let agenda = agenda(reader)
+        await agenda.refresh(now: now)
+        #expect(await agenda.lines(about: "Join my next meeting", now: now).last?.hasSuffix(link) == true)
     }
 
     @Test func looksAgainNowAndThen() async {

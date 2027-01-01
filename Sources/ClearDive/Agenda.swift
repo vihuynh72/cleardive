@@ -16,7 +16,7 @@ actor Agenda {
         let end = Calendar.current.date(byAdding: .day, value: 6, to: now)!.formatted(.dateTime.weekday(.wide).month(.wide).day())
         // Without a network it is tried again soon.
         guard let answer = try? await finder.answer("Now: \(now.formatted(date: .complete, time: .shortened)) (\(TimeZone.current.identifier)). List the events from now to the end of \(end).") else { return }
-        let lines = answer.split(separator: "\n").filter { $0.hasPrefix("|") }.map { $0.drop { "| ".contains($0) }.prefix(300) }
+        let lines = answer.split(separator: "\n").filter { $0.hasPrefix("|") }.map { $0.drop { "| ".contains($0) }.prefix(1000) }
         // There is no calendar, and that will hardly change today.
         guard !lines.isEmpty else { return next = now + 6 * 3600 }
         (events, self.end, time, next) = (lines == ["nothing"] ? [] : lines.map(String.init), end, now, now + 20 * 60)
@@ -28,7 +28,11 @@ actor Agenda {
         guard now < time + 3 * 3600 else { return [] }
         let words = KeyWords.of(said), clock = time.formatted(date: .omitted, time: .shortened)
         guard said.lowercased().contains(Self.days) else {
-            return events.filter { event in words.contains { KeyWords.has($0, in: event.lowercased()) } }.map { "Calendar, read at \(clock): \($0)" }
+            // Half of the meetings have "google" in their link.
+            return events.filter { event in
+                let text = event.lowercased().replacing(#/https?:\S+/#, with: "")
+                return words.contains { KeyWords.has($0, in: text) }
+            }.map { "Calendar, read at \(clock): \($0)" }
         }
         // Otherwise a free evening would be looked up once more.
         return ["Calendar, read at \(clock), with everything until the end of \(end)" + (events.isEmpty ? ": nothing" : "")] + events.map { "Calendar: \($0)" }

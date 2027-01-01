@@ -22,7 +22,7 @@ enum Traces {
         let projects = Array(Project.all(home: home).prefix(mostProjects))
         let parts = await [
             ("Their projects, the one used last first:", projects.map { "\($0.names.joined(separator: ", ")): \($0.folder.path)" }),
-            ("What was finished in them, each day of the last week with its projects:", days(of: projects, home: home, now: now).map { $0.line(most: 40) }),
+            ("What was finished in them, each day of the last week with its projects:", days(of: projects, home: home, now: now).days.map { $0.line(most: 40) }),
             ("Notes that Claude Code has taken there, each a file with more in it:", notes(home: home)),
         ]
         // Somebody else can have written a commit, and a line of it must not stand on its own.
@@ -30,16 +30,21 @@ enum Traces {
         return parts.filter { !$0.1.isEmpty }.map { "\($0)\n" + $1.map(line).joined() }.joined()
     }
 
-    /// One for each day and project. A list of the newest things alone would be all from today when a lot was done.
-    static func days(of projects: [Project]? = nil, home: URL = .homeDirectory, now: Date = .now) async -> [Day] {
+    /// One for each day and project. A list of the newest things alone would be all from today when a lot was done. `isAll` is
+    /// whether every project has said something, so that a day without anything really had nothing.
+    static func days(of projects: [Project]? = nil, home: URL = .homeDirectory, now: Date = .now) async -> (days: [Day], isAll: Bool) {
         let projects = projects ?? Array(Project.all(home: home).prefix(mostProjects)), since = Int(now.timeIntervalSince1970) - 7 * 86_400
-        let all = await withTaskGroup(of: [Day].self) { group in
-            // Looking into some folders would make macOS ask the person.
-            for project in projects where !Project.isGuarded(project.folder.path, home: home) {
+        // Looking into some folders would make macOS ask the person.
+        let open = projects.filter { !Project.isGuarded($0.folder.path, home: home) }
+        let all = await withTaskGroup(of: [Day]?.self) { group in
+            for project in open {
                 group.addTask {
-                    let line = "git log --first-parent --no-show-signature --max-count=500 --since=\(since) --format='%ct %s' | head -c 15000"
-                    let outcome = await Shell.run(line, in: project.folder, limit: .seconds(3))
-                    guard outcome.code == 0 else { return [] }
+                    // In a new one there is no commit yet, and that is no failure.
+                    let line = "git rev-parse --git-dir > /dev/null && { git rev-parse -q --verify HEAD > /dev/null || exit 0; "
+                        + "git log --first-parent --no-show-signature --max-count=500 --since=\(since) --format='%ct %s' | head -c 15000; }"
+                    // It takes a twentieth of that, but not while a Mac is busy, and nobody waits for it.
+                    let outcome = await Shell.run(line, in: project.folder, limit: .seconds(15))
+                    guard outcome.code == 0 else { return nil }
                     let commits = outcome.output.split(separator: "\n").compactMap { line -> (day: Date, what: String)? in
                         let parts = line.split(separator: " ", maxSplits: 1)
                         guard parts.count == 2, let time = Double(parts[0]) else { return nil }
@@ -48,9 +53,10 @@ enum Traces {
                     return Dictionary(grouping: commits, by: \.day).map { Day(day: $0, project: project.names[0], what: $1.map(\.what)) }
                 }
             }
-            return await group.reduce(into: []) { $0 += $1 }
+            return await group.reduce(into: []) { $0.append($1) }
         }
-        return Array(all.sorted { ($0.day, $1.project) > ($1.day, $0.project) }.prefix(mostDays))
+        let days = all.compactMap(\.self).joined().sorted { ($0.day, $1.project) > ($1.day, $0.project) }.prefix(mostDays)
+        return (Array(days), open.count == projects.count && !all.contains(nil))
     }
 
     /// The days that a question is about, as in "what did I finish yesterday?". Nil when it is about something else, or about what is

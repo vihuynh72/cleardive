@@ -154,6 +154,17 @@ private final class ScriptedModel: DriverSource, Driver {
         #expect(events.list.last == .finished("Built"))
     }
 
+    /// A website learns the name of a city and nothing about the person, and two of them can be compared.
+    @Test func aSourceOnTheWebLearnsOnlyTheQuestion() async {
+        let asked = Mutex<[String]>([]), model = ScriptedModel("weather Lisbon\nweather Rome.\nlook", "done Rome")
+        await Pilot(desk: PretendDesk(), source: model, background: "About the person: Name: Sam\n", ask: { helper, question, _ in
+            asked.withLock { $0.append("\(helper) \(question)") }
+            return AsyncThrowingStream { $0.yield("Sunny in \(question)"); $0.finish() }
+        }, recall: { _, isWide in isWide ? ["a note"] : [] }) { [events] in events.add($0) }.run("where is it warmer")
+        #expect(asked.withLock { $0.sorted() } == ["almanac weather Lisbon", "almanac weather Rome"])
+        #expect(model.last.contains("| Sunny in weather Lisbon\n") && model.last.contains("| Sunny in weather Rome\n") && events.list.last == .finished("Rome"))
+    }
+
     /// Who writes the letter reads what somebody else has found out for it.
     @Test func aHelperGetsTheAnswersBeforeIt() async {
         let asked = Mutex<[String]>([]), model = ScriptedModel("find Their jobs?\nlook", "think Write it\nlook", "paste\ndone Written")

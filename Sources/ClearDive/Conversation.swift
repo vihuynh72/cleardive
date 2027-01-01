@@ -91,7 +91,7 @@ final class Conversation {
     /// Jobs that have ended while nobody looked, and how many went on at the last look.
     private var unseen: [JobRunner] = [], going = 0
     private var unloading: Task<Void, Never>?
-    private var pointer: AnyCancellable?, locks: AnyCancellable?
+    private var pointer: AnyCancellable?, locks: AnyCancellable?, work: AnyCancellable?
 
     init(notch: NotchModel, setup: SetupGuide, engines: Engines, jobs: Jobs, parts: Parts = Parts()) {
         self.parts = parts
@@ -137,6 +137,7 @@ final class Conversation {
         escape.act = { [weak self] in
             guard let self else { return }
             parts.mouth()?.hush()
+            commands.numbers.hide()
             take(typed: nil)
             if assistant.isWorking { return carryOut(.stop) }
             assistant.stop()
@@ -148,7 +149,7 @@ final class Conversation {
         setup.onOpen = { [weak self] in self?.close() }
         setup.onReady = { [weak self] in self?.open(with: ("It is ready. Try it", "Say “open Safari”")) }
         jobs.onEnd = { [weak self] in self?.announce($0) }
-        jobs.onChange = { [weak self] in self?.showJobs() }
+        work = jobs.changes.sink { [weak self] in self?.showJobs() }
         getReady()
         // Whoever moves the pointer onto the notch is about to click it.
         pointer = notch.$state.filter { $0 == .peek }.sink { [weak self] _ in self?.getReady() }
@@ -593,7 +594,9 @@ final class Conversation {
         case .model(let name): return switchModel(to: name)
         case .menu(let name):
             if name.isEmpty || menuLine(name, true) == nil { openMenu() }
-            return menuLine(name, true)?() ?? ()
+            menuLine(name, true)?()
+            // In a call the next sentence is for the others.
+            return hush()
         case .news: return tell(jobs.news)
         case .stopWork:
             tell(jobs.going.isEmpty ? jobs.news : command.summary)
