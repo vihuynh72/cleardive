@@ -14,6 +14,7 @@ final class Hands: @unchecked Sendable {
     private let pointerPlace: () -> CGPoint?
     private let travelled: () -> CGVector
     private let isHeld: () -> Bool
+    private let isAtAPassword: () -> Bool
     private let board: NSPasteboard
     private let layout: KeyboardLayout
     private let queue = DispatchQueue(label: "app.cleardive.hands", qos: .userInteractive)
@@ -34,12 +35,14 @@ final class Hands: @unchecked Sendable {
     @MainActor init(gate: Gate, output: @escaping (CGEvent) -> Void = { $0.post(tap: .cghidEventTap) },
                     pointerPlace: @escaping () -> CGPoint? = { CGEvent(source: nil)?.location },
                     travelled: @escaping () -> CGVector = { .zero },
-                    isHeld: @escaping () -> Bool = Hands.personHoldsAButton, board: NSPasteboard = .general) {
+                    isHeld: @escaping () -> Bool = Hands.personHoldsAButton, isAtAPassword: @escaping () -> Bool = Hands.isAtAPassword,
+                    board: NSPasteboard = .general) {
         self.gate = gate
         self.output = output
         self.pointerPlace = pointerPlace
         self.travelled = travelled
         self.isHeld = isHeld
+        self.isAtAPassword = isAtAPassword
         self.board = board
         ticket = gate.ticket()
         layout = KeyboardLayout()
@@ -214,10 +217,7 @@ final class Hands: @unchecked Sendable {
     private func onMain<T: Sendable>(_ act: @MainActor () -> T) -> T { DispatchQueue.main.sync { MainActor.assumeIsolated(act) } }
 
     private func keepOutOfPasswords() throws {
-        // Any app can turn secure input on, so it only counts when the front app does not say what is focused.
-        if focusIsPasswordField() ?? IsSecureEventInputEnabled() {
-            throw ActionError.refused("The focused field is a password field, so nothing was typed.")
-        }
+        if isAtAPassword() { throw ActionError.refused("The focused field is a password field, so nothing was typed.") }
     }
 
     private func type(_ text: String) throws {
@@ -233,7 +233,7 @@ final class Hands: @unchecked Sendable {
             // Between two cells of a table it has to be the key, and not the sign.
             for (index, cell) in line.split(separator: "\t", omittingEmptySubsequences: false).enumerated() {
                 if index > 0 {
-                    let before = isForm ? focus() : nil
+                    let before = isForm ? Self.focus() : nil
                     try tap(CGKeyCode(kVK_Tab), holding: [])
                     if isForm { isForm = hasLeft(before) }
                     // The next field can be one for a password.
@@ -291,21 +291,21 @@ final class Hands: @unchecked Sendable {
     private func hasLeft(_ field: AXUIElement?) -> Bool {
         for _ in 0..<30 {
             pause(4)
-            if let field, let now = focus(), !CFEqual(now, field) { return true }
+            if let field, let now = Self.focus(), !CFEqual(now, field) { return true }
         }
         return false
     }
 
-    /// Nil when the front app gives no answer.
-    private func focusIsPasswordField() -> Bool? {
-        guard let focus = focus() else { return nil }
+    /// Any app can turn secure input on, so it only counts when the front app does not say what is focused.
+    static func isAtAPassword() -> Bool {
+        guard let focus = focus() else { return IsSecureEventInputEnabled() }
         var subrole: CFTypeRef?
         AXUIElementCopyAttributeValue(focus, kAXSubroleAttribute as CFString, &subrole)
         return subrole as? String == kAXSecureTextFieldSubrole
     }
 
-    /// What has the keyboard.
-    private func focus() -> AXUIElement? {
+    /// What has the keyboard. Nil when the front app gives no answer.
+    private static func focus() -> AXUIElement? {
         guard let front = NSWorkspace.shared.frontmostApplication else { return nil }
         let app = AXUIElementCreateApplication(front.processIdentifier)
         // An app that hangs must not hold up the hands.

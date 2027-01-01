@@ -8,7 +8,7 @@ import Testing
     let runner: Runner
 
     init() {
-        runner = Runner(gate: recorder.gate, hands: Hands(gate: recorder.gate, output: recorder.take), watch: nil)
+        runner = Runner(gate: recorder.gate, hands: Hands(pretending: recorder.gate, output: recorder.take), watch: nil)
     }
 
     @Test func aStopEndsWhatWouldGoOnForever() async throws {

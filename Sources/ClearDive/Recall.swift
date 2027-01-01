@@ -58,8 +58,7 @@ actor Recall {
             let time = (try? FileManager.default.attributesOfItem(atPath: file)[.modificationDate] as? Date) ?? .distantPast
             guard read[file] != time, let text = try? String(contentsOfFile: file, encoding: .utf8) else { continue }
             if read.updateValue(time, forKey: file) != nil { _ = rows("DELETE FROM passages WHERE file = ?", [file], in: index) }
-            let day = time.formatted(.iso8601.year().month().day())
-            for passage in Self.passages(of: text) { _ = rows("INSERT INTO passages VALUES (?, ?, ?, ?)", [passage, place, day, file], in: index) }
+            for passage in Self.passages(of: text) { _ = rows("INSERT INTO passages VALUES (?, ?, ?, ?)", [passage, place, time.day, file], in: index) }
         }
         _ = rows("COMMIT", in: index)
     }
@@ -87,7 +86,7 @@ actor Recall {
             """, [query], in: index)
         // It has gigabytes, so the texts are read only of the best ones. Otherwise it would take a second.
         let theirs = rows("""
-            SELECT o.project, substr(o.created_at, 1, 10), o.title || '. ' || coalesce(o.narrative, o.subtitle, ''),
+            SELECT o.project, date(o.created_at, 'localtime'), o.title || '. ' || coalesce(o.narrative, o.subtitle, ''),
             o.title || '. ' || substr(coalesce(o.narrative, o.subtitle, ''), 1, 160), '', f.rank FROM
             (SELECT rowid, rank FROM observations_fts WHERE observations_fts MATCH ? AND rank MATCH 'bm25(4.0, 2.0, 1.0, 1.0, 1.0, 0.5)'
             ORDER BY rank LIMIT 60) f JOIN observations o ON o.id = f.rowid ORDER BY f.rank

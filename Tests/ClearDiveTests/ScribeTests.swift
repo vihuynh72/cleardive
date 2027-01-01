@@ -8,7 +8,7 @@ import Testing
     init() { field = PretendField(recorder) }
 
     private func scribe(_ corrections: [String: String] = [:]) -> Scribe {
-        let hands = Hands(gate: recorder.gate, output: recorder.take, pointerPlace: { .zero }, isHeld: { false })
+        let hands = Hands(pretending: recorder.gate, output: recorder.take)
         return Scribe(runner: Runner(gate: recorder.gate, hands: hands, watch: nil), names: { SoundAlikes(["Cognee"]) { !["cogni", "kwin", "quynh"].contains($0) } }, place: field,
                       corrected: { corrections[$0] ?? $0 })
     }

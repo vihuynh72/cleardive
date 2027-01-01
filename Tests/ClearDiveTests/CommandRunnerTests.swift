@@ -12,7 +12,7 @@ import Testing
         let panel = AgentCursorTests.Unseen(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
         let numbers = Numbers(panel: panel) { now ?? frames[$0 - 1] }
         await numbers.show(zip(names, frames).map { Control(kind: "button", name: $0, frame: $1) }, in: CGRect(x: 0, y: 0, width: 800, height: 600), on: .zero)
-        return CommandRunner(runner: Runner(gate: recorder.gate, hands: Hands(gate: recorder.gate, output: recorder.take), watch: nil), numbers: numbers)
+        return CommandRunner(runner: Runner(gate: recorder.gate, hands: Hands(pretending: recorder.gate, output: recorder.take), watch: nil), numbers: numbers)
     }
     private var clicks: [CGPoint] { recorder.all.filter { $0.type == .leftMouseDown }.map(\.location) }
 
@@ -65,7 +65,7 @@ import Testing
     }
 
     @Test func aNewCommandEndsTheOneBefore() async throws {
-        let hands = Hands(gate: recorder.gate, output: recorder.take)
+        let hands = Hands(pretending: recorder.gate, output: recorder.take)
         let commands = CommandRunner(runner: Runner(gate: recorder.gate, hands: hands, watch: nil))
         let scrolling = Task { try await commands.run(.keepScrolling(.down)) }
         while recorder.all.count < 5 { try await Task.sleep(for: .milliseconds(1)) }
