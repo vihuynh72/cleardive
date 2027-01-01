@@ -70,6 +70,30 @@ import Testing
         #expect(board.string(forType: .string) == "my own")
     }
 
+    /// A Copy button, and every text field of the app, use the clipboard while the hands paste. Two threads in it at once bring the app down,
+    /// so this has a process of its own.
+    @Test(.enabled(if: NSPasteboard.withUniqueName().accessBehavior == .alwaysAllow)) func theRestOfTheAppUsesTheClipboardToo() async {
+        await #expect(processExitsWith: .success) { try await HandsTests.pasteWhileTheAppCopies() }
+    }
+
+    private static func pasteWhileTheAppCopies() async throws {
+        let board = NSPasteboard.withUniqueName(), gate = Gate()
+        defer { board.releaseGlobally() }
+        // Many hands, because a single paste rarely meets the other thread.
+        var busy = 12
+        for _ in 0..<busy {
+            let hands = Hands(gate: gate, output: { _ in }, pointerPlace: { .zero }, isHeld: { false }, board: board)
+            Task {
+                for _ in 0..<6 { try? await hands.perform(.paste(Answer.Text("Text")), ticket: gate.ticket()) }
+                busy -= 1
+            }
+        }
+        while busy > 0 {
+            for _ in 0..<20 { _ = (board.types, board.string(forType: .string)) }
+            await Task.yield()
+        }
+    }
+
     @Test func clicksWhereItWasTold() async {
         let place = CGPoint(x: 320, y: 240)
         let (events, error) = await run(.click(at: place))

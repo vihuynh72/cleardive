@@ -25,7 +25,7 @@ final class Hands: @unchecked Sendable {
     private var heldFlags: CGEventFlags = []
     private var lastPress = ContinuousClock.now
     /// Holds a text that no app has taken yet.
-    private var clipboard: Clipboard?
+    @MainActor private var clipboard: Clipboard?
     /// Where the person had the pointer when it was given back, and how far they had moved it in all by then.
     private var home: (place: CGPoint, travelled: CGVector, time: ContinuousClock.Instant)?
 
@@ -189,23 +189,29 @@ final class Hands: @unchecked Sendable {
 
     private func paste(_ text: Answer.Text) throws {
         try keepOutOfPasswords()
-        returnClipboard()
-        guard let clipboard = Clipboard(text, on: board) else { return try type(text.words) }
-        self.clipboard = clipboard
+        let clipboard = onMain {
+            self.returnClipboard()
+            self.clipboard = Clipboard(text, on: self.board)
+            return self.clipboard
+        }
+        guard let clipboard else { return try type(text.words) }
         try press(KeyChord("cmd+v"))
         guard clipboard.isTaken() else {
             throw ActionError.refused("Nothing took the text with cmd+v. It lies on the clipboard now, so click where it belongs and use the app's own Paste.")
         }
-        returnClipboard()
+        onMain { self.returnClipboard() }
     }
 
     /// The person gets back what they had copied, at the end of the work at the latest.
-    func giveClipboardBack() { queue.async { self.returnClipboard() } }
+    func giveClipboardBack() { queue.async { self.onMain { self.returnClipboard() } } }
 
-    private func returnClipboard() {
+    @MainActor private func returnClipboard() {
         clipboard?.putBack()
         clipboard = nil
     }
+
+    /// Goes over to the main thread and waits, so that a paste stays one action. The main thread never waits for this queue.
+    private func onMain<T: Sendable>(_ act: @MainActor () -> T) -> T { DispatchQueue.main.sync { MainActor.assumeIsolated(act) } }
 
     private func keepOutOfPasswords() throws {
         // Any app can turn secure input on, so it only counts when the front app does not say what is focused.

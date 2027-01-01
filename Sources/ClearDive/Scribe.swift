@@ -90,8 +90,7 @@ final class Scribe {
     func stop() {
         guard !isOver else { return }
         if waits, !ahead.isEmpty {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(ahead.joined(separator: " "), forType: .string)
+            Clipboard.leave(ahead.joined(separator: " "))
             onTrouble("No field was there for your text. It is on the clipboard now.")
         }
         (isOver, waits, ahead) = (true, false, [])
