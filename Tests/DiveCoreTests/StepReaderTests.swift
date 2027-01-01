@@ -22,6 +22,7 @@ private func day(_ year: Int, _ month: Int, _ day: Int, _ hour: Int? = nil, _ mi
         ("scroll down 3", .scroll(.down, amount: 3)), ("scroll left 3 #12", .scroll(.left, amount: 3, at: .control(12))),
         ("open Safari", .open("Safari")), ("open youtube.com", .open("youtube.com")),
         ("again 40", .again(40)), ("careful", .careful("")), ("careful Sending to Sam.", .careful("Sending to Sam")), ("look", .look), ("say Found three results.", .say("Found three results.")),
+        ("aloud What is 2 + 2? Explain.", .aloud("What is 2 + 2? Explain.")), (#"aloud One.\nTwo."#, .aloud("One.\nTwo.")),
         ("ask Sam Lee or Sam Ortiz?", .ask("Sam Lee or Sam Ortiz?", [])),
         ("ask Which Sam? | Sam Lee |Sam Ortiz", .ask("Which Sam?", ["Sam Lee", "Sam Ortiz"])), ("done Sent to Sam.", .done("Sent to Sam.")),
         ("done", .done("")), ("ignore", .ignore), ("dictate", .dictate), ("heard Open VS Code", .heard("Open VS Code")), ("learn Cognee.", .learn("Cognee")),
@@ -75,7 +76,7 @@ private func day(_ year: Int, _ month: Int, _ day: Int, _ hour: Int? = nil, _ mi
     /// Whether carrying out the line as it stands would do nothing to the Mac.
     static func isHarmless(_ line: String) -> Bool {
         switch read(line).first ?? nil {
-        case .none, .look, .read, .careful, .say, .ask, .done, .ignore, .heard, .learn("NAME"), .type("TEXT"), .open("NAME"),
+        case .none, .look, .read, .careful, .say, .aloud("TEXT"), .ask, .done, .ignore, .heard, .learn("NAME"), .type("TEXT"), .open("NAME"),
              .work("PROJECT", "TEXT"), .consult(_, "QUESTION"), .consult(.almanac, "weather CITY, REGION"), .consult(.almanac, "rate AMOUNT FROM TO"), .remember("SUBJECT: FACT"), .paste, .save, .dictate: true
         default: false
         }

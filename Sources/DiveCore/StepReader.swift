@@ -92,6 +92,7 @@ public struct StepReader: Sendable {
         case "look" where text.isEmpty: return .look
         case "read" where text.isEmpty: return .read
         case "say" where !text.isEmpty: return .say(text)
+        case "aloud" where !text.isEmpty: return .aloud(text.replacing("\\n", with: "\n"))
         case "ask":
             let parts = text.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
             return parts.first.map { .ask($0, Array(parts.dropFirst())) }

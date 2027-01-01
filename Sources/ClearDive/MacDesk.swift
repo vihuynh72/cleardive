@@ -15,6 +15,8 @@ final class MacDesk: WorkingDesk {
     var showsScreen = true
     /// Begins or ends work on a project that goes on by itself.
     var work: (_ project: String, _ wish: String) throws -> Void = { _, _ in }
+    /// Says something with the voice of the app, one text after the other.
+    var recite: (String) throws -> Void = { _ in }
     /// Tests must not write on the person's lists.
     var remind = Reminders.own.add
 
@@ -220,6 +222,7 @@ final class MacDesk: WorkingDesk {
         case .window(let place):
             do { try await Windows.put(place) } catch { throw DeskError.refused(error.localizedDescription) }
         case .work(let project, let wish): try work(project, wish)
+        case .aloud(let text): try recite(text)
         case .remind(let text, let time, let list): try await remind(text, time, list)
         // Those are words for the person, which the loop passes on itself.
         case .careful, .look, .read, .say, .ask, .done, .ignore, .heard, .learn, .remember, .consult, .dictate: break

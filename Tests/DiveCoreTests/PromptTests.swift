@@ -20,7 +20,7 @@ import Testing
 
     @Test func teachesOnlyWhatCanBeRead() {
         let examples = Prompt.system.split(separator: "\n").filter { $0.contains("\t") }.map(String.init)
-        #expect(examples.count == 28)
+        #expect(examples.count == 29)
         for var example in examples {
             // The table has nothing in it that could be carried out as it stands, because small models copy examples.
             #expect(StepReaderTests.isHarmless(String(example)), "\(example)")
