@@ -290,6 +290,16 @@ private final class ScriptedModel: DriverSource, Driver {
         #expect(model.last.hasPrefix("Carried out: click #1\n") && model.last.hasSuffix("The person said: and then the second"))
     }
 
+    /// Who writes for the person needs what is noted as much as the quick model does.
+    @Test func theThinkerGetsWhatIsNoted() async {
+        let asked = Mutex<[String]>([]), model = ScriptedModel("think Write the list\nlook", "paste\ndone Written")
+        await Pilot(desk: PretendDesk(), source: model, background: "", ask: { _, question, _ in
+            asked.withLock { $0.append(question) }
+            return AsyncThrowingStream { $0.yield("Here\n<<<\n- Sam\n>>>"); $0.finish() }
+        }, recall: { _, _ in ["Sam: the venue"] }) { [events] in events.add($0) }.run("write the list")
+        #expect(asked.withLock { $0.first?.contains("| Sam: the venue\n") } == true && events.list.last == .finished("Written"))
+    }
+
     /// The first search after a launch can take seconds. Nobody waits for it, and what it finds comes with the next look.
     @Test func lateNotesHoldNobodyUp() async throws {
         let model = ScriptedModel("look", "done Ok", thinking: .milliseconds(300)), isFound = Mutex(false)

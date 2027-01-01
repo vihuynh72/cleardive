@@ -71,7 +71,7 @@ public actor Pilot {
     /// Said by the person since the last look.
     private var words: Prompt.Event?
     /// What is noted about it and not told yet, all that was told, and how many searches go on.
-    private var noted: [String] = [], known: Set<String> = [], searches = 0
+    private var noted: [String] = [], known: [String] = [], searches = 0
     /// The plan that is being carried out. New words cut it short.
     private var plan: Task<Turn, Error>?
     private var waiting: CheckedContinuation<Void, Never>?
@@ -183,8 +183,8 @@ public actor Pilot {
                 if words == nil { return tell(.several(request)) }
                 continue
             }
-            let lines = noted.filter { known.insert($0).inserted }
-            noted = []
+            let lines = noted.filter { !known.contains($0) }
+            (noted, known) = ([], known + lines)
             if !lines.isEmpty { news.append(.noted(lines)) }
             news += answers + asked.compactMap { if case .consult(_, let question) = $0.question { .asked(question) } else { nil } }
             answers = []
@@ -430,10 +430,10 @@ public actor Pilot {
 
     /// The answer comes with the next look after it has arrived. Meanwhile the work goes on.
     private func consult(_ helper: Step.Helper, _ question: String, _ step: Step, at scene: Scene) {
-        asked.append((step, Task { [said, found, page] in
+        asked.append((step, Task { [said, found, page, known] in
             var written = "", answer: Answer
             do {
-                let noted = helper == .finder ? await recall("\(question) \(said.joined(separator: " "))", true) : []
+                let noted = helper == .finder ? await recall("\(question) \(said.joined(separator: " "))", true) : known
                 // That is a question to a website, which may not learn anything else.
                 let message = helper == .almanac ? question : background + Prompt.question(question, said: said, found: found, noted: noted, text: page, at: scene)
                 for try await piece in try await ask(helper, message, helper == .thinker ? scene.picture?.jpeg : nil) {

@@ -87,6 +87,9 @@ import Testing
         #expect(Set(Finder.allowed.map { $0.components(separatedBy: "__")[2].prefix { $0 != "_" } }) == ["get", "list", "read", "search"])
         #expect(!Finder.allowed.contains { tool in Finder.hidden.contains { fnmatch($0, tool, 0) == 0 } })
         #expect(zip(Finder.rights, Finder.rights.dropFirst()).contains { $0 == ("--permission-mode", "dontAsk") })
+        // Who reads the calendars sees no notes, and the other way round.
+        #expect(Finder.calendar.last?.contains("calendarmcp") == true && Finder.calendar.last?.contains("granola") == false)
+        #expect(Finder.notes.last?.contains("granola") == true && Finder.notes.last?.contains("calendarmcp") == false)
     }
 
     /// What was done lately, and what other tools have noted, without a look into folders for which macOS would ask.

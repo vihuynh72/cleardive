@@ -62,7 +62,7 @@ class Engines {
 
     /// What is coming up in their calendars, for whoever may look things up.
     func makeAgenda() -> Agenda? { chosen.kind == .claudePlan ? agenda : nil }
-    private lazy var agenda = Agenda()
+    private lazy var agenda = Agenda(meetings: Meetings())
 
     var chosen: Engine { saved.chosen }
 
