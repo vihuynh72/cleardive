@@ -18,13 +18,15 @@ struct Icon: View {
 /// An icon to press.
 struct IconButton: View {
     let icon: String, name: String
+    /// For one that is a switch.
+    var isOn = false
     var onHover: (Bool) -> Void = { _ in }
     let act: () -> Void
     @State private var isOver = false
 
     var body: some View {
         Button(action: act) {
-            Icon(icon, size: 14).foregroundStyle(isOver ? Ink.ink : Ink.muted)
+            Icon(icon, size: 14).foregroundStyle(isOver || isOn ? Ink.ink : Ink.muted)
                 .frame(width: 28, height: 28)
                 .background(isOver ? Ink.raised : .clear, in: .rect(cornerRadius: Shelf.corner))
                 .contentShape(.rect)

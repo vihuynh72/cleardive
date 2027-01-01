@@ -336,9 +336,16 @@ struct NotchTouch: View {
         // Without a line below, the lime corner is up there too.
         let isLow = isBeside && model.copy.rows.isEmpty
         return HStack(spacing: 0) {
-            if model.state == .peek { icon("character.cursor.ibeam", "Dictate", dictate) }
-            if model.state != .halfway { icon("keyboard", "Type instead", type) }
-            if !isLow || drawer.isOpen { icon(drawer.isOpen ? "xmark" : "ellipsis", drawer.isOpen ? "Close" : "More", drawer.toggle) }
+            if model.state == .peek {
+                let isOn = drawer.hearsItsName
+                icon(isOn ? "ear.fill" : "ear", isOn ? "Hears “Clear Dive”" : "Call it by name", isOn: isOn) {
+                    drawer.switchItsName()
+                    model.hint = isOn ? "Only after a click" : "Now say “Clear Dive”"
+                }
+                icon("character.cursor.ibeam", "Dictate", act: dictate)
+            }
+            if model.state != .halfway { icon("keyboard", "Type instead", act: type) }
+            if !isLow || drawer.isOpen { icon(drawer.isOpen ? "xmark" : "ellipsis", drawer.isOpen ? "Close" : "More", act: drawer.toggle) }
         }
         .padding(.trailing, isLow && !drawer.isOpen ? NotchFace.corner + 4 : isBeside ? 0 : 9)
         .frame(width: model.size.width, alignment: .trailing)
@@ -346,8 +353,8 @@ struct NotchTouch: View {
         .onDisappear { model.hint = nil }
     }
 
-    private func icon(_ icon: String, _ name: String, _ act: @escaping () -> Void) -> some View {
-        IconButton(icon: icon, name: name, onHover: { model.hint = $0 ? name : nil }, act: act)
+    private func icon(_ icon: String, _ name: String, isOn: Bool = false, act: @escaping () -> Void) -> some View {
+        IconButton(icon: icon, name: name, isOn: isOn, onHover: { model.hint = $0 ? name : nil }, act: act)
     }
 
     /// Where the notch can be clicked: all of it, and in it the answers, or the key that sends.

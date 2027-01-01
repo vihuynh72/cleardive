@@ -96,6 +96,9 @@ import Testing
         #expect(value("Listen for “Clear Dive”") == "on" && drawer.act(named: "listen for clear dive", isLoose: true) == nil)
         say("switch listen for clear dive off")
         #expect(value("Listen for “Clear Dive”") == "off")
+        // The ear on the notch.
+        drawer.switchItsName()
+        #expect(value("Listen for “Clear Dive”") == "on" && drawer.hearsItsName && called.last == "doze")
     }
 
     @Test func aPageKnowsWhatHappensToTheJobs() {
