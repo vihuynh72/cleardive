@@ -1,5 +1,9 @@
 /// What the notch is showing. Points in time are in seconds since the reference date.
 public enum NotchState: Equatable, Sendable {
+    /// What a typed text is for. A request goes away with a click elsewhere. Anything else stays, because a key or an address is mostly
+    /// copied there. Of a `secret` only dots can be seen.
+    public enum Typed: Sendable { case request, thing, secret }
+
     /// Nothing but the notch itself.
     case asleep
     /// The pointer is on the notch, so it says what it is.
@@ -9,8 +13,7 @@ public enum NotchState: Equatable, Sendable {
     /// The card that leads to the missing permissions.
     case setup
     /// The person types what they want, or the answer to a question. `why` is for somebody who had wanted to speak.
-    /// `isSecret` for a key, of which only dots can be seen.
-    case typing(String = "", answers: [String] = [], why: String = "", isSecret: Bool = false)
+    case typing(String = "", answers: [String] = [], why: String = "", for: Typed = .request)
     /// The speech models are on their way, from 0 to 1.
     case loading(Double)
     /// The microphone is open, or about to be as long as it is not ready. The words are not shown while they are spoken, only

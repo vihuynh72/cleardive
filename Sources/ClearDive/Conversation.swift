@@ -299,16 +299,16 @@ final class Conversation {
         if case .asking(let question, let answers, _) = assistant.state { askForWords(question, answers) } else { askForWords() }
     }
 
-    private func askForWords(_ question: String = "", _ answers: [String] = [], why: String = "", isSecret: Bool = false) {
+    private func askForWords(_ question: String = "", _ answers: [String] = [], why: String = "", for use: NotchState.Typed = .request) {
         fading?.cancel()
         isTyping = true
-        notch.state = .typing(question, answers: answers, why: why, isSecret: isSecret)
+        notch.state = .typing(question, answers: answers, why: why, for: use)
     }
 
     /// Asks for something that is no request. When it cannot be used, it says why and asks again.
     private func ask(for thing: String, _ answers: [String] = [], why: String = "", isSecret: Bool = false, _ use: @escaping (String) throws -> Void) {
         if isOpen { close() }
-        askForWords(thing, answers, why: why, isSecret: isSecret)
+        askForWords(thing, answers, why: why, for: isSecret ? .secret : .thing)
         self.use = { [weak self] text in
             self?.notch.state = self?.resting ?? .asleep
             do { try use(text) } catch { self?.ask(for: thing, answers, why: error.localizedDescription, isSecret: isSecret, use) }

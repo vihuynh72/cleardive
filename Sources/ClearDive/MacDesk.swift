@@ -194,7 +194,7 @@ final class MacDesk: WorkingDesk {
             // Only now, or it would show a click that was called off.
             cursor.press()
         case .choose(let name):
-            let point = try await place(ofNew: name, in: front, besides: scene.controls)
+            let point = try await place(ofNew: name, in: front, besides: scene)
             freshField = nil
             try await cursor.glide(to: point)
             clicked = eyes.patch(at: point).map { (point, $0) }
@@ -202,8 +202,8 @@ final class MacDesk: WorkingDesk {
             cursor.press()
         case .menu(let path):
             freshField = nil
+            try await reader.choose(path, in: front.processIdentifier, while: runner.check(ticket))
             guard runner.isOpen(ticket) else { throw Task.isCancelled ? DeskError.stopped : .person }
-            try await reader.choose(path, in: front.processIdentifier)
         case .again(let most): try await clickAgain(most)
         case .drag(let start, let end):
             let from = try await place(of: start, in: scene), to = try await place(of: end, in: scene)
@@ -273,14 +273,20 @@ final class MacDesk: WorkingDesk {
     }
 
     /// Waits for what the step before brings up. It can still be sliding into its place.
-    private func place(ofNew name: String, in app: NSRunningApplication, besides before: [DiveCore.Control]) async throws -> CGPoint {
+    private func place(ofNew name: String, in app: NSRunningApplication, besides before: Scene) async throws -> CGPoint {
         guard !Capture.staysOut(app.processIdentifier, app.bundleIdentifier ?? "") else { throw DeskError.refused("This app holds passwords.") }
         let end = ProcessInfo.processInfo.systemUptime + 1.5 + (lastStep?.patience ?? 0), screen = CGDisplayBounds(display(of: window))
         var last: DiveCore.Control?, why = "Nothing called \(name) has come up.", unclear: (names: [String], until: TimeInterval)?, scrolls = 0
         while ProcessInfo.processInfo.systemUptime < min(end, unclear?.until ?? end) {
+            // The person may have chosen it themselves.
+            guard runner.isOpen(ticket) else { throw Task.isCancelled ? DeskError.stopped : .person }
             let all = await newcomers.read(app.processIdentifier, withTexts: true)?.controls ?? []
-            // Nobody has listed the texts before, but the picture knows where something has changed.
-            let old = before + all.filter { $0.kind == "text" && !eyes.hasChanged(in: $0.frame, since: lookedAt) }
+            // Nobody has listed the texts before, nor what was left out of a long list. But the picture knows where something has
+            // changed, as long as that is larger than a word.
+            let old = before.controls + all.filter { control in
+                guard control.kind == "text" || showsScreen && !before.isWhole else { return false }
+                return !eyes.hasChanged(around: control.frame, since: lookedAt)
+            }
             // A long list shows only its beginning.
             var hidden: (frame: CGRect, list: CGRect)?
             switch ByName.newcomer(called: name, in: all, besides: old) {
@@ -292,8 +298,8 @@ final class MacDesk: WorkingDesk {
                 guard isStill, !frame.isEmpty else { break }
                 guard let list, scrolls < 3 else { return CGPoint(x: frame.midX, y: frame.midY) }
                 hidden = (all[number].frame, list)
-            case .several(let names):
-                (why, last) = ("More than one is called like that: \(names.prefix(8).joined(separator: "; "))", nil)
+            case .unsure(let names):
+                (why, last) = ("It is not clear which one is meant. There is: \(names.prefix(8).joined(separator: "; "))", nil)
                 // Suggestions get fewer with every letter that arrives. After that nobody waits.
                 if unclear?.names != names { unclear = (names, ProcessInfo.processInfo.systemUptime + 0.4) }
             case .none:

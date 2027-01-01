@@ -1,4 +1,5 @@
 import AppKit
+import DiveCore
 
 /// Where a request can be typed, on the black of the open notch. It is a window of its own, because the app in front gets
 /// the keyboard back only when the window that had it goes away.
@@ -11,7 +12,8 @@ final class TypingField: NSObject, NSTextViewDelegate, NSTextFieldDelegate, NSWi
     let text = NSTextView()
     /// For a key. While it has the keyboard, macOS lets no other app listen.
     let secret = NSSecureTextField()
-    private var isOpen = false, isSecret = false
+    private var isOpen = false, use = NotchState.Typed.request
+    private var isSecret: Bool { use == .secret }
     private let scroll = NSScrollView()
     /// A line is this high, and its letters stand that far below its upper edge.
     private static let line: CGFloat = 22, baseline: CGFloat = 17
@@ -42,8 +44,10 @@ final class TypingField: NSObject, NSTextViewDelegate, NSTextFieldDelegate, NSWi
     }
 
     /// The first line stands on `start`, in screen coordinates. What was typed before and not sent is still there.
-    func open(on start: CGPoint, room: CGFloat, isSecret: Bool = false) {
-        (isOpen, self.isSecret, secret.stringValue) = (true, isSecret, "")
+    func open(on start: CGPoint, room: CGFloat, for use: NotchState.Typed = .request) {
+        (isOpen, self.use, secret.stringValue) = (true, use, "")
+        // A request that was begun is no address.
+        if use != .request { text.string = "" }
         panel.contentView = isSecret ? secret : scroll
         // A field of macOS begins its text two points further in.
         panel.setFrame(CGRect(x: start.x - (isSecret ? 2 : 0), y: start.y + Self.baseline - Self.line, width: room, height: Self.line), display: true)
@@ -63,7 +67,7 @@ final class TypingField: NSObject, NSTextViewDelegate, NSTextFieldDelegate, NSWi
     private func end(with request: String?) {
         guard isOpen else { return }
         close()
-        if request != nil, !isSecret { text.string = "" }
+        if request != nil || use != .request { text.string = "" }
         secret.stringValue = ""
         onGrow(lines)
         onEnd(request)
@@ -97,7 +101,8 @@ final class TypingField: NSObject, NSTextViewDelegate, NSTextFieldDelegate, NSWi
         return true
     }
 
-    func windowDidResignKey(_ notification: Notification) { end(with: nil) }
+    /// Whoever goes to copy a key comes back with it, and clicks on the field again.
+    func windowDidResignKey(_ notification: Notification) { if use == .request { end(with: nil) } }
 }
 
 private final class KeyPanel: NSPanel {

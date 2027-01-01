@@ -329,16 +329,16 @@ private final class PretendModel: DriverSource, Driver {
         let model = PretendModel { _ in "done Ok" }, stage = Stage(model)
         var isOver = false
         stage.conversation.askForKey("OpenAI") {}
-        #expect(stage.notch.state == .typing("Key for OpenAI", why: "It stays in the keychain of this Mac", isSecret: true))
+        #expect(stage.notch.state == .typing("Key for OpenAI", why: "It stays in the keychain of this Mac", for: .secret))
         stage.conversation.take(typed: nil)
         #expect(stage.notch.state == .asleep)
         stage.conversation.askForKey(nil) { isOver = true }
         stage.conversation.take(typed: "http://example.com")
-        #expect(stage.notch.state == .typing("Address of the server", why: "It begins with https://, or with http://localhost for a server on this Mac"))
+        #expect(stage.notch.state == .typing("Address of the server", why: "It begins with https://, or with http://localhost for a server on this Mac", for: .thing))
         stage.conversation.take(typed: "http://localhost:9999/v1")
-        #expect(stage.notch.state == .typing("Name of the model"))
+        #expect(stage.notch.state == .typing("Name of the model", for: .thing))
         stage.conversation.take(typed: "org/small")
-        #expect(stage.notch.state == .typing("Key for the server", answers: ["No key"], why: "It stays in the keychain of this Mac", isSecret: true) && !isOver)
+        #expect(stage.notch.state == .typing("Key for the server", answers: ["No key"], why: "It stays in the keychain of this Mac", for: .secret) && !isOver)
         stage.notch.onAnswer("No key")
         #expect(isOver && stage.notch.state == .asleep && stage.model == "small")
         // What is typed next is a request again.

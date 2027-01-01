@@ -220,11 +220,19 @@ final class Hands: @unchecked Sendable {
         let sincePress = Int(lastPress.duration(to: .now) / .milliseconds(1))
         if sincePress < 40 { pause(UInt32(40 - sincePress)) }
         let lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+        // Whether Tab leads from field to field. In a table the keyboard stays where it is.
+        var isForm = true
         for (index, line) in lines.enumerated() {
             if index > 0 { try tap(CGKeyCode(kVK_Return), holding: []) }
             // Between two cells of a table it has to be the key, and not the sign.
             for (index, cell) in line.split(separator: "\t", omittingEmptySubsequences: false).enumerated() {
-                if index > 0 { try tap(CGKeyCode(kVK_Tab), holding: []) }
+                if index > 0 {
+                    let before = isForm ? focus() : nil
+                    try tap(CGKeyCode(kVK_Tab), holding: [])
+                    if isForm { isForm = hasLeft(before) }
+                    // The next field can be one for a password.
+                    try keepOutOfPasswords()
+                }
                 for piece in typingPieces(of: cell) {
                     try hold(key(0, down: true, text: piece), release: key(0, down: false, text: piece)) {}
                     pause(1)
@@ -273,18 +281,33 @@ final class Hands: @unchecked Sendable {
                                   data1: key.rawValue << 16 | state << 8, data2: -1)?.cgEvent
     }
 
+    /// The app gets to the key when it has time.
+    private func hasLeft(_ field: AXUIElement?) -> Bool {
+        for _ in 0..<30 {
+            pause(4)
+            if let field, let now = focus(), !CFEqual(now, field) { return true }
+        }
+        return false
+    }
+
     /// Nil when the front app gives no answer.
     private func focusIsPasswordField() -> Bool? {
+        guard let focus = focus() else { return nil }
+        var subrole: CFTypeRef?
+        AXUIElementCopyAttributeValue(focus, kAXSubroleAttribute as CFString, &subrole)
+        return subrole as? String == kAXSecureTextFieldSubrole
+    }
+
+    /// What has the keyboard.
+    private func focus() -> AXUIElement? {
         guard let front = NSWorkspace.shared.frontmostApplication else { return nil }
         let app = AXUIElementCreateApplication(front.processIdentifier)
         // An app that hangs must not hold up the hands.
         AXUIElementSetMessagingTimeout(app, 0.25)
         var focused: CFTypeRef?
-        var subrole: CFTypeRef?
         guard AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
               let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
-        AXUIElementCopyAttributeValue(focused as! AXUIElement, kAXSubroleAttribute as CFString, &subrole)
-        return subrole as? String == kAXSecureTextFieldSubrole
+        return (focused as! AXUIElement)
     }
 
     // MARK: Posting

@@ -107,11 +107,11 @@ public struct NotchCopy: Equatable, Sendable {
                 rows.append(Row(kind: .job(Job(name: job.name, now: now, done: job.done, all: job.all)), text: job.name, width: room, y: y))
             }
         case .halfway: add(hint ?? "Click to finish the setup")
-        case .typing(let question, let answers, let why, let isSecret):
+        case .typing(let question, let answers, let why, let use):
             add(question, most: 3)
             if !why.isEmpty { add(why, .quiet, most: 3) }
             add(answers)
-            if typed == 0 { add(isSecret ? "Paste it here" : question.isEmpty ? "What should it do?" : "Type the answer", .grey) } else { y += y == 0 ? 21 : 22 }
+            if typed == 0 { add(use == .secret ? "Paste it here" : question.isEmpty ? "What should it do?" : "Type the answer", .grey) } else { y += y == 0 ? 21 : 22 }
             field = y
             y += CGFloat(max(typed, 1) - 1) * 22
             below = 14

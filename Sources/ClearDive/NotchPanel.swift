@@ -200,8 +200,9 @@ final class NotchPanel {
         fit()
         field.onGrow = { [model] in model.typed = $0 }
         // One turn later, when the notch knows how many lines stand above the field.
-        typingWatch = model.$state.map { if case .typing = $0 { true } else { false } }.removeDuplicates()
-            .receive(on: DispatchQueue.main).sink { [weak self] isTyping in isTyping ? self?.openField() : self?.field.close() }
+        // Also when it goes from a request to a key, which needs the other field.
+        typingWatch = model.$state.map { if case .typing(_, _, _, let use) = $0 { use } else { nil } }.removeDuplicates()
+            .receive(on: DispatchQueue.main).sink { [weak self] use in use == nil ? self?.field.close() : self?.openField() }
         // The field closes with every answer, and there can be a next question.
         field.onEnd = { [weak self] text in
             self?.onTyped(text)
@@ -237,8 +238,8 @@ final class NotchPanel {
     private func openField() {
         guard let line = model.copy.field else { return }
         let left = picture.frame.midX - model.size.width / 2 + NotchFace.margin
-        let isSecret = if case .typing(_, _, _, true) = model.state { true } else { false }
-        field.open(on: CGPoint(x: left, y: picture.frame.maxY - model.layout.closed.height - line), room: NotchFace.room(in: model.layout.closed), isSecret: isSecret)
+        let use = if case .typing(_, _, _, let use) = model.state { use } else { NotchState.Typed.request }
+        field.open(on: CGPoint(x: left, y: picture.frame.maxY - model.layout.closed.height - line), room: NotchFace.room(in: model.layout.closed), for: use)
     }
 
     /// Sits on the screen with a notch, or at the top of the main screen when there is none.

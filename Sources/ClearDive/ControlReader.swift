@@ -55,6 +55,9 @@ actor ControlReader: TextPlace {
     /// The field that was found last.
     private var focus: AXUIElement?
 
+    /// An app that hangs must not hold up everything else. What is set for the element of an app counts only for that one.
+    init() { AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 1) }
+
     /// Nil when the app has no window or does not answer. With texts, whatever is written there is listed too, for who looks for a
     /// choice on a page that does not say what can be clicked.
     func read(_ pid: pid_t, within budget: Duration = .milliseconds(300), withTexts: Bool = false) -> Reading? {
@@ -77,6 +80,8 @@ actor ControlReader: TextPlace {
             let box = rect(v[2...3])
             var inside = visible
             if let box, box.width > 0, box.height > 0 {
+                // A menu lies above the window, and can reach over its edge.
+                if role == kAXMenuRole, !isPage { (visible, inside) = (box, box) }
                 guard box.intersects(visible) else {
                     if withTexts, let home = home.last { outside.append((node, home)) }
                     continue
@@ -122,10 +127,13 @@ actor ControlReader: TextPlace {
     /// What lies out of the window beside some controls of the last reading, as the rest of a long list of choices does, and the part of
     /// that list that can be seen.
     func hidden(beside numbers: [Int]) -> [(control: Control, list: CGRect)] {
-        var lists: [Int: CGRect] = [:]
+        // Also where nothing of a list can be seen, because to find that out again for each of its entries would take seconds.
+        var lists: [Int: CGRect?] = [:]
+        let end = ContinuousClock.now + .milliseconds(200)
         return outside.prefix(600).compactMap { node, home in
-            guard let list = lists[home] ?? seen(of: home, among: numbers) else { return nil }
-            lists[home] = list
+            guard .now < end else { return nil }
+            if lists[home] == nil { lists[home] = .some(seen(of: home, among: numbers)) }
+            guard let list = lists[home] ?? nil else { return nil }
             let v = values(of: node, Self.keys)
             guard let box = rect(v[2...3]), box.width > 2, box.height > 2 else { return nil }
             let text = v[0] as? String == kAXStaticTextRole ? copy(node, kAXValueAttribute) as? String : nil
@@ -142,7 +150,7 @@ actor ControlReader: TextPlace {
     }
 
     private func seen(of home: Int, among numbers: [Int]) -> CGRect? {
-        let boxes = numbers.filter { homes.indices.contains($0) && homes[$0].contains(home) }.prefix(200).compactMap { isOnTop($0) ? frame(of: $0 + 1) : nil }
+        let boxes = numbers.filter { homes.indices.contains($0) && homes[$0].contains(home) }.prefix(60).compactMap { isOnTop($0) ? frame(of: $0 + 1) : nil }
         return boxes.isEmpty ? nil : boxes.reduce(.null) { $0.union($1) }
     }
 
@@ -171,14 +179,16 @@ actor ControlReader: TextPlace {
         var entries: [MenuItem] { inside(node) }
     }
 
-    /// Takes something from the menu bar of an app, without opening it on the screen.
-    func choose(_ path: [String], in pid: pid_t) throws {
+    /// Takes something from the menu bar of an app, without opening it on the screen. To find it can take a moment, in which the person
+    /// can say stop, so `isWanted` is asked right before.
+    func choose(_ path: [String], in pid: pid_t, while isWanted: @Sendable () -> Bool = { true }) throws {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.5)
         guard let bar = element(app, kAXMenuBarAttribute) else { throw DeskError.refused("This app has no menu bar.") }
         let item = try MenuPath.find(path, in: items(in: bar))
         // Whatever opens a dialog may answer only when that is closed again.
         AXUIElementSetMessagingTimeout(item.node, 0.3)
+        guard isWanted() else { return }
         let answer = AXUIElementPerformAction(item.node, kAXPressAction as CFString)
         guard answer == .success || answer == .cannotComplete else { throw DeskError.refused("\(item.title) cannot be chosen now.") }
     }

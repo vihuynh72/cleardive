@@ -75,7 +75,7 @@ private let spoken: [(Command?, [String])] = [
     (.goOnWork, ["go on with the job", "Please continue the work."]),
     (.playPause, ["play", "pause", "play or pause", "play music", "pause music", "stop music", "stop the music",
                   "Stop the video.", "stop playing", "Pause the film.", "keep playing", "go on with the movie", "pause this song"]),
-    (.press("next track"), ["Next song.", "skip this song", "Play the next song, please."]), (.press("previous track"), ["previous song", "go back a track"]), (.mute, ["mute the video"]),
+    (.press("next track"), ["Next song.", "skip this song", "Play the next song, please."]), (.press("previous track"), ["previous song", "go back a track"]), (.mute, ["mute the video"]), (nil, ["play the movie", "play the song"]),
     (.volumeUp, ["volume up", "turn it up", "turn volume up", "Turn it up a bit.", "a little louder", "make it louder, please"]),
     (.volumeDown, ["volume down", "turn down the volume", "turn the volume down a little bit", "Make it a bit quieter."]),
     (.screenshot, ["Take a screenshot.", "screenshot"]), (.lock, ["Lock the screen.", "lock my Mac"]), (.sleep, ["Put the Mac to sleep, please."]),

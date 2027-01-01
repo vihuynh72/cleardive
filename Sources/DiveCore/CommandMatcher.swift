@@ -233,8 +233,10 @@ public enum CommandMatcher {
 
         add(.playPause, "play|pause|play pause|play or pause|resume|play it|pause it|stop playing")
         add(.playPause, "unpause|keep playing|go on playing|continue playing")
+        // "Play the movie" can mean one that is in view and has not begun.
+        for thing in ["video", "the video", "music", "the music"] { add(.playPause, "play \(thing)") }
         for thing in ["video", "the video", "music", "the music", "film", "the film", "movie", "the movie"] {
-            add(.playPause, "play \(thing)|pause \(thing)|resume \(thing)|stop \(thing)|continue \(thing)|unpause \(thing)|go on with \(thing)")
+            add(.playPause, "pause \(thing)|resume \(thing)|stop \(thing)|continue \(thing)|unpause \(thing)|go on with \(thing)")
             add(.mute, "mute \(thing)")
             add(.unmute, "unmute \(thing)")
         }

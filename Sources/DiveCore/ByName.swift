@@ -44,34 +44,74 @@ public enum ByName {
         return ways.lazy.map { way in controls.filter { way($0.element) } }.first { !$0.isEmpty } ?? []
     }
 
-    /// What has come up since a list was made, and has the name. "San Jose" is also "San Jose, CA (SJC)", when nothing else begins like that.
-    public enum Newcomer: Equatable { case none, one(Int), several([String]) }
+    /// What has come up since a list was made, and has the name. `unsure` holds what it could be.
+    public enum Newcomer: Equatable { case none, one(Int), unsure([String]) }
 
-    /// Which of them were not there before, by their place in the list.
+    /// Which of them were not there before, by their place in the list. What has only moved is not new: of one name there are as many
+    /// new ones as there are more than before.
     public static func newcomers(in controls: [Control], besides before: [Control]) -> [Int] {
-        controls.indices.filter { i in
-            !before.contains { $0.name == controls[i].name && $0.kind == controls[i].kind && abs($0.frame.minX - controls[i].frame.minX) < 4 && abs($0.frame.minY - controls[i].frame.minY) < 4 }
+        func key(_ control: Control) -> String { "\(control.kind) \(control.name)" }
+        func distance(_ a: Control, _ b: Control) -> CGFloat { max(abs(a.frame.minX - b.frame.minX), abs(a.frame.minY - b.frame.minY)) }
+        var old = Dictionary(grouping: before, by: key), fresh: [Int] = []
+        for i in controls.indices {
+            let name = key(controls[i])
+            if let same = old[name]?.firstIndex(where: { distance($0, controls[i]) < 4 }) { old[name]!.remove(at: same) } else { fresh.append(i) }
         }
+        // Each of the others has gone to the nearest place that is left.
+        for (name, others) in old {
+            for one in others {
+                guard let moved = fresh.filter({ key(controls[$0]) == name }).min(by: { distance(controls[$0], one) < distance(controls[$1], one) }) else { break }
+                fresh.removeAll { $0 == moved }
+            }
+        }
+        return fresh
     }
 
-    /// `one` is its place in the list. What was there before has a number, so whoever goes by the name means something new.
+    /// `one` is its place in the list. What was there before has a number, so whoever goes by the name means something new. "San Jose"
+    /// is also "San Jose, CA (SJC)", when nothing else begins like that. But what sends, pays or deletes needs its whole name, because
+    /// "Delete for everyone" is not "Delete".
     public static func newcomer(called name: String, in controls: [Control], besides before: [Control]) -> Newcomer {
-        let wanted = letters(name), text = String(wanted)
-        guard !wanted.isEmpty else { return .none }
-        // Of two with the same name, one that says that it can be clicked counts more than a mere text. In a long text many names occur.
-        typealias Named = (offset: Int, element: Control, letters: String)
+        let text = String(letters(name)), wanted = words(name)
+        guard !text.isEmpty else { return .none }
+        typealias Named = (offset: Int, element: Control, words: [String])
+        let named: [Named] = controls.enumerated().map { ($0.offset, $0.element, words($0.element.name)) }.filter { contains($0.words, wanted) || String(letters($0.element.name)) == text }
+        let fresh = newcomers(in: named.map(\.element), besides: before.filter { old in named.contains { $0.element.name == old.name } }), new = fresh.map { named[$0] }
         func isText(_ one: Named) -> Bool { one.element.kind == "text" }
-        let ways: [(Named) -> Bool] = [{ !isText($0) && $0.letters == text }, { $0.letters == text }, { !isText($0) && $0.letters.hasPrefix(text) },
-                                       { $0.letters.hasPrefix(text) && $0.letters.count < 80 }, { !isText($0) && $0.letters.contains(text) }]
-        let named: [Named] = controls.enumerated().map { ($0.offset, $0.element, String(letters($0.element.name))) }.filter { $0.letters.contains(text) }
-        let fresh = newcomers(in: named.map(\.element), besides: before), new = fresh.map { named[$0] }
-        guard var found = ways.lazy.map({ way in new.filter(way) }).first(where: { !$0.isEmpty }) else { return .none }
+        // "Wi-Fi" is "wifi", but "1.5" is not "15".
+        func isSame(_ one: Named) -> Bool { one.words == wanted || String(letters(one.element.name)) == text && !text.contains(where: \.isNumber) }
+        func begins(_ one: Named) -> Bool { one.words.starts(with: wanted) && !isFinal(one.element.name) }
+        // Of two with the same name, one that says that it can be clicked counts more than a mere text. In a long text many names occur.
+        let ways: [(Named) -> Bool] = [{ !isText($0) && isSame($0) }, isSame, { !isText($0) && begins($0) }, { begins($0) && $0.element.name.count < 80 },
+                                       { $0.element.kind == "option" && !isFinal($0.element.name) }]
+        guard var found = ways.lazy.map({ way in new.filter(way) }).first(where: { !$0.isEmpty }) else {
+            let near = new.filter { $0.element.name.count < 80 }.map(\.element.name)
+            return near.isEmpty ? .none : .unsure(near)
+        }
         // Beside an open menu there can be a button of the same name, which has only come with the pointer.
         let inMenu = found.filter { ["menuitem", "option"].contains($0.element.kind) }
         if inMenu.count == 1 { found = inMenu }
         // A text often lies in a row or a link of the same name, and it does not matter which of them is clicked.
         let one = found.min { $0.element.frame.width * $0.element.frame.height < $1.element.frame.width * $1.element.frame.height }!
-        return found.allSatisfy { $0.element.frame.intersects(one.element.frame) } ? .one(one.offset) : .several(found.map(\.element.name))
+        return found.allSatisfy { $0.element.frame.intersects(one.element.frame) } ? .one(one.offset) : .unsure(found.map(\.element.name))
+    }
+
+    /// Small and without accents, and "9:30am" in three pieces. "Don't" stays one word.
+    static func words(_ text: String) -> [String] {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).replacing(#/['’]/#, with: "").matches(of: #/[^\W\d_]+|\d+/#).map { String($0.output) }
+    }
+
+    /// Whether some words follow each other in others. "Mute" is not in "Unmute", and "save" not in "Don't save".
+    private static func contains(_ all: [String], _ some: [String]) -> Bool {
+        guard !some.isEmpty, all.count >= some.count else { return false }
+        return (0...(all.count - some.count)).contains { start in
+            all[start..<(start + some.count)].elementsEqual(some) && !all[..<start].contains { ["dont", "not", "never", "no", "without", "stop", "cancel"].contains($0) }
+        }
+    }
+
+    /// Whether a name says that it sends, pays or deletes something.
+    static func isFinal(_ name: String) -> Bool { name.lowercased().contains(final) }
+    private static var final: Regex<Substring> {
+        #/\b(?:send|submit|pay|buy|order|purchase|check ?out|book|donate|transfer|confirm|post|publish|delete|remove|erase|discard|empty|unsubscribe|sign ?out|log ?out)\b/#
     }
 
     private static func inView(_ scene: Scene) -> [(offset: Int, element: Control)] {
@@ -92,7 +132,7 @@ public enum ByName {
         let name = control.name.lowercased()
         return switch control.kind {
         case "button", "menuitem": !harmless.contains(String(letters(name)))
-        case "link": name.contains(#/\b(?:send|submit|pay|buy|order|purchase|check ?out|book|donate|transfer|confirm|post|publish|delete|remove|erase|discard|empty|unsubscribe|sign ?out|log ?out)\b/#)
+        case "link": isFinal(name)
         default: false
         }
     }
@@ -109,5 +149,5 @@ public enum ByName {
         return (click, String(match.2), match.3.map(String.init) ?? "")
     }
 
-    static func letters(_ text: String) -> [Character] { text.lowercased().filter { $0.isLetter || $0.isNumber } }
+    static func letters(_ text: String) -> [Character] { text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).filter { $0.isLetter || $0.isNumber } }
 }
