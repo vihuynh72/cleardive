@@ -60,9 +60,9 @@ struct InputDevice: Equatable {
             .compactMap { try? $0.bundleID }.filter(isApp)
     }
 
-    /// macOS listens too, for "Siri" and for the sounds around, and that is no call.
+    /// macOS listens too, for "Siri" and for the sounds around, and that is no call. Nor is it one to dictate into an app that says so.
     static func isApp(_ id: String) -> Bool {
-        guard id.hasPrefix("com.apple.") else { return !id.isEmpty }
+        guard id.hasPrefix("com.apple.") else { return !id.isEmpty && id != Listener.dictation }
         return callers[id] != nil || running(id).contains { $0.activationPolicy == .regular }
     }
 

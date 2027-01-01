@@ -161,8 +161,11 @@ private final class PretendModel: DriverSource, Driver {
 
     /// Whether a film plays, whether another app uses the microphone, and whether the mouse was moved lately.
     var isLoud = false, isInACall = false, isMouseInUse = true, deafness: String?
+    /// Where another app says that it listens, and whether it runs.
+    private let center = NotificationCenter()
+    var isDictationThere = true
 
-    init(_ models: PretendModel..., isNew: Bool = false, wakes: Bool = false) {
+    init(_ models: PretendModel..., isNew: Bool = false, wakes: Bool = false, longestDictation: Duration = .seconds(900)) {
         let folder = FileManager.default.temporaryDirectory.appending(path: "conversation-\(UUID())")
         let engines = PretendEngines(defaults: Memory(), keychain: Keychain(service: "app.cleardive.tests.none"))
         engines.models = models
@@ -181,7 +184,7 @@ private final class PretendModel: DriverSource, Driver {
             isAllowed: { true }, log: WorkLog(folder: folder), vocabulary: Words(file: folder.appending(path: "words.txt")),
             about: AboutMe(file: folder.appending(path: "about me.txt"), copy: folder.appending(path: "rules/about.md")), recall: nil, wakes: { wakes }, isLoud: { [weak self] in self?.isLoud == true },
             isInACall: { [weak self] in self?.isInACall == true },
-            mouth: { [mouth] in mouth }, deafness: { [weak self] in self?.deafness },
+            mouth: { [mouth] in mouth }, center: center, isDictationThere: { [weak self] in self?.isDictationThere == true }, longestDictation: longestDictation, deafness: { [weak self] in self?.deafness },
             place: field, corrected: { $0 }, isMouseInUse: { [weak self] in self?.isMouseInUse == true },
             isNew: { _ in isNew }))
     }
@@ -196,6 +199,12 @@ private final class PretendModel: DriverSource, Driver {
         conversation.toggle()
         #expect(await soon { self.tape.isOpen })
         await say("", 0.5)
+    }
+
+    /// What another app says about itself, and whether it makes this one deaf.
+    func other(says what: String, isElsewhere: Bool) async {
+        center.post(name: Listener.elsewhere, object: what)
+        #expect(await soon { self.conversation.isElsewhere == isElsewhere })
     }
 
     func say(_ words: String, _ silence: Double = 2) async { await tape.play(Voice.say(words) + Voice.silence(silence)) }
@@ -636,6 +645,45 @@ private final class PretendModel: DriverSource, Driver {
         #expect(stage.done == 1 && stage.says == "Ok")
         stage.conversation.toggle()
         #expect(await stage.soon { stage.tape.isOpen })
+    }
+
+    /// Somebody dictates into another app, and that one says so.
+    @Test func whatIsSaidToAnotherAppIsNotHeard() async {
+        let stage = Stage(click)
+        await stage.open()
+        // After a pause it was meant for this one, also when nobody has waited for the end of it.
+        await stage.say("open the comments", 0.4)
+        await stage.other(says: "begin", isElsewhere: true)
+        await stage.say("dear sam i am late")
+        #expect(await stage.soon { stage.done == 1 && stage.says == "Ok" })
+        // Half a minute without a word would close the microphone.
+        await stage.tape.play(Voice.silence(31))
+        await stage.other(says: "end", isElsewhere: false)
+        #expect(stage.tape.isOpen)
+        // Without a pause the rest of it goes there.
+        await stage.say("like the", 0)
+        await stage.other(says: "begin", isElsewhere: true)
+        await stage.say("weather here")
+        await stage.other(says: "end", isElsewhere: false)
+        await stage.say("like this post")
+        #expect(await stage.soon { stage.done == 2 })
+        #expect(click.asked.withLock { $0 } == ["open the comments", "like this post"])
+    }
+
+    /// The other app can have gone without a word, or forget to say it. And without that app nobody can say it at all.
+    @Test(arguments: [true, false]) func listensAgainWithoutTheOtherApp(hasGone: Bool) async {
+        let stage = Stage(click, longestDictation: hasGone ? .seconds(900) : .milliseconds(20))
+        await stage.open()
+        await stage.other(says: "begin", isElsewhere: true)
+        await stage.other(says: "stop", isElsewhere: true)
+        stage.isDictationThere = !hasGone
+        #expect(await stage.soon { !stage.conversation.isElsewhere })
+        await stage.say("open the comments")
+        #expect(await stage.soon { stage.done == 1 })
+        guard hasGone else { return }
+        await stage.other(says: "begin", isElsewhere: false)
+        await stage.wait()
+        #expect(!stage.conversation.isElsewhere)
     }
 
     /// One paragraph follows the other, from wherever somebody has asked for it, and a stop or a click ends all of them.

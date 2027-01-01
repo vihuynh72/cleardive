@@ -21,6 +21,10 @@ final class Conversation {
         /// Whether the person is in a call, or records something.
         var isInACall: @MainActor () -> Bool = { InputDevice.isUsedElsewhere }
         var mouth: @MainActor () -> any Speaking = { Mouth.own }
+        /// Where other apps say what goes on, whether the app is there that somebody can dictate into, and how long they do that at most.
+        var center: NotificationCenter = DistributedNotificationCenter.default()
+        var isDictationThere: @MainActor () -> Bool = { !NSRunningApplication.runningApplications(withBundleIdentifier: Listener.dictation).isEmpty }
+        var longestDictation = Duration.seconds(900)
         /// Why nobody can be heard now. Nil when somebody can.
         var deafness: @MainActor () -> String? = { InputDevice.deafness }
         /// Whether somebody who has called from afar wants to hear the answers.
@@ -100,7 +104,9 @@ final class Conversation {
     /// Jobs that have ended while nobody looked, and how many went on at the last look.
     private var unseen: [JobRunner] = [], going = 0
     private var unloading: Task<Void, Never>?
-    private var pointer: AnyCancellable?, locks: AnyCancellable?, work: AnyCancellable?
+    private var pointer: AnyCancellable?, locks: AnyCancellable?, work: AnyCancellable?, others: AnyCancellable?
+    /// Waits for the person to come back from another app.
+    private var returning: Task<Void, Error>?
 
     init(notch: NotchModel, setup: SetupGuide, engines: Engines, jobs: Jobs, parts: Parts = Parts()) {
         self.parts = parts
@@ -163,7 +169,9 @@ final class Conversation {
         getReady()
         // Whoever moves the pointer onto the notch is about to click it.
         pointer = notch.$state.filter { $0 == .peek }.sink { [weak self] _ in self?.getReady() }
-        let center = DistributedNotificationCenter.default()
+        let center = parts.center
+        others = center.publisher(for: Listener.elsewhere).compactMap { ["begin": true, "end": false][$0.object as? String] }
+            .receive(on: DispatchQueue.main).sink { [weak self] in self?.leave($0) }
         locks = center.publisher(for: .init("com.apple.screenIsLocked")).map { _ in true }
             .merge(with: center.publisher(for: .init("com.apple.screenIsUnlocked")).map { _ in false })
             .receive(on: DispatchQueue.main).sink { [weak self] in self?.lock($0) }
@@ -177,6 +185,23 @@ final class Conversation {
         isOpen ? close() : doze()
         // Whoever comes back may ask what is next.
         if !isLocked { readAgenda() }
+    }
+
+    /// Whether the person talks to another app now.
+    var isElsewhere: Bool { listener.isElsewhere.withLock { $0 } }
+
+    /// The other app says itself when somebody dictates into it. It may have gone before it says that this is over, and anybody can
+    /// pretend to be it, so nothing else may ever come of that.
+    private func leave(_ isLeaving: Bool) {
+        let isElsewhere = isLeaving && parts.isDictationThere()
+        returning?.cancel()
+        listener.isElsewhere.withLock { $0 = isElsewhere }
+        guard isElsewhere else { return }
+        returning = Task {
+            let end = ContinuousClock.now + parts.longestDictation
+            while .now < end, parts.isDictationThere() { try await Task.sleep(for: .seconds(1)) }
+            listener.isElsewhere.withLock { $0 = false }
+        }
     }
 
     private func readAgenda() { Task { [agenda = engines.makeAgenda()] in await agenda?.refresh() } }
@@ -212,7 +237,7 @@ final class Conversation {
     }
 
     private func say(_ answer: String) {
-        guard isWoken, answer != spoken, parts.answersAloud(), !parts.isInACall() else { return }
+        guard isWoken, answer != spoken, parts.answersAloud(), !parts.isInACall(), !isElsewhere else { return }
         spoken = answer
         silence()
         talk(answer)
@@ -220,7 +245,7 @@ final class Conversation {
 
     /// Reads something to somebody who has asked for that, from wherever they did. One text follows the other.
     func recite(_ text: String) throws {
-        guard !parts.isInACall() else { throw DeskError.refused("They are in a call, and the others would hear it. Put it into done instead, as short as it can be.") }
+        guard !parts.isInACall(), !isElsewhere else { throw DeskError.refused("They are in a call, or they dictate, and it would be heard there. Put it into done instead, as short as it can be.") }
         guard parts.mouth().isThere else {
             parts.mouth().fetch()
             throw DeskError.refused("The voice is being downloaded just now. Say in done that they can ask again in two minutes.")
@@ -456,6 +481,11 @@ final class Conversation {
             sentences += 1
             sentence.goOn()
             assistant.hold()
+        case .dropped:
+            (sentence, isMidSentence, meaning, hasStoppedTheAI) = (SentenceReader(), false, nil, false)
+            scribe?.dropDraft()
+            // A model can have begun to think about the first half.
+            if !assistant.isWorking { assistant.stop() }
         case .said where hasStoppedTheAI: (hasStoppedTheAI, isMidSentence, sentence) = (false, false, SentenceReader())
         case .said(let heard, let sound, let isMore) where holdsText && !heard.isCall && match(heard.text) != .stop:
             keep(sound, [heard.text], "dictated")
