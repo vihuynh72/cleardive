@@ -15,6 +15,13 @@ import Testing
         #expect(!field.textView(field.text, doCommandBy: #selector(NSResponder.moveLeft)))
     }
 
+    /// Nobody may read a key over the shoulder, nor find it there the next time.
+    @Test func aKeyIsNotShown() {
+        let field = TypingField()
+        #expect(field.secret is NSSecureTextField && field.secret.stringValue.isEmpty)
+        #expect(!field.control(field.secret, textView: field.text, doCommandBy: #selector(NSResponder.moveLeft)))
+    }
+
     @Test func growsWithTheTextUpToFiveLines() {
         let field = TypingField(), line = "one two three four five six seven "
         #expect(field.lines == 0)

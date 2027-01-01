@@ -17,7 +17,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         conversation.menuLine = notch.drawer.act(named:isLoose:)
         conversation.openMenu = notch.drawer.open
         notch.drawer.acts = .init(checkVoice: conversation.checkVoice, doze: conversation.doze, setUp: notch.setup.open)
-        notch.field.onEnd = conversation.take(typed:)
+        notch.drawer.acts.askForKey = { provider in
+            conversation.askForKey(provider) {
+                notch.drawer.open()
+                notch.drawer.go(to: .model)
+            }
+        }
+        notch.onTyped = conversation.take(typed:)
         notch.setup.openIfNeeded()
         jobs.onNeed = Power.reopensApp
         jobs.resume()

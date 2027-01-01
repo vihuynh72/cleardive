@@ -95,14 +95,19 @@ class Engines {
     /// Lets the chosen server see the screen, or no longer. It counts from the next picture on, also for a running request.
     func toggleSight() { saved.trusted.formSymmetricDifference([chosen.provider]) }
 
-    /// Elsewhere it has to be https, or anybody on the way could read along.
-    func addServer(at address: String, model: String, key: String) throws {
-        let name = model.components(separatedBy: "/").last!
-        let engine = URL(string: address).map { Engine(name: name, kind: .server, address: $0, model: model) }
-        guard let engine, !name.isEmpty, engine.address.host()?.isEmpty == false,
-              engine.hasLocalAddress || engine.address.scheme?.lowercased() == "https" else {
-            throw DriverError.failed("It takes a model and an address: https://, or http://localhost for a server on this Mac.")
+    /// Where a server is. Elsewhere it has to be https, or anybody on the way could read along.
+    @discardableResult
+    static func place(_ address: String) throws -> URL {
+        guard let url = URL(string: address), url.host()?.isEmpty == false,
+              url.scheme?.lowercased() == "https" || Engine(name: "", kind: .server, address: url, model: "").hasLocalAddress else {
+            throw DriverError.failed("It begins with https://, or with http://localhost for a server on this Mac")
         }
+        return url
+    }
+
+    func addServer(at address: String, model: String, key: String) throws {
+        let engine = Engine(name: model.components(separatedBy: "/").last!, kind: .server, address: try Self.place(address), model: model)
+        guard !engine.name.isEmpty else { throw DriverError.failed("It takes the name of a model") }
         try keychain.save(key, for: engine.provider)
         saved.servers.removeAll { $0.address == engine.address && $0.model == model }
         saved.servers.append(engine)

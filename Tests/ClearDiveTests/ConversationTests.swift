@@ -154,6 +154,7 @@ private final class PretendModel: DriverSource, Driver {
     let setup: SetupGuide, jobs: Jobs
     private(set) var conversation: Conversation!
     private var engines: PretendEngines!
+    var model: String { engines.chosen.name }
     /// Whether the model may see the screen.
     var maySee: Bool { get { engines.maySee } set { engines.maySee = newValue } }
     private var desk: PretendDesk!, escape: (@MainActor () -> Void)?
@@ -321,6 +322,29 @@ private final class PretendModel: DriverSource, Driver {
         await stage.say("stop the job")
         #expect(await stage.soon { stage.notch.state == .did("No work is going on") })
         #expect(click.asked.withLock { $0 } == [])
+    }
+
+    /// Another server takes three answers, and a wrong one is asked for again. Nothing of it reaches the AI.
+    @Test func asksForAKeyOnTheNotch() async {
+        let model = PretendModel { _ in "done Ok" }, stage = Stage(model)
+        var isOver = false
+        stage.conversation.askForKey("OpenAI") {}
+        #expect(stage.notch.state == .typing("Key for OpenAI", why: "It stays in the keychain of this Mac", isSecret: true))
+        stage.conversation.take(typed: nil)
+        #expect(stage.notch.state == .asleep)
+        stage.conversation.askForKey(nil) { isOver = true }
+        stage.conversation.take(typed: "http://example.com")
+        #expect(stage.notch.state == .typing("Address of the server", why: "It begins with https://, or with http://localhost for a server on this Mac"))
+        stage.conversation.take(typed: "http://localhost:9999/v1")
+        #expect(stage.notch.state == .typing("Name of the model"))
+        stage.conversation.take(typed: "org/small")
+        #expect(stage.notch.state == .typing("Key for the server", answers: ["No key"], why: "It stays in the keychain of this Mac", isSecret: true) && !isOver)
+        stage.notch.onAnswer("No key")
+        #expect(isOver && stage.notch.state == .asleep && stage.model == "small")
+        // What is typed next is a request again.
+        stage.conversation.type()
+        stage.conversation.take(typed: "zoom in")
+        #expect(await stage.soon { stage.notch.state == .command("⌘=") })
     }
 
     @Test func aTypedRequestNeedsNoMicrophone() async {
