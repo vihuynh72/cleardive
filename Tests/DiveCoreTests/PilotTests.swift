@@ -29,9 +29,12 @@ private final class PretendDesk: Desk {
 
     func see() async throws -> Scene {
         if questions.withLock({ $0 -= 1; return $0 >= 0 }) { throw DeskError.person }
+        return Scene(app: "Pretend", title: isFrozen ? "" : "\(done.withLock { $0.count })", controls: await standing(), picture: isSeen ? .init(jpeg: .init(), size: .zero, area: .zero) : nil)
+    }
+
+    func standing() async -> [Control] {
         let number = looks.withLock { $0 += 1; return $0 }, names = names + (late.withLock { $0.map { number >= $0 } } == true ? ["Download"] : [])
-        return Scene(app: "Pretend", title: isFrozen ? "" : "\(done.withLock { $0.count })", controls: names.enumerated().map { Control(kind: "button", name: $1, frame: CGRect(x: 0, y: 40 * $0, width: 80, height: 30)) },
-              picture: isSeen ? .init(jpeg: .init(), size: .zero, area: .zero) : nil)
+        return names.enumerated().map { Control(kind: "button", name: $1, frame: CGRect(x: 0, y: 40 * $0, width: 80, height: 30)) }
     }
 
     func text() async throws -> String? {
@@ -223,7 +226,7 @@ private final class ScriptedModel: DriverSource, Driver {
         #expect(model.asked.withLock { $0.count } == (reacts ? 1 : 2))
         // The words, and what became of the click, are not lost on it.
         if !reacts {
-            #expect(model.last.contains("Not carried out, nor anything after it: click #1\nReason: Nothing changed on the screen."))
+            #expect(model.last.contains("Carried out: click #1\nNothing new has come for 0 seconds.\n"))
             #expect(model.last.contains("The person said: click One"))
         }
     }
@@ -373,12 +376,12 @@ private final class ScriptedModel: DriverSource, Driver {
     @Test func wordsAreNotLostWhileTheNotesAreRead() async throws {
         let desk = PretendDesk(), model = ScriptedModel("click #2\ndone New"), reading = Mutex(0)
         let pilot = Pilot(desk: desk, source: model, patience: .seconds(10), recall: { _, _ in
-            if reading.withLock({ $0 += 1; return $0 }) == 1 { try? await Task.sleep(for: .milliseconds(60)) }
+            // It takes until the new words are looked up as well.
+            if reading.withLock({ $0 += 1; return $0 }) == 1 { while reading.withLock({ $0 }) < 2 { try? await Task.sleep(for: .milliseconds(1)) } }
             return []
         }) { [events] in events.add($0) }
         async let work: Void = pilot.run("open the first")
         while reading.withLock({ $0 }) == 0 { try await Task.sleep(for: .milliseconds(1)) }
-        try await Task.sleep(for: .milliseconds(20))
         await pilot.hear("no, the second")
         await work
         #expect(model.asked.withLock { $0.count == 1 && $0[0].hasSuffix("The person said: open the first\nThe person said: no, the second") })
@@ -613,9 +616,8 @@ private final class ScriptedModel: DriverSource, Driver {
         async let work: Void = pilot.run("text Sam")
         try await events.wait(for: .asking("Which Sam?", []))
         await pilot.hear("dinner is ready")
-        for _ in 0..<500 where model.asked.withLock({ $0.count }) < 2 { try await Task.sleep(for: .milliseconds(1)) }
-        try await Task.sleep(for: .milliseconds(20))
-        #expect(events.list.filter { $0 == .asking("Which Sam?", []) }.count == 2)
+        for _ in 0..<2000 where events.list.filter({ $0 == .asking("Which Sam?", []) }).count < 2 { try await Task.sleep(for: .milliseconds(1)) }
+        #expect(events.list.filter { $0 == .asking("Which Sam?", []) }.count == 2 && model.asked.withLock { $0.count } == 2)
         await pilot.hear("Ortiz")
         await work
         #expect(desk.done.withLock { $0 } == [.click(.control(2))] && events.list.last == .finished("Ok"))
@@ -652,6 +654,15 @@ private final class ScriptedModel: DriverSource, Driver {
         await pilot(desk, model).run("send it")
         #expect(events.list.contains(.doing("Sending to Sam", careful: true)) && events.list.contains(.doing("Clicking One", careful: true)))
         #expect(events.list.contains(.doing("Clicking Two", careful: false)))
+    }
+
+    /// A server can take its time with an order. Whoever hears that nothing has happened would order again.
+    @Test(arguments: [true, false]) func waitsForWhatWasSent(comes: Bool) async {
+        let desk = PretendDesk(isFrozen: true), model = ScriptedModel("careful Paying Sam\nclick #1\nlook", "done Paid")
+        desk.late.withLock { $0 = comes ? 4 : nil }
+        await pilot(desk, model).run("pay")
+        #expect(model.asked.withLock { $0.count } == 2 && events.list.last == .finished("Paid"))
+        #expect(model.last.hasPrefix(comes ? "Carried out: click #1\nApp: " : "Carried out: click #1\nNothing new has come for 0 seconds.\nApp: ") && model.last.contains("Download") == comes)
     }
 
     /// The model is not asked over and over about a page that still loads.

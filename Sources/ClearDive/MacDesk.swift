@@ -118,6 +118,11 @@ final class MacDesk: WorkingDesk {
         return await reader.wholeText(app.processIdentifier)
     }
 
+    func standing() async -> [DiveCore.Control] {
+        guard let app else { return [] }
+        return await newcomers.read(app.processIdentifier, withTexts: true)?.controls ?? []
+    }
+
     private func copied(_ way: (Clipboard) async -> String?) async -> String? {
         // Nothing is pressed for words that may not be meant yet.
         while !isWorking, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }

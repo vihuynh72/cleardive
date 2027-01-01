@@ -104,8 +104,10 @@ actor ControlReader: TextPlace {
                 if name.isEmpty, let label = element(node, kAXTitleUIElementAttribute) {
                     name = String(([kAXValueAttribute, kAXTitleAttribute].lazy.compactMap { self.copy(label, $0) as? String }.first { !$0.trimmed.isEmpty } ?? "").trimmed.prefix(120))
                 }
+                let hint = (v[8] as? String)?.trimmed ?? ""
                 // Of a popup it is the choice that it shows.
-                controls.append(Control(kind: kind, name: name, frame: box, text: ["field", "search", "popup"].contains(kind) ? text(of: node) : nil))
+                controls.append(Control(kind: kind, name: name, frame: box, text: ["field", "search", "popup"].contains(kind) ? text(of: node) : nil,
+                                        hint: hint.isEmpty || hint == name ? nil : String(hint.prefix(60))))
                 elements.append(node)
                 homes.append(home)
             }
