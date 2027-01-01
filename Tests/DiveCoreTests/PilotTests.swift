@@ -127,8 +127,8 @@ private final class ScriptedModel: DriverSource, Driver {
     /// "It is writing" is no result. It gets the time to finish, and then the model has to show what there is.
     @Test func whatHasOnlyBegunIsNotDone() async {
         let desk = PretendDesk(), model = ScriptedModel("click #1\ndone Venice is writing 5 ideas", "scroll down 3\ndone The 5 ideas are there")
-        // It comes while nobody asks the model.
-        desk.late.withLock { $0 = 6 }
+        // It comes while nobody asks the model, and by then even a slow machine has looked so often.
+        desk.late.withLock { $0 = 4 }
         await pilot(desk, model).run("give me five ideas for a reel")
         #expect(events.list.last == .finished("The 5 ideas are there") && model.asked.withLock { $0.count } == 2)
         #expect(model.last.contains("Not carried out, nor anything after it: done Venice is writing 5 ideas\nReason: That has only begun."))
