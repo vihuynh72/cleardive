@@ -62,4 +62,16 @@ import Testing
         #expect(wait(videoBeside, in: nil) == 170)
         #expect(wait(Self.window.insetBy(dx: -50, dy: -50)) == 170)
     }
+
+    /// A menu of plain texts opens. Each of its words is smaller than what counts on its own, and is new all the same.
+    @Test func wordsComeWithTheirMenu() {
+        var stillness = Stillness()
+        let menu = CGRect(x: 100, y: 100, width: 220, height: 300), word = CGRect(x: 112, y: 138, width: 41, height: 17)
+        stillness.add(drawn: menu, changed: menu, at: 10)
+        #expect(!stillness.hasChanged(in: word, since: 9) && stillness.hasChanged(around: word, since: 9))
+        #expect(!stillness.hasChanged(around: word, since: 11) && !stillness.hasChanged(around: word.offsetBy(dx: 400, dy: 0), since: 9))
+        // A few seconds later it is still known, although other things have moved meanwhile.
+        for i in 0..<40 { stillness.add(drawn: CGRect(x: 900, y: 0, width: 90, height: 90), changed: CGRect(x: 900, y: 0, width: 90, height: 90), at: 10 + Double(i) / 10) }
+        #expect(stillness.hasChanged(around: word, since: 9))
+    }
 }

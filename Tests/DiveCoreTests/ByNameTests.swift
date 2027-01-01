@@ -70,8 +70,8 @@ import Testing
     }
 
     /// Only what was not there when the model looked, because everything else has a number.
-    @Test(arguments: [("Canada", ByName.Newcomer.one(2)), ("canada", .one(2)), ("Mexico", .none), ("United", .several(["United Kingdom", "United States"])), ("United States", .one(4)),
-                      ("San Jose", .one(5)), ("Diridon", .one(5)), ("Next", .none), ("Delete", .one(8)), ("…", .none), ("Reply", .one(10)), ("Copy", .several(["Copy", "Copy"]))])
+    @Test(arguments: [("Canada", ByName.Newcomer.one(2)), ("canada", .one(2)), ("Mexico", .none), ("United", .unsure(["United Kingdom", "United States"])), ("United States", .one(4)),
+                      ("San Jose", .one(5)), ("San José", .one(5)), ("Next", .none), ("Delete", .one(8)), ("…", .none), ("Reply", .one(10)), ("Copy", .unsure(["Copy", "Copy"]))])
     func findsWhatHasComeUp(name: String, found: ByName.Newcomer) {
         let before = scene(("link", "Canada", nil), ("button", "Next", nil), ("button", "Delete", CGRect(x: 500, y: 0, width: 80, height: 30))).controls
         let now = scene(("link", "Canada", nil), ("button", "Next", nil), ("menuitem", "Canada", nil), ("menuitem", "United Kingdom", nil), ("menuitem", "United States", nil), ("row", "San Jose Diridon", nil),
@@ -82,11 +82,30 @@ import Testing
     }
 
     /// Many pages do not say what can be clicked. Then a text that has just come up is as good.
-    @Test(arguments: [("Oakland", ByName.Newcomer.one(0)), ("San Jose", .one(3)), ("Fresno", .one(4)), ("Salinas", .none), ("Merced", .one(6))])
+    @Test(arguments: [("Oakland", ByName.Newcomer.one(0)), ("San Jose", .one(3)), ("Fresno", .one(4)), ("Salinas", .none), ("Merced", .one(6)), ("Trains", .one(7))])
     func takesATextWhenThereIsNothingElse(name: String, found: ByName.Newcomer) {
         let long = "Salinas is a city in California, and the seat of Monterey County. It lies in the valley of the same name."
         let now = scene(("text", "Oakland", nil), ("text", "San Jose", nil), ("button", "San Jose and back", nil), ("option", "San Jose", nil), ("text", "Fresno, CA (FNO)", nil), ("text", long, nil),
-                        ("link", "Trains to Merced", nil)).controls
+                        ("option", "Station Merced", nil), ("button", "Trains to Modesto", nil)).controls
         #expect(ByName.newcomer(called: name, in: now, besides: []) == found)
+    }
+
+    /// The opposite, or more than was meant, is worse than another look.
+    @Test(arguments: [("Mute", ["Unmute", "Settings"], ByName.Newcomer.none), ("Save", ["Don’t Save", "Cancel"], .none), ("Lock", ["Block Sam"], .none), ("Subscribe", ["Unsubscribe"], .none),
+                      ("Delete", ["Copy", "Delete for everyone"], .unsure(["Delete for everyone"])), ("Delete", ["Delete", "Delete for everyone"], .one(0)), ("Remove", ["Yes, remove"], .unsure(["Yes, remove"])),
+                      ("Send", ["Send later"], .unsure(["Send later"])), ("9:30", ["9:00am", "9:30am", "10:00am"], .one(1)), ("1.5", ["1.25", "1.5", "15"], .one(1)), ("Wi-Fi", ["WiFi"], .one(0)),
+                      ("English", ["English (CC)", "Español"], .one(0))])
+    func neverTakesTheOpposite(name: String, menu: [String], found: ByName.Newcomer) {
+        let now = menu.enumerated().map { Control(kind: "menuitem", name: $1, frame: CGRect(x: 100, y: 30 * CGFloat($0), width: 200, height: 28)) }
+        #expect(ByName.newcomer(called: name, in: now, besides: []) == found)
+    }
+
+    /// The second of three was removed without a question, and the third has moved up. It must not be removed too.
+    @Test func whatHasOnlyMovedIsNotNew() {
+        func rows(_ places: CGFloat...) -> [Control] { places.map { Control(kind: "button", name: "Remove", frame: CGRect(x: 600, y: $0, width: 80, height: 28)) } }
+        #expect(ByName.newcomer(called: "Remove", in: rows(131, 231), besides: rows(131, 241, 361)) == .none)
+        #expect(ByName.newcomer(called: "Remove", in: rows(348), besides: rows(300)) == .none)
+        // A banner has pushed all of them down, and the one in the dialog is new.
+        #expect(ByName.newcomer(called: "Remove", in: rows(175, 285) + [Control(kind: "button", name: "Remove", frame: CGRect(x: 300, y: 500, width: 80, height: 28))] + rows(405), besides: rows(131, 241, 361)) == .one(2))
     }
 }

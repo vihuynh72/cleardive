@@ -16,7 +16,7 @@ private func day(_ year: Int, _ month: Int, _ day: Int, _ hour: Int? = nil, _ mi
         ("click #12", .click(.control(12))), ("click 640,400", .click(.place(x: 640, y: 400))),
         ("double #12", .click(.control(12), count: 2)), ("right #12", .click(.control(12), button: .right)),
         ("click #12 cmd", .click(.control(12), holding: .command)), ("click 640,400 Cmd+Shift.", .click(.place(x: 640, y: 400), holding: [.command, .shift])),
-        ("choose San Jose, CA (SJC)", .choose("San Jose, CA (SJC)")), ("Choose \"Canada\"\tin the list", .choose("Canada")),
+        ("choose #4", .click(.control(4))), ("choose San Jose, CA (SJC)", .choose("San Jose, CA (SJC)")), ("Choose \"Canada\"\tin the list", .choose("Canada")),
         ("menu File > Export as PDF…", .menu(["File", "Export as PDF…"])), ("menu View", .menu(["View"])), ("menu View > \"Sort By\" > Name", .menu(["View", "Sort By", "Name"])),
         ("drag #3 #9", .drag(.control(3), .control(9))),
         ("drag 10,10 200,300", .drag(.place(x: 10, y: 10), .place(x: 200, y: 300))),
@@ -69,7 +69,7 @@ private func day(_ year: Int, _ month: Int, _ day: Int, _ hour: Int? = nil, _ mi
         ("  two  spaces, a\ttab \\t and é 🌊 ”", "  two  spaces, a\ttab \t and é 🌊 ”"),
         (#"Pizza\t120\nRoom\t0"#, "Pizza\t120\nRoom\t0"), (#"git commit -m \"fix it\""#, #"git commit -m "fix it""#), (#"C:\\new \d"#, #"C:\new \d"#), ("", ""),
         // As it has to be written, and as some write it.
-        (#"\\cos\\theta \\neq 0\nso"#, "\\cos\\theta \\neq 0\nso"), (#"\cos\theta \neq 0"#, #"\cos\theta \neq 0"#),
+        (#"\\cos\\theta \\neq 0\nso"#, "\\cos\\theta \\neq 0\nso"), (#"\cos\theta \neq 0"#, #"\cos\theta \neq 0"#), (#"\textit{a} \triangle"#, #"\textit{a} \triangle"#),
     ])
     func keepsTypedTextExactly(written: String, text: String) {
         #expect(read("type \"\(written)\"") == [.type(text)])

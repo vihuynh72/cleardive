@@ -183,8 +183,12 @@ public actor Pilot {
                 if words == nil { return tell(.several(request)) }
                 continue
             }
-            let lines = noted.filter { !known.contains($0) }
-            (noted, known) = ([], known + lines)
+            var lines: [String] = []
+            for line in noted where !known.contains(line) {
+                lines.append(line)
+                known.append(line)
+            }
+            noted = []
             if !lines.isEmpty { news.append(.noted(lines)) }
             news += answers + asked.compactMap { if case .consult(_, let question) = $0.question { .asked(question) } else { nil } }
             answers = []
@@ -328,7 +332,7 @@ public actor Pilot {
         try Task.checkCancellation()
         guard let step = line.step else {
             // Some models say first what they are about to do.
-            if StepReader.isTalk(line.text) {
+            if line.isTalk {
                 if plan.isEmpty { plan.talk = plan.talk ?? line.text }
                 return nil
             }
@@ -412,7 +416,8 @@ public actor Pilot {
         return nil
     }
 
-    private static func isIndented(_ text: String) -> Bool { text.contains("\n ") || text.contains("\n\t") }
+    /// With a Tab after a word it is a table, and the first cell of a row can be empty.
+    private static func isIndented(_ text: String) -> Bool { (text.contains("\n ") || text.contains("\n\t")) && !text.contains(#/\S\t/#) }
 
     /// Nil when it went well. Otherwise the plan ends, and `line` is what the model hears of it.
     private func act(_ step: Step, as line: String, in scene: Scene) async throws -> Turn? {

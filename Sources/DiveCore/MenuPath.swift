@@ -38,7 +38,8 @@ public enum MenuPath {
         guard !wanted.isEmpty else { return nil }
         let same = entries.filter { ByName.letters($0.title) == wanted }
         if let one = same.first(where: \.isEnabled) ?? same.first { return one }
-        let longer = entries.filter { ByName.letters($0.title).starts(with: wanted) }
+        // "Delete" in the Finder is not "Delete Immediately…", which macOS lists too, although it is only there with a key held.
+        let longer = entries.filter { ByName.words($0.title).starts(with: ByName.words(name)) && !ByName.isFinal($0.title) }
         return longer.count == 1 ? longer[0] : nil
     }
 
@@ -63,8 +64,9 @@ public enum MenuPath {
             let parent = ByName.letters(path[path.count - 2]), there = found.filter { $0.path.dropLast().last.map(ByName.letters) == parent }
             if there.count == 1 { return there[0].entry }
         }
-        guard found.count > 1 else { return found.first?.entry }
-        throw DeskError.refused("There is more than one: \(found.prefix(8).map { $0.path.joined(separator: " > ") }.joined(separator: "; "))")
+        // In another menu, what deletes or sends can be about something else.
+        guard let one = found.first, found.count > 1 || path.count > 1 && ByName.isFinal(one.entry.title) else { return found.first?.entry }
+        throw DeskError.refused("It is \(found.count > 1 ? "there more than once" : "in another menu"): \(found.prefix(8).map { $0.path.joined(separator: " > ") }.joined(separator: "; "))")
     }
 
     private static func list<Entry: MenuEntry>(_ entries: [Entry]) -> String {

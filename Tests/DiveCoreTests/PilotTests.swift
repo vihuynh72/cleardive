@@ -649,6 +649,28 @@ private final class ScriptedModel: DriverSource, Driver {
         #expect(!done.contains { $0.hasPrefix("type ") && ($0.contains("\n ") || $0.dropFirst(5).hasPrefix(" ")) } && (steps != nil || done.last?.hasPrefix("paste ") == true))
     }
 
+    /// The first cell of a row can be empty, and a table is no code.
+    @Test func aTableIsTypedCellByCell() async {
+        let desk = PretendDesk(), model = ScriptedModel(#"type "Category\tItem\tCost\nFood\tPizza for forty\t120\n\tDrinks\t40""# + "\ndone Ok")
+        await pilot(desk, model).run("put it in")
+        let typed = desk.done.withLock { $0 }.map { step in if case .type(let text) = step { text } else { "pasted" } }
+        #expect(typed.joined() == "Category\tItem\tCost\nFood\tPizza for forty\t120\n\tDrinks\t40")
+    }
+
+    /// The rest of a message was written on lines of its own. It is not in, and the model has to know that before it sends the beginning.
+    @Test func theRestOfATextIsNoTalk() async {
+        let model = ScriptedModel("type \"Hi Sam,\nI will be there at ten.\"\nkey return\ndone Sent", "done Ok"), desk = PretendDesk()
+        await pilot(desk, model).run("write to sam")
+        #expect(desk.done.withLock { $0 } == [.type("Hi Sam,")] && model.last.contains("nor anything after it: I will be there at ten."))
+    }
+
+    /// Words that are corrected at once are looked up twice.
+    @Test func aNoteIsToldOnce() async {
+        let model = ScriptedModel("look", "done Ok")
+        await Pilot(desk: PretendDesk(), source: model, recall: { _, _ in ["Two judges", "Two judges"] }) { [events] in events.add($0) }.run("who judges")
+        #expect(model.asked.withLock { $0.joined().components(separatedBy: "| Two judges").count } == 2)
+    }
+
     /// Some models tell what they are about to do, and then they do it.
     @Test func talkIsNoStep() async {
         let desk = PretendDesk(), model = ScriptedModel("I'll open the first one.\n\nclick #1\nThat should do it.\nlook", "The page is open now, I think", "Press the button.\nclick #2", "click #2\ndone Ok")

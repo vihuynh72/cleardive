@@ -30,6 +30,9 @@ final class Runner {
 
     func isOpen(_ ticket: Gate.Ticket) -> Bool { gate.isOpen(ticket) }
 
+    /// The same for somebody on another thread, who asks right before they do something.
+    func check(_ ticket: Gate.Ticket) -> @Sendable () -> Bool { { [gate] in gate.isOpen(ticket) } }
+
     func stop() { gate.stop() }
 
     func giveClipboardBack() { hands.giveClipboardBack() }

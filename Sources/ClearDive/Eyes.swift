@@ -44,6 +44,11 @@ final class Eyes: Sendable {
         current.withLock { $0?.capture }?.hasChanged(in: region, since: start) ?? false
     }
 
+    /// The same for something as small as a word.
+    func hasChanged(around word: CGRect, since start: TimeInterval) -> Bool {
+        current.withLock { $0?.capture }?.hasChanged(around: word, since: start) ?? false
+    }
+
     /// What the screen shows around a place, to find the same again.
     func patch(at point: CGPoint) -> Patch? {
         current.withLock { $0?.capture }?.look { pixels, toPixels in
@@ -223,6 +228,10 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Send
 
     func hasChanged(in region: CGRect?, since start: TimeInterval) -> Bool {
         state.withLock { $0.stillness.hasChanged(in: region, since: start) }
+    }
+
+    func hasChanged(around word: CGRect, since start: TimeInterval) -> Bool {
+        state.withLock { $0.stillness.hasChanged(around: word, since: start) }
     }
 
     /// As far as it is known now.

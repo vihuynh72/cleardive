@@ -8,8 +8,8 @@ public struct Stillness: Sendable {
     /// A text cursor and a small spinner fit into a square of this size. They never rest, so they do not count.
     /// But a page that fills up in small pieces does, and there each piece is in a new place.
     static let small: CGFloat = 64
-    /// How long a place is remembered.
-    static let memory = 1.5
+    /// How long a place counts as the same one that never rests, and how long a change is remembered at all.
+    static let recent = 1.5, memory = 10.0
 
     private var changes: [(area: CGRect, time: TimeInterval, isNew: Bool)] = []
 
@@ -21,6 +21,7 @@ public struct Stillness: Sendable {
         // Something this flat is a loading bar. It grows by a few points at a time, but is drawn again in its whole length.
         let area = drawn.height <= 6 ? drawn : changed
         let isKnown = changes.contains { change in
+            guard time - change.time <= Self.recent else { return false }
             let both = change.area.intersection(area)
             return both.width * both.height > area.width * area.height / 2
         }
@@ -39,6 +40,11 @@ public struct Stillness: Sendable {
     public func hasChanged(in region: CGRect?, since start: TimeInterval) -> Bool {
         let inside = Self.inside(region)
         return changes.contains { $0.time > start && $0.area.size(in: inside) > Self.small }
+    }
+
+    /// The same for a word, which is smaller than that but has come with what lies around it, such as a menu.
+    public func hasChanged(around word: CGRect, since start: TimeInterval) -> Bool {
+        hasChanged(in: word.insetBy(dx: min(0, word.width / 2 - 40), dy: min(0, word.height / 2 - 10)), since: start)
     }
 
     /// What lies behind a window shows a little at its round corners and in the pixels along its edges.

@@ -7,6 +7,10 @@ public struct StepReader: Sendable {
         public let text: String
         /// Nil when the line cannot be read. What follows may rely on it, so the plan ends there.
         public let step: Step?
+        /// It comes after a text to type that had no end, and may be more of it.
+        var isRest = false
+        /// Whether it only talks about the work. See `isTalk`.
+        var isTalk: Bool { step == nil && !isRest && StepReader.isTalk(text) }
     }
 
     /// The start of a line that is not over yet.
@@ -24,7 +28,7 @@ public struct StepReader: Sendable {
         rest = String(lines.removeLast())
         return lines.compactMap(Self.line).map { line in
             defer { isCutOff = isCutOff || Self.isCutOff(line) }
-            return isCutOff ? Line(text: line.text, step: nil) : line
+            return isCutOff ? Line(text: line.text, step: nil, isRest: true) : line
         }
     }
 
@@ -90,6 +94,8 @@ public struct StepReader: Sendable {
         case "right": return words.count == 1 ? target(words[0]).map { .click($0, button: .right) } : nil
         case "choose":
             let name = written.dropFirst(verb.count).trimmingCharacters(in: quotes)
+            // What has a number is in the list already.
+            if name.hasPrefix("#") { return target(name[...]).map { .click($0) } }
             return name.isEmpty ? nil : .choose(name)
         case "menu":
             let path = written.dropFirst(verb.count).split(separator: ">").map { $0.trimmingCharacters(in: quotes) }.filter { !$0.isEmpty }
@@ -171,7 +177,8 @@ public struct StepReader: Sendable {
 
     private static let quotes = CharacterSet.whitespaces.union(CharacterSet(charactersIn: "\"“”"))
     /// A model can forget to double the backslash of these. As a Tab, "\\theta" would leave the field in the middle of an answer.
-    private static let math: Set = ["nabla", "neq", "notin", "tan", "tau", "text", "textbf", "tfrac", "theta", "times", "to"]
+    private static let math: Set = ["nabla", "neq", "notin", "tan", "tanh", "tau", "text", "textbf", "textit", "textrm", "texttt", "tfrac", "therefore", "theta", "tilde", "times",
+                                    "title", "to", "top", "triangle"]
     private static let escapes: [Character: Character] = ["n": "\n", "t": "\t", "\"": "\"", "\\": "\\"]
 
     /// What stands between the quotes, character for character, and whether there was a second quote.

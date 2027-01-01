@@ -64,7 +64,7 @@ actor Meetings {
         // Right after a meeting the question is mostly about that one, so old notes would be the wrong ones.
         if isAboutThem, !isWide, now > time + 600 { await reading?.value }
         guard !meetings.isEmpty, now < time + (isWide ? 7 * 86_400 : isAboutThem ? 600 : 12 * 3600) else { return [] }
-        let head = "Meeting notes, read at \(time.formatted(date: Calendar.current.isDate(time, inSameDayAs: now) ? .omitted : .abbreviated, time: .shortened)), the newest meeting first"
+        let head = "Meeting notes, read at \(time.formatted(date: Calendar.current.isDate(time, inSameDayAs: now) ? .omitted : .abbreviated, time: .shortened)), the newest meeting first, back to \(meetings.last!.name.prefix(10))"
         if isAboutThem {
             let whole = isWide ? 8 : 2
             return [head] + meetings.prefix(whole).flatMap { ["Meeting \($0.name)"] + $0.lines.map { "- \($0)" } } + meetings.dropFirst(whole).prefix(8).map { "Meeting \($0.name) (only its name)" }
