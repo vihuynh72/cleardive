@@ -231,6 +231,21 @@ actor ControlReader: TextPlace {
         return document.isEmpty ? labels.joined(separator: "\n") : document
     }
 
+    /// The address of the page in front.
+    func address(_ pid: pid_t) -> String? {
+        let app = AXUIElementCreateApplication(pid), start = ContinuousClock.now
+        AXUIElementSetMessagingTimeout(app, 0.25)
+        guard let window = element(app, kAXFocusedWindowAttribute) ?? element(app, kAXMainWindowAttribute) else { return nil }
+        var queue = [window], next = 0
+        while next < queue.count, start.duration(to: .now) < .milliseconds(300) {
+            let v = values(of: queue[next], [kAXRoleAttribute, kAXURLAttribute, kAXChildrenAttribute])
+            if v[0] as? String == "AXWebArea" { return (v[1] as? URL)?.absoluteString }
+            queue += v[2] as? [AXUIElement] ?? []
+            next += 1
+        }
+        return nil
+    }
+
     /// On a page it goes from mark to mark, and elsewhere the field knows it.
     private func selectedText(in app: AXUIElement) -> String {
         guard let focus = element(app, kAXFocusedUIElementAttribute), copy(focus, kAXSubroleAttribute) as? String != kAXSecureTextFieldSubrole else { return "" }

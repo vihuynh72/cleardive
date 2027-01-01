@@ -109,28 +109,51 @@ final class MacDesk: WorkingDesk {
                      isWhole: reading?.isComplete ?? true)
     }
 
-    func text() async -> String? {
+    func text() async throws -> String? {
         guard showsScreen, let app else { return nil }
-        // It draws its text itself, and gives away only its menus.
-        return title.contains("- Google Docs") ? await copyAll() : await reader.wholeText(app.processIdentifier)
+        // Google draws the text of these itself, and gives away only the menus.
+        if title.contains("- Google Docs") { return await copied(document) }
+        if title.contains("- Google Sheets") { return await copied(sheet) }
+        if title.contains("- Google Slides"), let detour = await reader.address(app.processIdentifier).flatMap(WholeText.detour) { throw DeskError.refused(detour) }
+        return await reader.wholeText(app.processIdentifier)
     }
 
-    /// As a person would do it. What is selected already is what they mean, and it stays selected. Otherwise it is all of the
-    /// document, and the caret is at its end afterwards, where most people go on.
-    private func copyAll() async -> String? {
+    private func copied(_ way: (Clipboard) async -> String?) async -> String? {
         // Nothing is pressed for words that may not be meant yet.
         while !isWorking, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
         guard !Task.isCancelled, let clipboard = Clipboard(Answer.Text(""), on: .general) else { return nil }
         defer { clipboard.putBack() }
+        return await way(clipboard)
+    }
+
+    /// Nil when nothing is selected where the keyboard is.
+    private func copy(to clipboard: Clipboard, within seconds: Double = 1.5) async -> String? {
+        guard let copy = try? KeyChord("cmd+c"), (try? await act(.press(copy))) != nil else { return nil }
+        return await clipboard.copied(within: seconds)
+    }
+
+    /// As a person would do it. What is selected already is what they mean, and it stays selected. Otherwise it is all of the
+    /// document, and the caret is at its end afterwards, where most people go on.
+    private func document(by clipboard: Clipboard) async -> String? {
         // With the keyboard in the address bar it is only that.
         func text(_ copied: String?) -> String? { copied.flatMap { $0.isEmpty || $0.contains("docs.google.com/") && !$0.contains(where: \.isWhitespace) ? nil : $0 } }
-        guard let copy = try? KeyChord("cmd+c"), let end = try? KeyChord("right"), (try? await act(.press(copy))) != nil else { return nil }
-        if let selected = text(await clipboard.copied(within: 0.3)) { return selected }
+        if let selected = text(await copy(to: clipboard, within: 0.3)) { return selected }
         guard (try? await act(.press(.selectAll))) != nil else { return nil }
-        let all = (try? await act(.press(copy))) == nil ? nil : text(await clipboard.copied())
-        // Also after a stop, or the next key would take the place of the whole document.
-        try? await runner.run([.press(end)], ticket: runner.ticket())
+        let all = text(await copy(to: clipboard))
+        await pressAnyway("right")
         return all
+    }
+
+    private func sheet(by clipboard: Clipboard) async -> String? {
+        let (text, isBack) = await WholeText.sheet { await copy(to: clipboard, within: $0) } selectAll: { (try? await act(.press(.selectAll))) != nil }
+        // From wherever it is, that leaves only the cell of the beginning.
+        if !isBack { await pressAnyway("right", "left") }
+        return text
+    }
+
+    /// Also after a stop, or the next key would take the place of everything that is selected.
+    private func pressAnyway(_ keys: String...) async {
+        for key in keys where NSWorkspace.shared.frontmostApplication == app { if let key = try? KeyChord(key) { try? await runner.run([.press(key)], ticket: runner.ticket()) } }
     }
 
     func hasReacted() async -> Bool {

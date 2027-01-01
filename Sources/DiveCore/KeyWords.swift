@@ -48,16 +48,39 @@ public enum KeyWords {
 }
 
 /// The text of a page or a document, also what is not in view.
-enum WholeText {
+public enum WholeText {
+    /// Google Slides keeps only the slides around the one in view on its page. Where all of them are, in words for the model. Nil for
+    /// every other address.
+    public static func detour(from address: String) -> String? {
+        address.firstMatch(of: #/^https:\/\/docs\.google\.com\/presentation\/(?:u\/\d+\/)?d\/[\w\-]{20,}(?=\/(?!htmlpresent))/#).map {
+            "Only some of the slides are on this page. All of them are at \($0.output)/htmlpresent: press cmd+t, type that address, press return, then read. Close that tab with cmd+w once you know the answer."
+        }
+    }
+
+    /// Copies all of a sheet as a person would. Each Cmd+A takes more: the table around the cell, then the whole sheet, and then what was
+    /// selected in the beginning, so that everything is as it was. `isBack` is false when it has not come that far.
+    public static func sheet(copy: (_ seconds: Double) async -> String?, selectAll: () async -> Bool) async -> (text: String?, isBack: Bool) {
+        // While somebody writes in a cell nothing comes, and then nothing else may be pressed.
+        guard let first = await copy(0.5) else { return (nil, true) }
+        var all = first, isBack = false
+        for _ in 0..<3 where !isBack {
+            guard await selectAll(), let text = await copy(1.5) else { break }
+            isBack = text == first
+            if text.count > all.count { all = text }
+        }
+        // Anything without a Tab was not the sheet, but perhaps the address.
+        return (all.contains("\t") ? all : nil, isBack)
+    }
+
     /// Whether somebody wants to know what is written there, so that it can come with the first look.
     static func isNeeded(for request: String) -> Bool {
         let asked = CommandMatcher.request(in: request).lowercased()
         return contains(asked, "^(read|explain|translate|proofread) |\\b(summar\\w+|tl;?dr|key points|main points?|main idea|gist)\\b")
-            || CommandMatcher.isQuestion(request) && contains(asked, "\\b(says?|mentions?|mentioned|written|\(kinds))\\b")
+            || CommandMatcher.isQuestion(request) && contains(asked, "\\b(says?|mentions?|mentioned|written|total|sum|average|\(kinds))\\b")
     }
 
     private static func contains(_ text: String, _ pattern: String) -> Bool { text.range(of: pattern, options: .regularExpression) != nil }
-    private static let kinds = "(article|page|text|document|e?mail|message|assignment|essay|chapter|paper|pdf|thread|post|story|contract|recipe)s?"
+    private static let kinds = "(article|page|text|doc|document|sheet|spreadsheet|table|slide|presentation|e?mail|message|assignment|essay|chapter|paper|pdf|thread|post|story|contract|recipe)s?"
     /// What a request says about reading, and not about what is read.
     private static let ofReading = "^(read|explain|translate|proofread|summar.*|gist|key|main|points?|idea|says?|mentions?|mentioned|written|\(kinds))$"
 
@@ -74,11 +97,14 @@ enum WholeText {
 
     /// As much of it as fits: the beginning, and from further down what has to do with the request. For a summary that is more.
     static func excerpt(of text: String, for request: String) -> String {
-        let lines = text.replacing("\u{FFFC}", with: " ").split(whereSeparator: \.isNewline)
-            .flatMap { pieces(of: $0.split(whereSeparator: \.isWhitespace).joined(separator: " ")) }
+        let text = text.replacing("\u{FFFC}", with: " "), sheet = Table(text)
+        let lines = sheet?.lines.map { $0[...] } ?? text.split(whereSeparator: \.isNewline).flatMap { line in
+            pieces(of: line.split(separator: "\t", omittingEmptySubsequences: false).map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }.joined(separator: " | "))
+        }
+        let counts = (sheet.map { [$0] } ?? Table.inside(text)).flatMap { table in table.counts.map { "(Counted in \(table.rows.count) rows) \($0)"[...] } }.prefix(30)
         let words = KeyWords.of(request).filter { !contains($0, ofReading) }
         let most = words.isEmpty ? 60_000 : 24_000
-        guard lines.reduce(0, { $0 + $1.count }) > most else { return lines.joined(separator: "\n") }
+        guard lines.reduce(0, { $0 + $1.count }) > most else { return (lines + counts).joined(separator: "\n") }
         var chosen = Set<Int>(), room = most
         func add(_ i: Int) {
             guard lines.indices.contains(i), room > 0, chosen.insert(i).inserted else { return }
@@ -94,6 +120,6 @@ enum WholeText {
             parts.append(lines[i])
             last = i
         }
-        return (parts + (last < lines.count - 1 ? ["(…)"] : [])).joined(separator: "\n")
+        return (parts + (last < lines.count - 1 ? ["(…)"] : []) + counts).joined(separator: "\n")
     }
 }
