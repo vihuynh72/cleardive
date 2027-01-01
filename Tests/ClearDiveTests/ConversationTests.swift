@@ -533,16 +533,14 @@ private final class PretendModel: DriverSource, Driver {
         await stage.say("about an hour")
         await stage.wait()
         #expect(model.asked.withLock { $0 } == ["open the comments", "how long does that take"])
-        #expect(await stage.soon { !stage.mouth.isSpeaking })
-        try? await Task.sleep(for: .milliseconds(300))
+        #expect(await stage.soon { stage.conversation.talking == nil })
         await stage.say("text them")
         #expect(await stage.soon { stage.mouth.said.last == "Which Sam? Sam Lee or Sam Ortiz?" })
         // Whoever stands there and clicks can read.
         stage.pressEscape()
-        #expect(await stage.soon { !stage.mouth.isSpeaking })
+        #expect(await stage.soon { !stage.mouth.isSpeaking && stage.conversation.talking == nil })
         // And whoever is across the room can still say it.
         stage.mouth.length = 1000
-        try? await Task.sleep(for: .milliseconds(300))
         await stage.say("clear dive how long is that")
         #expect(await stage.soon { stage.mouth.isSpeaking })
         await stage.say("stop")
@@ -627,24 +625,34 @@ private final class PretendModel: DriverSource, Driver {
         #expect(stage.tape.isOpen)
     }
 
+    /// Whatever somebody does at the very moment when a request ends belongs to the next one, and does not stop what is over.
+    @Test func theNextRequestCanComeAtOnce() async {
+        let stage = Stage(PretendModel { $0.hasPrefix("did") ? "ignore" : "click #1\ndone Ok" }), end = ContinuousClock.now + .seconds(20)
+        for words in ["did you see her", "open the comments"] {
+            stage.conversation.type()
+            stage.conversation.take(typed: words)
+            while stage.notch.state.isUnderway, .now < end { await Task.yield() }
+        }
+        #expect(stage.done == 1 && stage.says == "Ok")
+        stage.conversation.toggle()
+        #expect(await stage.soon { stage.tape.isOpen })
+    }
+
     /// One paragraph follows the other, from wherever somebody has asked for it, and a stop or a click ends all of them.
     @Test func readsAloudUntilSomebodySaysStop() async throws {
         let stage = Stage(click)
         await stage.open()
         stage.mouth.length = 20
         for text in ["One.", "Two, 3–4 %.\nAnd a half."] { try stage.conversation.recite(text) }
-        #expect(await stage.soon { stage.mouth.said == ["One.", "Two, 3 to 4 %.", "And a half."] && !stage.mouth.isSpeaking })
+        #expect(await stage.soon { stage.mouth.said == ["One.", "Two, 3 to 4 %.", "And a half."] && stage.conversation.talking == nil })
         stage.mouth.length = 1000
-        try? await Task.sleep(for: .milliseconds(300))
         for text in ["Three.", "Four."] { try stage.conversation.recite(text) }
         #expect(await stage.soon { stage.mouth.isSpeaking })
         // Nobody says anything for half a minute, because they listen.
         await stage.tape.play(Voice.silence(31))
         #expect(stage.tape.isOpen && stage.mouth.isSpeaking)
         await stage.say("stop")
-        #expect(await stage.soon { !stage.mouth.isSpeaking })
-        try? await Task.sleep(for: .milliseconds(300))
-        #expect(stage.mouth.said.last == "Three.")
+        #expect(await stage.soon { stage.conversation.talking == nil } && stage.mouth.said.last == "Three.")
         try stage.conversation.recite("Five.")
         #expect(await stage.soon { stage.mouth.isSpeaking })
         stage.conversation.toggle()

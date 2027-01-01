@@ -374,15 +374,14 @@ public actor Pilot {
                 sayThatNothingChanged()
                 return .look
             }
-            tell(.finished(text))
-            return .over
+            return end(with: .finished(text))
         // In the middle of the work it means the words that were heard then, and the work goes on.
         case .ignore where !isAtTheRequest:
             // Somebody else was spoken to, so the question still stands.
             if let question { return .question(question.words, question.answers) }
             news.append(.notForYou)
             return .look
-        case .ignore: tell(.ignored); return .over
+        case .ignore: return end(with: .ignored)
         default:
             guard !plan.isOutdated || !step.hasTarget else {
                 news.append(.failed(line.text, why: "Something else is in front now."))
@@ -414,6 +413,13 @@ public actor Pilot {
             switch step { case .open, .save: plan.isOutdated = true; default: break }
         }
         return nil
+    }
+
+    /// Whatever is said from here on is a new request.
+    private func end(with event: Event) -> Turn {
+        isOver = true
+        tell(event)
+        return .over
     }
 
     /// With a Tab after a word it is a table, and the first cell of a row can be empty.
@@ -467,9 +473,10 @@ public actor Pilot {
         wake()
     }
 
-    /// Until the person says something, or, with `orAnswer`, a helper does.
+    /// Until the person says something, or, with `orAnswer`, a helper does. Who compares the weather in two cities needs both answers,
+    /// and the second one is there a moment after the first.
     private func wait(orAnswer: Bool = false) async {
-        while words == nil, !(orAnswer && !answers.isEmpty), !Task.isCancelled {
+        while words == nil, !(orAnswer && !answers.isEmpty && !asked.contains { $0.question.isSameHelper(as: .consult(.almanac, "")) }), !Task.isCancelled {
             await withTaskCancellationHandler {
                 await withCheckedContinuation { waiting = $0 }
             } onCancel: {
