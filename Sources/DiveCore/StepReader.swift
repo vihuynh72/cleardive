@@ -106,6 +106,12 @@ public struct StepReader: Sendable {
         case "remember" where !text.isEmpty: return .remember(withoutStop(text))
         case "paste" where text.isEmpty: return .paste()
         case "save" where !text.isEmpty: return .save(withoutStop(text))
+        case "remind":
+            let parts = text.split(separator: "|", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
+            guard parts.count > 1 else { return text.isEmpty ? nil : .remind(withoutStop(text)) }
+            let time = time(parts[0])
+            guard !parts[1].isEmpty, parts[0].isEmpty || time != nil else { return nil }
+            return .remind(parts[1], at: time, list: parts.count > 2 && !parts[2].isEmpty ? withoutStop(parts[2]) : nil)
         case "work":
             let parts = text.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
             guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else { return nil }
@@ -119,6 +125,14 @@ public struct StepReader: Sendable {
     }
 
     // MARK: - Parts
+
+    /// "2027-03-04 09:00", or only the day.
+    private static func time(_ text: String) -> DateComponents? {
+        guard let parts = text.wholeMatch(of: #/(\d{4})-(\d\d?)-(\d\d?)(?:[ T](\d\d?):(\d\d))?/#)?.output else { return nil }
+        let time = DateComponents(calendar: Calendar(identifier: .gregorian), timeZone: .current, year: Int(parts.1), month: Int(parts.2), day: Int(parts.3),
+                                  hour: parts.4.flatMap { Int($0) }, minute: parts.5.flatMap { Int($0) })
+        return time.isValidDate ? time : nil
+    }
 
     /// "#12", "12" or "640,400".
     private static func target(_ word: Substring) -> Step.Target? {

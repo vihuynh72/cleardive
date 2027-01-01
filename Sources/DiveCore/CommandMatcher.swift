@@ -235,10 +235,16 @@ public enum CommandMatcher {
         for thing in ["video", "the video", "music", "the music"] {
             add(.playPause, "play \(thing)|pause \(thing)|resume \(thing)|stop \(thing)")
         }
-        add(.volumeUp, "volume up|turn volume up|turn the volume up|turn up the volume|turn it up")
-        add(.volumeUp, "raise the volume|louder")
-        add(.volumeDown, "volume down|turn volume down|turn the volume down|turn down the volume|turn it down")
-        add(.volumeDown, "lower the volume|quieter")
+        for size in ["", " more"] + sizes.keys.filter({ !$0.hasSuffix("page") }).map({ " \($0)" }) {
+            add(.volumeUp, "volume up\(size)|turn volume up\(size)|turn the volume up\(size)|turn up the volume\(size)|turn it up\(size)|raise the volume\(size)")
+            add(.volumeDown, "volume down\(size)|turn volume down\(size)|turn the volume down\(size)|turn down the volume\(size)|turn it down\(size)|lower the volume\(size)")
+        }
+        for lead in ["", "make it "] {
+            for size in ["", "a bit ", "a little ", "a little bit ", "much ", "even "] {
+                add(.volumeUp, "\(lead)\(size)louder")
+                add(.volumeDown, "\(lead)\(size)quieter|\(lead)\(size)softer")
+            }
+        }
         add(.mute, "mute|meet|mute it|mute the sound|mute the volume|mute the audio")
         add(.unmute, "unmute|un mute|unmute it|unmute the sound|unmute the volume|unmute the audio")
 
@@ -258,6 +264,26 @@ public enum CommandMatcher {
                 }
             }
         }
+        add(.screenshot, "screenshot|take screenshot|take a screenshot|take a screenshot of this|take a screenshot of the screen|take a screenshot of my screen")
+        for mac in ["screen", "the screen", "my screen", "mac", "the mac", "my mac", "this mac", "the computer", "my computer"] {
+            add(.lock, "lock \(mac)")
+            if !mac.hasSuffix("screen") { add(.sleep, "put \(mac) to sleep") }
+        }
+        for (isOn, way) in [(true, "on"), (false, "off")] {
+            for wifi in ["wifi", "wi fi"] {
+                add(.wifi(isOn), "\(wifi) \(way)")
+                for turn in ["turn", "switch"] { add(.wifi(isOn), "\(turn) \(way) \(wifi)|\(turn) \(way) the \(wifi)|\(turn) \(wifi) \(way)|\(turn) the \(wifi) \(way)") }
+            }
+            for turn in ["turn", "switch"] {
+                add(.dark(isOn), "\(turn) \(way) dark mode|\(turn) dark mode \(way)")
+                add(.dark(!isOn), "\(turn) \(way) light mode|\(turn) light mode \(way)")
+            }
+        }
+        for lead in ["", "use ", "go to ", "switch to "] {
+            add(.dark(true), "\(lead)dark mode")
+            add(.dark(false), "\(lead)light mode")
+        }
+        add(.rest, "stop listening|you can stop listening|thats all|that is all|that was all|thats all for today|go to sleep|goodbye|good bye|bye|bye bye")
         for what in ["your menu", "the clear dive menu", "your settings", "the clear dive settings", "clear dive settings"] {
             add(.menu(""), "\(what)|open \(what)|show \(what)|show me \(what)")
         }

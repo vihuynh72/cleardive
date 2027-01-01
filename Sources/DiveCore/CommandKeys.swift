@@ -25,7 +25,9 @@ extension Command {
         case .dimmer: ["brightness down", "brightness down"]
         case .volumeUp: ["volume up", "volume up"]
         case .volumeDown: ["volume down", "volume down"]
-        case .stop, .scroll, .keepScrolling, .faster, .slower, .open, .lastApp, .window, .showNumbers, .number, .hideNumbers, .pick, .volume, .mute, .unmute, .model, .menu, .news, .stopWork, .goOnWork: nil
+        case .screenshot: ["cmd+shift+3"]
+        case .lock: ["ctrl+cmd+q"]
+        case .stop, .scroll, .keepScrolling, .faster, .slower, .open, .lastApp, .window, .showNumbers, .number, .hideNumbers, .pick, .volume, .mute, .unmute, .model, .menu, .news, .stopWork, .goOnWork, .sleep, .wifi, .dark, .rest: nil
         }
     }
 }

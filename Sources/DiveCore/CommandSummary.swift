@@ -42,6 +42,12 @@ extension Command {
         case .volume(let percent): "\(percent) %"
         case .mute: "Mute"
         case .unmute: "Sound"
+        case .screenshot: "Shot"
+        case .lock: "Lock"
+        case .sleep: "Sleep"
+        case .wifi: "Wi-Fi"
+        case .dark(let isDark): isDark ? "Dark" : "Light"
+        case .rest: "Bye"
         }
     }
 
@@ -83,6 +89,12 @@ extension Command {
         case .volume(let percent): "Volume \(percent)"
         case .mute: "Muted"
         case .unmute: "Sound on"
+        case .screenshot: "Took a screenshot"
+        case .lock: "Locked"
+        case .sleep: "Going to sleep"
+        case .wifi(let isOn): "Wi-Fi \(isOn ? "on" : "off")"
+        case .dark(let isDark): isDark ? "Dark mode" : "Light mode"
+        case .rest: "Bye"
         case .model(let name): "Switched to \(name)"
         case .menu(let name): name.isEmpty ? "The menu" : name
         case .news: "How it stands"

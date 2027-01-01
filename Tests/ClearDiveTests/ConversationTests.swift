@@ -577,6 +577,21 @@ private final class PretendModel: DriverSource, Driver {
         #expect(click.asked.withLock { $0 } == ["mute"])
     }
 
+    /// The microphone does not stay open for half a minute after somebody has said that this was all. Work goes on without it.
+    @Test func closesWhenThatWasAll() async {
+        let stage = Stage(PretendModel(thinking: .milliseconds(1500)) { _ in "click #1\ndone Ok" })
+        await stage.open()
+        await stage.say("that's all thank you")
+        #expect(await stage.soon { !stage.tape.isOpen } && stage.notch.state == .asleep)
+        await stage.open()
+        // Long enough that what follows is a sentence of its own.
+        await stage.say("open the comments", 4)
+        #expect(await stage.soon { stage.isThinking })
+        await stage.say("that's all")
+        #expect(await stage.soon { !stage.tape.isOpen })
+        #expect(await stage.soon { stage.done == 1 })
+    }
+
     /// Also when nothing but the menu was asked for. What comes next is for the others.
     @Test func theMenuEndsARequestInACall() async {
         let stage = Stage(click)

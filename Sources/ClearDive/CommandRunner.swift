@@ -1,4 +1,5 @@
 import AppKit
+import CoreWLAN
 import DiveCore
 
 /// Carries out spoken commands on this Mac.
@@ -66,6 +67,10 @@ final class CommandRunner {
         case .volume(let percent): setVolume("output volume \(percent)")
         case .mute: setVolume("output muted true")
         case .unmute: setVolume("output muted false")
+        case .sleep: try Process.run(URL(filePath: "/usr/bin/pmset"), arguments: ["sleepnow"])
+        case .wifi(let isOn):
+            do { try CWWiFiClient.shared().interface()?.setPower(isOn) } catch { throw ActionError.refused("macOS did not switch the Wi-Fi. \(error.localizedDescription)") }
+        case .dark(let isDark): try setDark(isDark)
         default: break
         }
     }
@@ -125,6 +130,14 @@ final class CommandRunner {
         // The top holds tabs and toolbars, and in full screen the notch, where the person has just clicked.
         let page = window.divided(atDistance: min(120, window.height / 3), from: .minYEdge).remainder
         return page.contains(pointer) ? [] : [.move(to: CGPoint(x: page.midX, y: page.midY))]
+    }
+
+    /// What the switch in System Settings does. The way that is public would first ask the person to let this app control another one.
+    private func setDark(_ isDark: Bool) throws {
+        guard let set = dlsym(dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY), "SLSSetAppearanceThemeLegacy") else {
+            throw ActionError.refused("This macOS has no such switch any more.")
+        }
+        unsafeBitCast(set, to: (@convention(c) (Bool) -> Void).self)(isDark)
     }
 
     private func setVolume(_ setting: String) {

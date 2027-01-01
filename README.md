@@ -15,7 +15,8 @@ Say what you want done. Commands it knows run at once, on your Mac, without any 
 | "show numbers", then "seven", "double click 12" or "right click 30" | It puts a number on everything that can be clicked, for what has no name, and clicks the one you say |
 | "go back", "undo", "copy", "paste", "refresh the page", "zoom in" | What the words say |
 | "press enter", "press command S" | It presses any key |
-| "play", "pause", "volume forty", "mute" | It changes what you hear |
+| "play", "pause", "volume forty", "a bit louder", "mute" | It changes what you hear |
+| "take a screenshot", "lock the screen", "dark mode", "turn off the Wi-Fi", "put the Mac to sleep" | It does that |
 | "turn the brightness down" | It changes the brightness of the screen |
 | "stop" | It ends whatever is going on |
 
@@ -23,13 +24,15 @@ When you name something on the screen, as in "click Sign in" or "press the Save 
 
 Everything else goes to an AI model, to Claude unless you choose another one: "open the comments of the top story", "search for B-trees and open the article", "fill this in: Sam Rivera, sam@example.com, Oakland, then save it". It looks at the window in front, and clicks and types with a cursor of its own while the notch says what it is doing. Your pointer stays yours. When you click or type, it steps back, and it goes on once you pause.
 
-It asks for no confirmation. "Stop", Escape or a click on the notch ends it at any moment. The microphone closes when you click the notch again, after 30 seconds without a word, or after three sentences in a row that were not meant for it.
+It asks for no confirmation. "Stop", Escape or a click on the notch ends it at any moment. The microphone closes when you say "that's all" or click the notch again, after 30 seconds without a word, or after three sentences in a row that were not meant for it.
 
 You can also call it. Switch on "Listen for “Clear Dive”" under "Voice" in the menu, and "Clear Dive, open the top story" works from across the room, in one breath. After that the microphone stays open for what you say next. While a film or music plays, every request needs the phrase, because films talk too. When you have called it that way, it says answers aloud: "Clear Dive, how long does it take to drive to Santa Cruz?" The voice runs on your Mac as well.
 
 When you cannot talk, move the pointer onto the notch and press the keyboard beside "Click to talk". The icon next to it begins a dictation. The three dots open the menu: what was done today, the jobs and the settings. So do a right-click on the notch, the icon in the menu bar, and "show me your settings". "What can I say?" opens a page with examples. While the menu is open, you can say its lines: "model", "Opus 5.6", "back", "close".
 
 It looks things up while it works. "Draft a task list for my team since the last meeting, in Word": while Word opens, a second Claude reads your meeting notes, and then the list goes in. It can read what you have connected at claude.ai (Granola, Gmail, Google Calendar and Google Drive), your documents, your projects with their notes, and the web. It cannot send or change anything there.
+
+"Remind me tomorrow at nine to water the plants", "set a timer for ten minutes" and "add milk to my shopping list" go straight into Apple's Reminders, so they ring on your phone too. The first time, macOS asks whether Clear Dive may do that.
 
 "What's the weather tomorrow?" and "how much is 100 euros in dollars?" take three seconds, because those come straight from their source: [weather data by Open-Meteo.com](https://open-meteo.com/) and [rates by Exchange Rate API](https://www.exchangerate-api.com). The one learns the name of the place, the other the currency, and nothing else.
 

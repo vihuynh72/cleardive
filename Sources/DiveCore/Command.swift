@@ -59,6 +59,13 @@ public enum Command: Equatable, Sendable {
     /// 0 to 100.
     case volume(Int)
     case mute, unmute
+    case screenshot, lock, sleep
+    /// Without Wi-Fi no model could be asked to switch it on again.
+    case wifi(Bool)
+    /// The dark look of macOS.
+    case dark(Bool)
+    /// Nothing more is wanted, so the microphone closes.
+    case rest
     /// An AI model, by the name that was heard.
     case model(String)
     /// A line of the app's own menu, by its name. Without one it opens.
