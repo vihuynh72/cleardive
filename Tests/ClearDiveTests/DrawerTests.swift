@@ -17,7 +17,7 @@ import Testing
         notch.layout = NotchLayout(screenWidth: 1512, left: 663.5, right: 663.5, inset: 32, menuBar: 33)
         let drawer = Drawer(notch: notch, setup: SetupGuide(notch: notch), engines: Engines(defaults: defaults, keychain: Keychain(service: "app.cleardive.tests.none")),
                             jobs: jobs, log: log, about: about, words: words, defaults: defaults, isReady: { true })
-        drawer.acts = .init(checkVoice: { [unowned self] in called.append("check") }, doze: { [unowned self] in called.append("doze") }, setUp: { [unowned self] in called.append("set up") })
+        drawer.acts = .init(checkVoice: { [unowned self] in called.append("check") }, doze: { [unowned self] in called.append("doze") }, stayOn: { [unowned self] in called.append("stay on") }, setUp: { [unowned self] in called.append("set up") })
         return drawer
     }()
 
@@ -67,7 +67,7 @@ import Testing
         say("go back")
         #expect(value("Model") == "Opus 5.6")
         say("voice")
-        #expect(names == ["Listen for “Clear Dive”", "Microphone", "-", "My words", "Check how well it hears me", "Keep recordings for 3 days"])
+        #expect(names == ["Listen for “Clear Dive”", "Keep listening", "Microphone", "-", "My words", "Check how well it hears me", "Keep recordings for 3 days"])
         say("listen for clear dive")
         #expect(value("Listen for “Clear Dive”") == "on" && names[1] == "Answer aloud when called" && called == ["doze"])
         // It was "close it", and the app below would have closed its window.
@@ -91,6 +91,12 @@ import Testing
             drawer.back()
         }
         say("voice")
+        #expect(value("Keep listening") == "5 minutes")
+        say("keep listening")
+        say("always")
+        #expect(called == ["stay on"])
+        drawer.back()
+        #expect(value("Keep listening") == "Always")
         #expect(drawer.act(named: "turn off listen for clear dive") == nil)
         say("Turn on listen for clear dive.")
         #expect(value("Listen for “Clear Dive”") == "on" && drawer.act(named: "listen for clear dive", isLoose: true) == nil)

@@ -16,7 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         notch.onType = conversation.type
         conversation.menuLine = notch.drawer.act(named:isLoose:)
         conversation.openMenu = notch.drawer.open
-        notch.drawer.acts = .init(checkVoice: conversation.checkVoice, doze: conversation.doze, setUp: notch.setup.open)
+        notch.drawer.acts = .init(checkVoice: conversation.checkVoice, doze: conversation.doze, stayOn: conversation.stayOn, setUp: notch.setup.open)
         notch.drawer.acts.askForKey = { provider in
             conversation.askForKey(provider) {
                 notch.drawer.open()

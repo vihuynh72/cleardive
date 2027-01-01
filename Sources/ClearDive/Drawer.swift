@@ -8,7 +8,7 @@ import SwiftUI
 @MainActor
 final class Drawer: ObservableObject {
     /// A job by its folder, and a request by its place in the list.
-    enum Page: Equatable { case home, today, request(Int), jobs, job(URL), model, voice, microphone, words, about, phrases }
+    enum Page: Equatable { case home, today, request(Int), jobs, job(URL), model, voice, patience, microphone, words, about, phrases }
 
     /// What stands on a page. Whoever draws it and whoever hears its words read the same.
     enum Item {
@@ -42,7 +42,7 @@ final class Drawer: ObservableObject {
     }
 
     /// What its lines call.
-    struct Acts { var checkVoice = {}, doze = {}, setUp = {}; var askForKey: (_ provider: String?) -> Void = { _ in } }
+    struct Acts { var checkVoice = {}, doze = {}, stayOn = {}, setUp = {}; var askForKey: (_ provider: String?) -> Void = { _ in } }
 
     /// The way to the page that is on show. Empty while it is closed.
     @Published private(set) var way: [Page] = []
@@ -175,6 +175,7 @@ final class Drawer: ObservableObject {
         case .job(let folder): jobs.runners.first { $0.folder == folder }.map(sheet) ?? Sheet()
         case .model: models
         case .voice: voice
+        case .patience: lengths
         case .microphone: microphones
         case .words: vocabulary
         case .about: facts
@@ -292,6 +293,7 @@ final class Drawer: ObservableObject {
         var sheet = Sheet(title: "Voice", top: [.row("ear", "Listen for “Clear Dive”", end: .isOn(hearsItsName), act: switchItsName)])
         if hearsItsName { sheet.top.append(.row("speaker.wave.2", "Answer aloud when called", end: .isOn(answers)) { self.toggle(Mouth.setting, from: answers) }) }
         sheet.top += [
+            .row("timer", "Keep listening", value: Listener.patience(in: defaults).map { seconds in Self.allLengths.first { $0.0 == seconds }?.1 ?? "" } ?? "Always", end: .page) { self.go(to: .patience) },
             .row("mic", "Microphone", value: InputDevice.standing, end: .page) { self.go(to: .microphone) },
             .line,
             .row("character.book.closed", "My words", value: "\(words.all.count)", isFigure: true, end: .page) { self.go(to: .words) },
@@ -303,6 +305,21 @@ final class Drawer: ObservableObject {
             },
         ]
         return sheet
+    }
+
+    private static let allLengths = [(30, "30 seconds"), (300, "5 minutes"), (1800, "30 minutes"), (0, "Always")]
+
+    private var lengths: Sheet {
+        let chosen = Listener.patience(in: defaults) ?? 0
+        return Sheet(title: "Keep listening", top: [
+            .text(chosen == 0 ? "Click the notch or say “stop listening” to end it. What is said near this Mac goes to Claude as text meanwhile"
+                : "For so long after your last word. Click the notch or say “stop listening” to end it sooner"),
+        ], list: Self.allLengths.map { seconds, name in
+            .choice(name, isChosen: seconds == chosen) {
+                self.change { self.defaults.set(seconds, forKey: Listener.length) }
+                self.acts.stayOn()
+            }
+        })
     }
 
     /// What is chosen here counts from the next time the app listens.

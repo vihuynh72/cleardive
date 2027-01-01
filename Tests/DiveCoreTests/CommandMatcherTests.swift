@@ -81,6 +81,8 @@ private let spoken: [(Command?, [String])] = [
     (.screenshot, ["Take a screenshot.", "screenshot"]), (.lock, ["Lock the screen.", "lock my Mac"]), (.sleep, ["Put the Mac to sleep, please."]),
     (.wifi(false), ["Turn the Wi-Fi off.", "turn off wifi"]), (.wifi(true), ["Turn on the Wi-Fi", "switch wifi on"]),
     (.dark(true), ["Turn on dark mode.", "dark mode", "switch to dark mode"]), (.dark(false), ["turn dark mode off", "Light mode, please."]),
+    (.keepScrolling(.down, isSlow: true), ["Keep scrolling slowly so I can see each idea.", "scroll down slowly", "Can you keep scrolling down slowly so that I can read it?"]),
+    (.stayOn, ["Keep listening.", "Please don't stop listening", "always listen", "Stay on"]),
     (.rest, ["That's all, thank you.", "Okay, that's all for now.", "Stop listening.", "Go to sleep", "Bye."]),
     (.volume(30), ["volume thirty", "volume 30", "Volume 30%.", "set the volume to thirty percent"]),
     (.volume(0), ["volume zero"]), (.volume(45), ["volume forty-five"]),

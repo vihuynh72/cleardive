@@ -72,6 +72,11 @@ public enum CommandMatcher {
             return Reading(command: .stop, isClosed: true)
         }
         let asked = onlyOnce(trimmed(words, end: closers))
+        // "Keep scrolling slowly, so that I can read it" says what for. In other requests that can be something to do as well.
+        if let why = asked.indices.first(where: { asked[$0...].starts(with: ["so", "i", "can"]) { $0.plain == $1 } || asked[$0...].starts(with: ["so", "that", "i", "can"]) { $0.plain == $1 } }),
+           let reading = read(asked[..<why], isApp: isApp) {
+            switch reading.command { case .keepScrolling, .slower, .faster: return reading; default: break }
+        }
         return phrases[phrase(asked)] ?? chord(asked) ?? app(asked, isApp: isApp)
             // Only now, because "undo" is often heard as "and do".
             ?? (words.first?.plain == "and" ? read(words.dropFirst(), isApp: isApp) : nil)
@@ -191,8 +196,11 @@ public enum CommandMatcher {
         // Without a direction it is down, but only a finished sentence shows that no "up" follows.
         add(.scroll(.down, .normal), "scroll")
         add(.keepScrolling(.down), "keep scroll|keep on scroll|start scroll")
+        for (lead, way) in [("", Command.Direction.down), (" down", .down), (" up", .up)] {
+            add(.keepScrolling(way, isSlow: true), "keep scroll\(lead) slowly|scroll\(lead) slowly|slowly scroll\(lead)|keep slowly scroll\(lead)")
+        }
         add(.faster, "faster|go faster|scroll faster|a bit faster|speed up")
-        add(.slower, "slower|go slower|scroll slower|a bit slower|slow down")
+        add(.slower, "slower|go slower|scroll slower|a bit slower|slow down|slowly")
         for lead in ["", "to ", "to the ", "go to ", "go to the ", "scroll to ", "scroll to the ", "jump to ",
                      "jump to the ", "take me to the ", "back to the ", "go back to the "] {
             add(.top, "\(lead)top")
@@ -297,6 +305,7 @@ public enum CommandMatcher {
             add(.dark(false), "\(lead)light mode")
         }
         add(.rest, "stop listening|you can stop listening|thats all|that is all|that was all|thats all for today|go to sleep|goodbye|good bye|bye|bye bye")
+        add(.stayOn, "stay on|always stay on|keep listening|always listen|listen all the time|dont stop listening|never stop listening|keep the microphone on")
         for what in ["your menu", "the clear dive menu", "your settings", "the clear dive settings", "clear dive settings"] {
             add(.menu(""), "\(what)|open \(what)|show \(what)|show me \(what)")
         }

@@ -18,6 +18,13 @@ final class Conversation {
         /// Whether "Clear Dive" opens the microphone, and whether a film or music goes on that could be heard as a request.
         var wakes: @MainActor () -> Bool = { UserDefaults.standard.bool(forKey: Listener.setting) }
         var isLoud: @MainActor () -> Bool = { InputDevice.isDrownedOut }
+        /// How many seconds without a word close the microphone. Nil when only the person does that.
+        var patience: @MainActor () -> Int? = { Listener.patience() }
+        /// The same while it waits for an answer. The person may have to look it up, and without it the work is given up.
+        var patienceForAnAnswer = 1800
+        var staysOn: @MainActor () -> Void = { UserDefaults.standard.set(0, forKey: Listener.length) }
+        /// How often it looks whether a call is over.
+        var pace = Duration.seconds(2)
         /// Whether the person is in a call, or records something.
         var isInACall: @MainActor () -> Bool = { InputDevice.isUsedElsewhere }
         var mouth: @MainActor () -> any Speaking = { Mouth.own }
@@ -107,6 +114,8 @@ final class Conversation {
     private var pointer: AnyCancellable?, locks: AnyCancellable?, work: AnyCancellable?, others: AnyCancellable?
     /// Waits for the person to come back from another app.
     private var returning: Task<Void, Error>?
+    /// Opens the microphone again that the person has left on, and whether that takes "Clear Dive" now.
+    private var reopening: Task<Void, Error>?, waitsForItsName = false
 
     init(notch: NotchModel, setup: SetupGuide, engines: Engines, jobs: Jobs, parts: Parts = Parts()) {
         self.parts = parts
@@ -142,6 +151,8 @@ final class Conversation {
         assistant.onSeveral = { [weak self] in self?.several = $0 }
         assistant.isDictating = { [weak self] in self?.scribe != nil }
         assistant.onEnd = { [weak self] in
+            // Now there is something to read.
+            self?.pauses = 0
             self?.hush()
             // It may have clicked somewhere else.
             self?.scribe?.forget()
@@ -176,13 +187,29 @@ final class Conversation {
             .merge(with: center.publisher(for: .init("com.apple.screenIsUnlocked")).map { _ in false })
             .receive(on: DispatchQueue.main).sink { [weak self] in self?.lock($0) }
         doze()
+        stayOn()
+    }
+
+    /// For somebody who wants it always on: it opens by itself, as soon as nobody is in a call and the screen is not locked.
+    func stayOn() {
+        reopening?.cancel()
+        guard parts.patience() == nil, !isOpen else { return }
+        reopening = Task {
+            while isLocked || isTyping || setup.isUnderway || !parts.isAllowed() || parts.deafness() != nil || parts.isInACall() {
+                try await Task.sleep(for: parts.pace)
+            }
+            try Task.checkCancellation()
+            if !isOpen { open() }
+        }
     }
 
     /// Nobody is there to say anything, and the room may hold others.
     private func lock(_ isLocked: Bool) {
         self.isLocked = isLocked
         if isLocked { silence() }
+        let wasOpen = isOpen
         isOpen ? close() : doze()
+        if wasOpen { stayOn() }
         // Whoever comes back may ask what is next.
         if !isLocked { readAgenda() }
     }
@@ -209,7 +236,7 @@ final class Conversation {
     /// While nothing goes on it waits for "Clear Dive", if the person wants that, and otherwise the microphone is off.
     func doze() {
         guard !isOpen else { return }
-        let waits = parts.wakes() && !isLocked && parts.isAllowed()
+        let waits = (parts.wakes() || waitsForItsName) && !isLocked && parts.isAllowed()
         if waits, parts.answersAloud() { parts.mouth().fetch() }
         Task { waits ? await listener.doze() : await listener.stop() }
     }
@@ -219,9 +246,12 @@ final class Conversation {
     /// The same after three sentences in a row that were not meant for it: somebody is there, but they talk to somebody else.
     private func hush() {
         guard isOpen, scribe == nil, !assistant.isWorking, running == 0 else { return }
-        guard assistant.ignored >= 3 || parts.isInACall() || isWoken && parts.isLoud() else { return }
+        let isInACall = parts.isInACall()
+        guard assistant.ignored >= 3 || isInACall || isWoken && parts.isLoud() else { return }
+        waitsForItsName = parts.patience() == nil && !isInACall
         stopListening()
-        if case .listening = notch.state { show(resting) }
+        if isInACall { stayOn() }
+        if case .listening = notch.state { show(waitsForItsName ? .did("Say “Clear Dive” when you need me") : resting) }
     }
 
     /// Whoever has called from afar does not see the notch. So they hear a question, what went wrong, and the answer when they
@@ -407,6 +437,8 @@ final class Conversation {
 
     private func begin(with hint: (String, String)? = nil) {
         (isOpen, isWoken, wasInACall, assistant.ignored) = (true, false, parts.isInACall(), 0)
+        (pauses, waitsForItsName) = (0, false)
+        reopening?.cancel()
         unloading?.cancel()
         commands.apps.refresh()
         Task { await engines.refresh() }
@@ -424,6 +456,8 @@ final class Conversation {
         silence()
         dictatesNext = false
         commands.numbers.hide()
+        reopening?.cancel()
+        waitsForItsName = false
         stopListening()
         assistant.stop()
         commands.stop()
@@ -468,7 +502,10 @@ final class Conversation {
             if dictates { return }
             if !isMidSentence {
                 // A call has begun since the microphone was opened, so this is said to somebody else.
-                if !wasInACall, !assistant.isWorking, parts.isInACall() { return close() }
+                if !wasInACall, !assistant.isWorking, parts.isInACall() {
+                    close()
+                    return stayOn()
+                }
                 assistant.getReady()
             }
             isMidSentence = true
@@ -509,12 +546,11 @@ final class Conversation {
                 isAnswered = true
                 hear(meaning, sound, isMore: isMore)
             }
-        // The microphone does not wait for ever for an answer either.
+        // Somebody may be reading. Whoever dictates may think for two minutes.
         case .quiet:
             if talking != nil { return }
             pauses += 1
-            // Whoever dictates may think for two minutes.
-            if dictates, pauses < 4 { return }
+            guard let patience = parts.patience(), pauses * 30 >= max(patience, assistant.isAsking ? parts.patienceForAnAnswer : dictates ? 120 : 0) else { return }
             if assistant.isAsking || !assistant.isWorking && running == 0 { close() }
         case .failed(let reason): close(showing: .trouble(reason))
         }
@@ -708,6 +744,9 @@ final class Conversation {
             return hush()
         // The work goes on, and nobody needs to listen for that.
         case .rest: return assistant.isWorking ? stopListening() : close()
+        case .stayOn:
+            parts.staysOn()
+            return show(.did(command.summary))
         case .news: return tell(jobs.news)
         case .stopWork:
             tell(jobs.going.isEmpty ? jobs.news : command.summary)

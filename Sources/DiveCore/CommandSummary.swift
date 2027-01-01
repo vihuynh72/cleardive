@@ -4,7 +4,7 @@ extension Command {
         switch self {
         // The notch opens for these, because there is more to say.
         case .stop, .stopWork, .goOnWork, .model, .news, .menu: summary
-        case .scroll(let direction, _), .keepScrolling(let direction): direction.rawValue.capitalized
+        case .scroll(let direction, _), .keepScrolling(let direction, _): direction.rawValue.capitalized
         case .faster: "Faster"
         case .slower: "Slower"
         case .top: "Top"
@@ -48,6 +48,7 @@ extension Command {
         case .wifi: "Wi-Fi"
         case .dark(let isDark): isDark ? "Dark" : "Light"
         case .rest: "Bye"
+        case .stayOn: "Always on"
         }
     }
 
@@ -56,7 +57,7 @@ extension Command {
         switch self {
         case .stop: "Stopped"
         case .scroll(let direction, _): "Scrolled \(direction)"
-        case .keepScrolling(let direction): "Scrolling \(direction)"
+        case .keepScrolling(let direction, let isSlow): "Scrolling \(direction)\(isSlow ? " slowly" : "")"
         case .faster: "Faster"
         case .slower: "Slower"
         case .top: "Top"
@@ -95,6 +96,7 @@ extension Command {
         case .wifi(let isOn): "Wi-Fi \(isOn ? "on" : "off")"
         case .dark(let isDark): isDark ? "Dark mode" : "Light mode"
         case .rest: "Bye"
+        case .stayOn: "Always on. Say “stop listening” to end it"
         case .model(let name): "Switched to \(name)"
         case .menu(let name): name.isEmpty ? "The menu" : name
         case .news: "How it stands"

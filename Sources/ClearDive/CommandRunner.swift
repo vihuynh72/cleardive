@@ -44,7 +44,7 @@ final class CommandRunner {
                 // Nothing may be called that down there.
                 try? await number(request, ticket)
             }
-        case .keepScrolling(let direction): try await keepScrolling(direction, ticket)
+        case .keepScrolling(let direction, let isSlow): try await keepScrolling(direction, isSlow, ticket)
         case .open(let name): try await apps.open(name)
         case .lastApp: try await apps.openLast()
         case .window(let place): try await Windows.put(place)
@@ -99,8 +99,9 @@ final class CommandRunner {
         }
     }
 
-    private func keepScrolling(_ direction: Command.Direction, _ ticket: Gate.Ticket) async throws {
-        speed = 600
+    private func keepScrolling(_ direction: Command.Direction, _ isSlow: Bool, _ ticket: Gate.Ticket) async throws {
+        // At the slow one somebody can read along.
+        speed = isSlow ? 120 : 600
         try await runner.run(aim(at: frontWindow(of: NSWorkspace.shared.frontmostApplication?.processIdentifier)), ticket: ticket)
         var last = ContinuousClock.now, owed = 0.0
         try await runner.keepRunning(every: .milliseconds(8), ticket: ticket) { [weak self] in

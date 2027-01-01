@@ -58,6 +58,8 @@ public actor Pilot {
     /// Whether nothing has been done yet and the last words were the request itself, or a correction of it.
     private var isAtTheRequest = true
     private var isOver = false
+    /// How often it has said too early that it was done, and whether something has to come to an end first.
+    private var early = 0, isUnderway = false
     /// The question that waits for an answer.
     private var question: (words: String, answers: [String])?
     /// What the model has to be told with the next look.
@@ -198,6 +200,10 @@ public actor Pilot {
             switch try await follow(answer(to: scene), in: scene) {
             case .over:
                 return
+            case .look where isUnderway:
+                isUnderway = false
+                try await waitForTheEnd()
+                idle = 0
             case .look where news.isEmpty && !asked.isEmpty && !isReading:
                 // It has nothing left to do before the answer comes.
                 tell(.doing(asked[0].isWriting ? Step.writing : asked[0].question.summary(in: scene), careful: false))
@@ -232,6 +238,22 @@ public actor Pilot {
             guard (now.app, now.title) == (scene.app, scene.title), now.controls == scene.controls else { return }
         }
         news.append(.waited(Int((time / .seconds(1)).rounded())))
+    }
+
+    /// Something else is at work, such as a website that writes an answer. That is over once the screen has stood still for three
+    /// seconds, or once only the picture still moves for twelve, as with an advertisement. It waits for a minute at most, and nobody
+    /// has to ask a model meanwhile.
+    private func waitForTheEnd() async throws {
+        tell(.doing("Waiting until it is there", careful: false))
+        let end = ContinuousClock.now + pause * 60
+        var last = try await see(), moved = ContinuousClock.now, changed = moved
+        while .now < min(end, moved + pause * 3, changed + pause * 12), words == nil {
+            try await Task.sleep(for: pause / 2)
+            let scene = try await see()
+            if scene.title != last.title || scene.controls != last.controls { changed = .now }
+            if scene != last { moved = .now }
+            last = scene
+        }
     }
 
     /// It can take its time with what was sent or paid, and the page may not say so. Whoever hears too early that nothing has happened
@@ -387,6 +409,13 @@ public actor Pilot {
             try Task.checkCancellation()
             if !hasReacted {
                 sayThatNothingChanged()
+                return .look
+            }
+            // Twice at most, because what it waits for can take hours, or never come.
+            if early < 2, let early = Early(text, for: said.last ?? "") {
+                self.early += 1
+                isUnderway = early == .begun
+                news.append(.failed(line.text, why: early.rawValue))
                 return .look
             }
             return end(with: .finished(text))
