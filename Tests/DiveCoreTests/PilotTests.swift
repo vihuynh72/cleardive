@@ -10,8 +10,8 @@ private final class PretendDesk: Desk {
     let waits = Mutex(0)
     /// How many looks fail, because macOS asks the person something.
     let questions = Mutex(0)
-    /// What is written on the page in front.
-    let page = Mutex<String?>(nil)
+    /// What is written on the page in front, and where to look for it instead.
+    let page = Mutex<String?>(nil), detour = Mutex<String?>(nil)
     /// Whether the screen looks the same after a step.
     let isFrozen: Bool
     /// Whether the model gets a picture.
@@ -34,7 +34,10 @@ private final class PretendDesk: Desk {
               picture: isSeen ? .init(jpeg: .init(), size: .zero, area: .zero) : nil)
     }
 
-    func text() async -> String? { page.withLock { $0 } }
+    func text() async throws -> String? {
+        if let why = detour.withLock({ $0 }) { throw DeskError.refused(why) }
+        return page.withLock { $0 }
+    }
 
     func carryOut(_ step: Step, in scene: Scene) async throws {
         try await Task.sleep(for: pace)
@@ -274,6 +277,14 @@ private final class ScriptedModel: DriverSource, Driver {
         await pilot(PretendDesk(isSeen: isSeen), model).run("Summarize this page")
         #expect(model.last.contains("Not carried out, nor anything after it: read\nReason: This app does not give its text away.") == isSeen)
         #expect(events.list.last == .finished("Ok"))
+    }
+
+    /// A page that holds only a part of it can say where the rest is.
+    @Test func isToldWhereTheWholeTextIs() async {
+        let desk = PretendDesk(isSeen: true), model = ScriptedModel("done Ok")
+        desk.detour.withLock { $0 = "All of them are over there." }
+        await pilot(desk, model).run("What does the presentation say about bees?")
+        #expect(model.last.contains("Not carried out, nor anything after it: read\nReason: All of them are over there."))
     }
 
     /// The last step was done, and it only waits for the page. The new words count, and the click was no failure.

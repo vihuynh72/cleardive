@@ -245,9 +245,9 @@ public actor Pilot {
 
     private func read() async {
         isReading = false
-        guard let text = await desk.text(), !text.isEmpty else {
-            return news.append(.failed("read", why: "This app does not give its text away. Look at it instead, and scroll."))
-        }
+        var text: String?, why = "This app does not give its text away. Look at it instead, and scroll."
+        do { text = try await desk.text() } catch { why = error.localizedDescription }
+        guard let text, !text.isEmpty else { return news.append(.failed("read", why: why)) }
         page = (WholeText.excerpt(of: text, for: said.joined(separator: " ")), text.words)
         news.append(.text(page!.0, words: page!.words))
     }
