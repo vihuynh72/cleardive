@@ -9,6 +9,8 @@ public protocol Desk: Sendable {
     /// The whole text of the page or document in front, also what is not in view. Nil when the app does not give it away, and
     /// `refused` when it has to be looked for somewhere else.
     func text() async throws -> String?
+    /// Whatever stands there now, with the texts, only to find out whether that changes. Empty when nobody can say.
+    func standing() async -> [Control]
     /// Whether the last step has changed something on the screen. It waits for that a moment, because apps take their time.
     func hasReacted() async -> Bool
     /// Returns once the person has left the mouse and the keyboard alone for a moment, and has answered what macOS asks.
@@ -19,6 +21,7 @@ public protocol Desk: Sendable {
 
 extension Desk {
     public func text() async throws -> String? { nil }
+    public func standing() async -> [Control] { [] }
     public func giveNotice(of step: Step, in scene: Scene, for time: Duration) async throws { try await Task.sleep(for: time) }
 }
 

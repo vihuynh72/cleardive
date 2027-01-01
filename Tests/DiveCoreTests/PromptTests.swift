@@ -114,11 +114,11 @@ import Testing
     }
 
     @Test func saysWhatIsInAField() {
-        func field(_ text: String?) -> Control {
-            Control(kind: "field", name: "City", frame: CGRect(x: 490, y: 290, width: 20, height: 20), text: text)
+        func field(_ text: String?, hint: String? = nil) -> Control {
+            Control(kind: "field", name: "City", frame: CGRect(x: 490, y: 290, width: 20, height: 20), text: text, hint: hint)
         }
-        #expect(lines(scene([field(""), field("Oak\nland"), field(nil)])).suffix(3)
-            == ["1 field City (empty)", "2 field City: Oak land", "3 field City"])
+        #expect(lines(scene([field(""), field("Oak\nland", hint: "Such as Rome"), field(nil), field("", hint: "Such as\nRome")])).suffix(4)
+            == ["1 field City (empty)", "2 field City: Oak land", "3 field City", "4 field City (empty, shows Such as Rome)"])
         // What somebody typed stays on the Mac when the screen does.
         #expect(lines(scene([field("Oakland")], hasPicture: false)).last == "1 field City (has text)")
     }

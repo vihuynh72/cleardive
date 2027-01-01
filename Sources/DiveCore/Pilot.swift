@@ -53,6 +53,8 @@ public actor Pilot {
     private let tell: @Sendable (Event) -> Void
     /// False while the person may still go on speaking. Until then the model only thinks ahead.
     private var isMeant = true
+    /// Whether the step that was done last has sent, paid or deleted something, and what stood there right before it.
+    private var isSent = false, standing: [Control] = []
     /// Whether nothing has been done yet and the last words were the request itself, or a correction of it.
     private var isAtTheRequest = true
     private var isOver = false
@@ -161,6 +163,7 @@ public actor Pilot {
         for number in 1...60 {
             try Task.checkCancellation()
             tell(.looking(number))
+            if !standing.isEmpty { try await waitForTheServer() }
             let scene = try await see()
             if page == nil, isAtTheRequest, scene.picture != nil, WholeText.isNeeded(for: said.last ?? "") { isReading = true }
             if scene == before { sayThatNothingChanged() }
@@ -231,6 +234,18 @@ public actor Pilot {
         news.append(.waited(Int((time / .seconds(1)).rounded())))
     }
 
+    /// It can take its time with what was sent or paid, and the page may not say so. Whoever hears too early that nothing has happened
+    /// does it again.
+    private func waitForTheServer() async throws {
+        let before = standing
+        standing = []
+        for _ in 0..<40 where words == nil {
+            guard await desk.standing() == before else { return }
+            try await Task.sleep(for: pause / 8)
+        }
+        if words == nil { news.append(.waited(Int((pause * 5 / .seconds(1)).rounded()))) }
+    }
+
     private func answer(to scene: Scene) async throws -> AsyncThrowingStream<String, Error> {
         // After a stop nothing leaves this Mac any more.
         try Task.checkCancellation()
@@ -266,7 +281,7 @@ public actor Pilot {
 
     /// Told that a click went through, a model clicks the same thing again and then takes it for done.
     private func sayThatNothingChanged() {
-        guard hasJustClicked, case .carriedOut(let line)? = news.last else { return }
+        guard !isSent, hasJustClicked, case .carriedOut(let line)? = news.last else { return }
         news[news.count - 1] = .failed(line, why: "Nothing changed on the screen.")
     }
 
@@ -393,11 +408,15 @@ public actor Pilot {
             default: step
             }
             let summary = step.summary(in: plan.scene)
-            tell(.doing(plan.careful.flatMap { $0.isEmpty ? nil : $0 } ?? summary, careful: plan.careful != nil))
-            if plan.careful != nil {
+            let isCareful = plan.careful != nil
+            tell(.doing(plan.careful.flatMap { $0.isEmpty ? nil : $0 } ?? summary, careful: isCareful))
+            var before: [Control] = []
+            if isCareful {
+                async let now = step.isClick ? desk.standing() : []
                 try await desk.giveNotice(of: step, in: plan.scene, for: notice)
                 // Whoever goes on speaking meanwhile may be about to change it.
                 try await waitUntilMeant()
+                before = await now
             }
             plan.careful = nil
             var parts = [step]
@@ -409,6 +428,7 @@ public actor Pilot {
             }
             plan.typed = 0
             for part in parts { if let turn = try await act(part, as: line.text, in: plan.scene) { return turn } }
+            (isSent, standing) = (isCareful, before)
             news.append(.carriedOut(line.text))
             switch step { case .open, .save: plan.isOutdated = true; default: break }
         }
@@ -494,6 +514,14 @@ public actor Pilot {
 private extension Step {
     func isSameHelper(as other: Step) -> Bool {
         if case .consult(let mine, _) = self, case .consult(let theirs, _) = other { mine == theirs } else { false }
+    }
+
+    /// Whether it clicks something that has a name.
+    var isClick: Bool {
+        switch self {
+        case .click(.control, _, _, _), .choose: true
+        default: false
+        }
     }
 
     /// Whether it means something in the picture or in the list of controls.
