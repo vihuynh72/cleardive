@@ -180,7 +180,7 @@ final class Assistant {
                                       earlier: earlier.filter { $0.time > .now - 3600 }.map { mayKnow() ? "\($0.what) => \($0.end)" : $0.what },
                                       mac: status(), isDictating: isDictating())
         let recall: Pilot.Recall = { [recall = mayKnow() ? recall : nil, agenda = agenda()] words, isWide in
-            async let days = agenda?.lines(about: words) ?? [], reminders = agenda == nil ? [] : Reminders.own.lines(about: words)
+            async let days = agenda?.lines(about: words, isWide: isWide) ?? [], reminders = agenda == nil ? [] : Reminders.own.lines(about: words)
             return await days + reminders + (recall?.passages(about: words, most: isWide ? 24 : 8, isSure: !isWide) ?? [])
         }
         let job = Job(words: heard.text, pilot: Pilot(desk: desk, source: source(), background: background, ask: ask, recall: recall) { tell.yield($0) })

@@ -263,7 +263,8 @@ final class NonKeyPanel: NSPanel {
 
 /// Lets a click act at once in a window that is not key, and tells when the pointer comes and goes.
 private final class TouchView<Content: View>: NSHostingView<Content> {
-    var secondClick = {}, onPointer: (Bool) -> Void = { _ in }
+    var secondClick = {}
+    var onPointer: (Bool) -> Void = { _ in }
     private var area: NSTrackingArea?
 
     override func rightMouseDown(with event: NSEvent) { secondClick() }

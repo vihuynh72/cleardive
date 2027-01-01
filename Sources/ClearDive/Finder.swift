@@ -52,7 +52,7 @@ struct Finder: Sendable {
         You read their meeting notes, mail, calendars and files, and search the web. You cannot send or change anything, and nobody is there to answer a question of yours. What is known about the person comes with the question.
 
         The person is waiting, so take the shortest way. Look only where the answer has to be, and somewhere else only when it is not there. Write nothing before a call, make calls that do not need each other at the same time, and stop as soon as you know enough.
-        Meetings: search_meetings with from_date a month ago and no query lists them, newest first, and get_meetings has the notes of one with its tasks. The notes are enough for tasks and promises, and a transcript is only for what they leave open. "The last meeting" is the last one that has taken place with the people who are meant, and not a class.
+        Meetings: what is known of the last ones comes with the question, as "Meeting notes, read at" a time. Then only call search_meetings with updated_after that time, and when it finds nothing, answer from what is known. Without them, search_meetings with from_date a month ago and no query lists them, newest first, and get_meetings has the notes of one with its tasks. The notes are enough for tasks and promises, and a transcript is only for what they leave open. "The last meeting" is the last one that has taken place with the people who are meant, and not a class.
         Dates: list_events shows only the main calendar, so call list_calendars at the same time, and then look into those of the person and their teams.
         Files on this Mac: Bash runs mdfind and nothing else, so no cd, grep or git. mdfind -onlyin ~ -attr kMDItemLastUsedDate 'kMDItemDisplayName == "*WORD*"cd && kMDItemContentTypeTree == "public.composite-content"', and without the last condition when nothing comes. Answer with the whole path of the one that was used last.
 
@@ -72,6 +72,8 @@ struct Finder: Sendable {
     static let rights = rights(for: connectors, tools: ["Bash", "Read", "WebSearch"], more: files + ["Bash(mdfind *)", "WebSearch"])
     /// Only for the calendars.
     static let calendar = rights(for: connectors.filter { $0.name == "Google_Calendar" })
+    /// Only for the notes of meetings.
+    static let notes = rights(for: connectors.filter { $0.name == "Granola" })
 
     /// What they are called at claude.ai, where they are, and their tools that only read.
     private static let connectors: [(name: String, place: String, tools: [String])] = [

@@ -81,7 +81,8 @@ final class Conversation {
     private var several: String?
     /// What a line of the app's menu does that is called like this, while the menu is open, and how it opens.
     /// The second one says whether the name may be misheard.
-    var menuLine: (String, Bool) -> (@MainActor () -> Void)? = { _, _ in nil }, openMenu = {}
+    var menuLine: (String, Bool) -> (@MainActor () -> Void)? = { _, _ in nil }
+    var openMenu = {}
     /// How many commands are going on.
     private var running = 0
     /// What the words so far mean, worked out at the last pause.

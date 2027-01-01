@@ -1,16 +1,23 @@
 import DiveCore
 import Foundation
 
-/// What stands in the person's calendars in the next week. Looking there takes ten seconds, so it is done before somebody asks.
+/// What stands in the person's calendars in the next week, and with `meetings` what the last ones were about. Looking there takes ten
+/// seconds, so it is done before somebody asks.
 /// It is read through the calendar that they have connected at claude.ai, and stays in memory only.
 actor Agenda {
-    private let finder: Finder
+    private let finder: Finder, meetings: Meetings?
     private var events: [String] = [], end = "", time = Date.distantPast, next = Date.distantPast
 
-    init(finder: Finder = reader) { self.finder = finder }
+    init(finder: Finder = reader, meetings: Meetings? = nil) { (self.finder, self.meetings) = (finder, meetings) }
 
     /// Looks again when the last time is a while ago.
     func refresh(now: Date = .now) async {
+        async let notes: Void? = meetings?.refresh(now: now)
+        await readEvents(now: now)
+        await notes
+    }
+
+    private func readEvents(now: Date) async {
         guard now >= next else { return }
         next = now + 120
         let end = Calendar.current.date(byAdding: .day, value: 6, to: now)!.formatted(.dateTime.weekday(.wide).month(.wide).day())
@@ -22,8 +29,13 @@ actor Agenda {
         (events, self.end, time, next) = (lines == ["nothing"] ? [] : lines.map(String.init), end, now, now + 20 * 60)
     }
 
-    /// What a request needs of it. With a question about days that is everything, and otherwise what it calls by name.
-    func lines(about said: String, now: Date = .now) -> [String] {
+    /// What a request needs of both. `isWide` is for somebody who looks further.
+    func lines(about said: String, isWide: Bool = false, now: Date = .now) async -> [String] {
+        await events(about: said, now: now) + (meetings?.lines(about: said, isWide: isWide, now: now) ?? [])
+    }
+
+    /// With a question about days that is everything, and otherwise what it calls by name.
+    private func events(about said: String, now: Date) -> [String] {
         // A meeting can be put off at any time.
         guard now < time + 3 * 3600 else { return [] }
         let words = KeyWords.of(said), clock = time.formatted(date: .omitted, time: .shortened)

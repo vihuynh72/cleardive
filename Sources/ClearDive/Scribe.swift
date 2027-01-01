@@ -26,7 +26,8 @@ final class Scribe {
 
     /// Whether it has something to type, and no field to type into.
     private(set) var waits = false { didSet { if waits != oldValue { onChange() } } }
-    var onChange = {}, onTrouble: (String) -> Void = { _ in }
+    var onChange = {}
+    var onTrouble: (String) -> Void = { _ in }
     /// The person has said that it is over, with what they want next, or nothing.
     var onEnd: (_ wish: String) -> Void = { _ in }
     /// The person has put a name right by hand.
