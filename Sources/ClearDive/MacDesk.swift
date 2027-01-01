@@ -275,7 +275,7 @@ final class MacDesk: WorkingDesk {
     /// Waits for what the step before brings up. It can still be sliding into its place.
     private func place(ofNew name: String, in app: NSRunningApplication, besides before: Scene) async throws -> CGPoint {
         guard !Capture.staysOut(app.processIdentifier, app.bundleIdentifier ?? "") else { throw DeskError.refused("This app holds passwords.") }
-        let end = ProcessInfo.processInfo.systemUptime + 1.5 + (lastStep?.patience ?? 0), screen = CGDisplayBounds(display(of: window))
+        let start = ProcessInfo.processInfo.systemUptime, end = start + 1.5 + (lastStep?.patience ?? 0), screen = CGDisplayBounds(display(of: window))
         var last: DiveCore.Control?, why = "Nothing called \(name) has come up.", unclear: (names: [String], until: TimeInterval)?, scrolls = 0
         while ProcessInfo.processInfo.systemUptime < min(end, unclear?.until ?? end) {
             // The person may have chosen it themselves.
@@ -290,7 +290,9 @@ final class MacDesk: WorkingDesk {
             // A long list shows only its beginning.
             var hidden: (frame: CGRect, list: CGRect)?
             switch ByName.newcomer(called: name, in: all, besides: old) {
-            case .one(let number):
+            // Something new of that name can still come, and counts more than what has only moved.
+            case .one(let number),
+                 .moved(let number) where ProcessInfo.processInfo.systemUptime > start + 0.3:
                 let frame = all[number].frame.intersection(screen), isStill = all[number] == last
                 (last, unclear) = (all[number], nil)
                 // Chrome guesses the first time it is asked what is on top, and knows it the second time.
@@ -302,7 +304,7 @@ final class MacDesk: WorkingDesk {
                 (why, last) = ("It is not clear which one is meant. There is: \(names.prefix(8).joined(separator: "; "))", nil)
                 // Suggestions get fewer with every letter that arrives. After that nobody waits.
                 if unclear?.names != names { unclear = (names, ProcessInfo.processInfo.systemUptime + 0.4) }
-            case .none:
+            case .none, .moved:
                 (last, unclear) = (nil, nil)
                 let outside = scrolls < 3 ? await newcomers.hidden(beside: ByName.newcomers(in: all, besides: old)) : []
                 if case .one(let number) = ByName.newcomer(called: name, in: outside.map(\.control), besides: []) { hidden = (outside[number].control.frame, outside[number].list) }
