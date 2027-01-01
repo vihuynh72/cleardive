@@ -222,9 +222,13 @@ final class Hands: @unchecked Sendable {
         let lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
         for (index, line) in lines.enumerated() {
             if index > 0 { try tap(CGKeyCode(kVK_Return), holding: []) }
-            for piece in typingPieces(of: line) {
-                try hold(key(0, down: true, text: piece), release: key(0, down: false, text: piece)) {}
-                pause(1)
+            // Between two cells of a table it has to be the key, and not the sign.
+            for (index, cell) in line.split(separator: "\t", omittingEmptySubsequences: false).enumerated() {
+                if index > 0 { try tap(CGKeyCode(kVK_Tab), holding: []) }
+                for piece in typingPieces(of: cell) {
+                    try hold(key(0, down: true, text: piece), release: key(0, down: false, text: piece)) {}
+                    pause(1)
+                }
             }
         }
     }

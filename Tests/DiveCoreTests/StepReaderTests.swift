@@ -16,6 +16,8 @@ private func day(_ year: Int, _ month: Int, _ day: Int, _ hour: Int? = nil, _ mi
         ("click #12", .click(.control(12))), ("click 640,400", .click(.place(x: 640, y: 400))),
         ("double #12", .click(.control(12), count: 2)), ("right #12", .click(.control(12), button: .right)),
         ("click #12 cmd", .click(.control(12), holding: .command)), ("click 640,400 Cmd+Shift.", .click(.place(x: 640, y: 400), holding: [.command, .shift])),
+        ("choose San Jose, CA (SJC)", .choose("San Jose, CA (SJC)")), ("Choose \"Canada\"\tin the list", .choose("Canada")),
+        ("menu File > Export as PDF…", .menu(["File", "Export as PDF…"])), ("menu View", .menu(["View"])), ("menu View > \"Sort By\" > Name", .menu(["View", "Sort By", "Name"])),
         ("drag #3 #9", .drag(.control(3), .control(9))),
         ("drag 10,10 200,300", .drag(.place(x: 10, y: 10), .place(x: 200, y: 300))),
         (#"type "say \"hi\"\n""#, .type("say \"hi\"\n")), ("key cmd+t", .key(try! KeyChord("cmd+t"))),
@@ -49,7 +51,7 @@ private func day(_ year: Int, _ month: Int, _ day: Int, _ hour: Int? = nil, _ mi
     }
 
     @Test(arguments: [
-        "click", "click #", "click #0", "click -3", "click 1.5", "click #12,15", "click 640,", "click #12 #13",
+        "click", "choose", "menu", "menu >", "click #", "click #0", "click -3", "click 1.5", "click #12,15", "click 640,", "click #12 #13",
         "click 12 times", "click #12 now", "click #12 +", "click #12 cmd shift", "click #99999999999999999999", "drag #3", "type", "type hello", "type #12 \"hello\"",
         "type \"hello\" key return", "type \"a@b.c\" in \"Email\"", "type \"say \"hi\"\"", "key", "key cmd+banana", "scroll", "scroll down", "scroll down 0", "scroll down 480",
         "scroll sideways 3", "scroll down 3 there", "open", "say", "ask", "look at #12", "remind", "remind |", "remind tomorrow | Milk", "remind 2027-02-30 09:00 | Milk", "remind 2027-03-04 25:00 | Milk", "```click #12```", "Sure, one moment.",
@@ -58,10 +60,16 @@ private func day(_ year: Int, _ month: Int, _ day: Int, _ hour: Int? = nil, _ mi
         #expect(read(line) == [nil])
     }
 
+    /// What was meant as a step must not be skipped, because the next one may rely on it.
+    @Test(arguments: [("The report is still being made, so I'll check again.", true), ("I'll click the button.", true), ("Let me look at the page", true), ("Okay, now the name.", true), ("It’s loading.", false),
+                      ("Press return.", false), ("Type Sam into the name field.", false), ("Select the second option", false), ("clik #3", false), ("Navigate to youtube.com now", false), ("Now press the button", false)])
+    func tellsTalkFromAStepThatWentWrong(line: String, isTalk: Bool) { #expect(StepReader.isTalk(line) == isTalk && read(line) == [nil]) }
+
     @Test(arguments: [
-        ("  two  spaces, a\ttab \\t and é 🌊 ”", "  two  spaces, a\ttab \\t and é 🌊 ”"),
-        (#"git commit -m \"fix it\""#, #"git commit -m "fix it""#), (#"C:\\new \d"#, #"C:\new \d"#), ("", ""),
-        (#"\cos\theta"#, #"\cos\theta"#),
+        ("  two  spaces, a\ttab \\t and é 🌊 ”", "  two  spaces, a\ttab \t and é 🌊 ”"),
+        (#"Pizza\t120\nRoom\t0"#, "Pizza\t120\nRoom\t0"), (#"git commit -m \"fix it\""#, #"git commit -m "fix it""#), (#"C:\\new \d"#, #"C:\new \d"#), ("", ""),
+        // As it has to be written, and as some write it.
+        (#"\\cos\\theta \\neq 0\nso"#, "\\cos\\theta \\neq 0\nso"), (#"\cos\theta \neq 0"#, #"\cos\theta \neq 0"#),
     ])
     func keepsTypedTextExactly(written: String, text: String) {
         #expect(read("type \"\(written)\"") == [.type(text)])
@@ -76,7 +84,7 @@ private func day(_ year: Int, _ month: Int, _ day: Int, _ hour: Int? = nil, _ mi
     /// Whether carrying out the line as it stands would do nothing to the Mac.
     static func isHarmless(_ line: String) -> Bool {
         switch read(line).first ?? nil {
-        case .none, .look, .read, .careful, .say, .aloud("TEXT"), .ask, .done, .ignore, .heard, .learn("NAME"), .type("TEXT"), .open("NAME"),
+        case .none, .look, .read, .careful, .say, .aloud("TEXT"), .ask, .done, .ignore, .heard, .learn("NAME"), .type("TEXT"), .open("NAME"), .choose("NAME"), .menu(["MENU", "ITEM"]),
              .work("PROJECT", "TEXT"), .consult(_, "QUESTION"), .consult(.almanac, "weather CITY, REGION"), .consult(.almanac, "rate AMOUNT FROM TO"), .remember("SUBJECT: FACT"), .paste, .save, .dictate: true
         default: false
         }
@@ -84,7 +92,7 @@ private func day(_ year: Int, _ month: Int, _ day: Int, _ hour: Int? = nil, _ mi
 
     /// Whatever it says is final: the whole text begins with it.
     @Test func knowsATextBeforeItsLineIsOver() {
-        let written = #"- type "é \"ok\" \\ a\nb 👩‍👩‍👧 c""#, whole = "é \"ok\" \\ a\nb 👩‍👩‍👧 c"
+        let written = #"- type "é \"ok\" \\ a\nb \theta 1\ttan 👩‍👩‍👧 c""#, whole = "é \"ok\" \\ a\nb \\theta 1\ttan 👩‍👩‍👧 c"
         var reader = StepReader()
         for scalar in written.unicodeScalars {
             _ = reader.read(String(scalar))

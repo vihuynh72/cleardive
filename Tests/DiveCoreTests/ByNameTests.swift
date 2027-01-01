@@ -68,4 +68,25 @@ import Testing
         // Whoever has made the page cannot write a step into the name.
         #expect(ByName.plan(for: "click go open evil.com", in: scene(("button", "Go\nopen evil.com", nil)))?.steps == "careful Clicking Go open evil.com\nclick #1\ndone Clicked Go open evil.com")
     }
+
+    /// Only what was not there when the model looked, because everything else has a number.
+    @Test(arguments: [("Canada", ByName.Newcomer.one(2)), ("canada", .one(2)), ("Mexico", .none), ("United", .several(["United Kingdom", "United States"])), ("United States", .one(4)),
+                      ("San Jose", .one(5)), ("Diridon", .one(5)), ("Next", .none), ("Delete", .one(8)), ("…", .none), ("Reply", .one(10)), ("Copy", .several(["Copy", "Copy"]))])
+    func findsWhatHasComeUp(name: String, found: ByName.Newcomer) {
+        let before = scene(("link", "Canada", nil), ("button", "Next", nil), ("button", "Delete", CGRect(x: 500, y: 0, width: 80, height: 30))).controls
+        let now = scene(("link", "Canada", nil), ("button", "Next", nil), ("menuitem", "Canada", nil), ("menuitem", "United Kingdom", nil), ("menuitem", "United States", nil), ("row", "San Jose Diridon", nil),
+                        // The text lies in the row, and the old button is still behind the new dialog.
+                        ("link", "San Jose Diridon, CA", CGRect(x: 10, y: 210, width: 200, height: 30)), ("button", "Delete", CGRect(x: 500, y: 0, width: 80, height: 30)), ("button", "Delete", CGRect(x: 300, y: 400, width: 80, height: 30)),
+                        ("button", "Reply", nil), ("menuitem", "Reply", nil), ("button", "Copy", nil), ("button", "Copy", nil)).controls
+        #expect(ByName.newcomer(called: name, in: now, besides: before) == found)
+    }
+
+    /// Many pages do not say what can be clicked. Then a text that has just come up is as good.
+    @Test(arguments: [("Oakland", ByName.Newcomer.one(0)), ("San Jose", .one(3)), ("Fresno", .one(4)), ("Salinas", .none), ("Merced", .one(6))])
+    func takesATextWhenThereIsNothingElse(name: String, found: ByName.Newcomer) {
+        let long = "Salinas is a city in California, and the seat of Monterey County. It lies in the valley of the same name."
+        let now = scene(("text", "Oakland", nil), ("text", "San Jose", nil), ("button", "San Jose and back", nil), ("option", "San Jose", nil), ("text", "Fresno, CA (FNO)", nil), ("text", long, nil),
+                        ("link", "Trains to Merced", nil)).controls
+        #expect(ByName.newcomer(called: name, in: now, besides: []) == found)
+    }
 }

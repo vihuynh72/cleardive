@@ -43,7 +43,8 @@ actor Agenda {
     private static let way = "Calendar: it is Google's, so it is shown at calendar.google.com, and a new event is open calendar.google.com/calendar/render?action=TEMPLATE&text=TITLE&dates=20270104T190000/20270104T200000 with &location=PLACE and &add=EMAIL if they name one, then look, and then its button Save"
     private static let goesThere = #/\b(?:add|put|schedule|create|make|new|book|block|set up|enter|plan|open|show|go to)\b/#
 
-    private static let days = #/\b(?:calendars?|schedules?|scheduled|agenda|meet|meetings?|events?|appointments?|class(?:es)?|lectures?|calls?|join|free|busy|available|plans|exams?|interviews?|my (?:day|morning|afternoon|evening)|today|tonight|tomorrow|week|weekend|(?:mon|tues|wednes|thurs|fri|satur|sun)day|what'?s next|(?:my|up) next|next up)\b/#
+    /// Words that ask about days.
+    static let days = #/\b(?:calendars?|schedules?|scheduled|agenda|meet|meetings?|events?|appointments?|class(?:es)?|lectures?|calls?|join|free|busy|available|plans|exams?|interviews?|my (?:day|morning|afternoon|evening)|today|tonight|tomorrow|week|weekend|(?:mon|tues|wednes|thurs|fri|satur|sun)day|what'?s next|(?:my|up) next|next up)\b/#
 
     /// The quickest model is good enough for that, and takes a twelfth of what the others take.
     private static var reader: Finder {

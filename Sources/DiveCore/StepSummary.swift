@@ -4,6 +4,8 @@ extension Step {
         switch self {
         case .click(let target, .right, _, _): "Right-clicking \(name(of: target, in: scene))"
         case .click(let target, _, let count, _): "\(count > 1 ? "Opening" : "Clicking") \(name(of: target, in: scene))"
+        case .choose(let name): "Clicking \(Self.short(name))"
+        case .menu(let path): "Choosing \(Self.short(path.last ?? ""))"
         case .again: "Clicking what looks the same"
         case .drag(let start, let end): "Dragging \(name(of: start, in: scene)) to \(name(of: end, in: scene))"
         case .type(let text): "Typing \(Self.short(text))"

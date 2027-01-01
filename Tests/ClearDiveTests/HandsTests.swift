@@ -94,6 +94,12 @@ import Testing
         #expect(events.all.count == 22)
     }
 
+    /// Between the cells of a table and the fields of a form only the keys do it.
+    @Test func pressesTabAndReturnInsideAText() async {
+        let (events, _) = await run(.type("a\tb\n"))
+        #expect(events.all.filter { $0.type == .keyDown }.map { $0.getIntegerValueField(.keyboardEventKeycode) } == [0, 48, 0, 36])
+    }
+
     @Test func holdsModifiersAroundTheKeyAndLetsThemGo() async throws {
         let (events, _) = await run(.press(try KeyChord("cmd+shift+up")))
         #expect(events.types == [.flagsChanged, .flagsChanged, .keyDown, .keyUp, .flagsChanged, .flagsChanged])

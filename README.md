@@ -22,7 +22,7 @@ Say what you want done. Commands it knows run at once, on your Mac, without any 
 
 When you name something on the screen, as in "click Sign in" or "press the Save button", your Mac finds it and clicks it itself, half a second after your last word. It does that only when exactly one thing in view has that name. When three or more do, as with "click Reply" below a post, each gets a number, and you say which. A button that may send, pay or delete something is shown for 0.6 seconds first, like everything that cannot be taken back.
 
-Everything else goes to an AI model, to Claude unless you choose another one: "open the comments of the top story", "search for B-trees and open the article", "fill this in: Sam Rivera, sam@example.com, Oakland, then save it". It looks at the window in front, and clicks and types with a cursor of its own while the notch says what it is doing. Your pointer stays yours. When you click or type, it steps back, and it goes on once you pause.
+Everything else goes to an AI model, to Claude unless you choose another one: "open the comments of the top story", "search for B-trees and open the article", "fill this in: Sam Rivera, sam@example.com, Oakland, then save it". It looks at the window in front, and clicks and types with a cursor of its own while the notch says what it is doing. It also takes commands straight from the menu bar of an app, as in "export this as a PDF". Your pointer stays yours. When you click or type, it steps back, and it goes on once you pause.
 
 It asks for no confirmation. "Stop", Escape or a click on the notch ends it at any moment. The microphone closes when you say "that's all" or click the notch again, after 30 seconds without a word, or after three sentences in a row that were not meant for it.
 
@@ -32,7 +32,7 @@ When you cannot talk, move the pointer onto the notch and press the keyboard bes
 
 It looks things up while it works. "Draft a task list for my team since the last meeting, in Word": while Word opens, a second Claude reads your meeting notes, and then the list goes in. It can read what you have connected at claude.ai (Granola, Gmail, Google Calendar and Google Drive), your documents, your projects with their notes, and the web. It cannot send or change anything there.
 
-"Remind me tomorrow at nine to water the plants", "set a timer for ten minutes" and "add milk to my shopping list" go straight into Apple's Reminders, so they ring on your phone too. The first time, macOS asks whether Clear Dive may do that.
+"Remind me tomorrow at nine to water the plants", "set a timer for ten minutes" and "add milk to my shopping list" go straight into Apple's Reminders, so they ring on your phone too. The first time, macOS asks whether Clear Dive may do that. After that "what are my reminders?" is answered at once too.
 
 "What's the weather tomorrow?" and "how much is 100 euros in dollars?" take three seconds, because those come straight from their source: [weather data by Open-Meteo.com](https://open-meteo.com/) and [rates by Exchange Rate API](https://www.exchangerate-api.com). The one learns the name of the place, the other the currency, and nothing else.
 
@@ -93,7 +93,7 @@ On your Claude plan, it asks Opus 5.6 in the background when something takes tho
 - For work that goes on by itself, Anthropic gets what the session reads in the copy of the project, as when you use Claude Code yourself.
 - The page "About me" goes along with every request, to whoever runs the model, and so do your requests of the last hour with how they ended, so that you can say "and two days later?".
 - What is looked up for you is read by Claude, whatever model you have chosen, and only on your Claude plan. With each such question it gets a list of your projects with their folders, what was committed there in the last week, and the titles of the notes that Claude Code has taken.
-- Your calendars are read by Claude too, by its smallest model. The events of the coming week stay in the memory of the app and are never written to disk. When you say something about a day, or call an event by its name, they go along with your words.
+- Your calendars are read by Claude too, by its smallest model. The events of the coming week stay in the memory of the app and are never written to disk. When you say something about a day, or call an event by its name, they go along with your words. The same goes for open reminders, once you have allowed those.
 - When your words fit something in your projects, in the notes of Claude Code or in claude-mem, up to eight short passages of that go along too, only to a model that may see your screen. What looks like a key or a password is blacked out first, as well as rules can tell.
 - What it did, with its answers, is written into a file on this Mac, so that the menu can show it, and is gone after two weeks.
 - Password managers are cut out of the picture, and what is in a password field is never read.
