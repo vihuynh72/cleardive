@@ -183,7 +183,7 @@ final class Drawer: ObservableObject {
             .row("checklist", "Jobs", value: standing, end: .page) { self.go(to: .jobs) },
             .line,
             .row("cpu", "Model", value: engines.chosen.name, end: .page) { self.go(to: .model) },
-            .row("waveform", "Voice", value: InputDevice.current?.short ?? "no microphone", end: .page) { self.go(to: .voice) },
+            .row("waveform", "Voice", value: InputDevice.standing, end: .page) { self.go(to: .voice) },
             .row("person.text.rectangle", "About me", value: "\(about.facts.count) facts", end: .page) { self.go(to: .about) },
             .row("hand.raised", "Permissions", value: isAllowed ? "all on" : "one is missing") { self.leave(self.acts.setUp) },
             .line,
@@ -288,7 +288,7 @@ final class Drawer: ObservableObject {
         }])
         if wakes { sheet.top.append(.row("speaker.wave.2", "Answer aloud when called", end: .isOn(answers)) { self.toggle(Mouth.setting, from: answers) }) }
         sheet.top += [
-            .row("mic", "Microphone", value: InputDevice.current?.short ?? "none", end: .page) { self.go(to: .microphone) },
+            .row("mic", "Microphone", value: InputDevice.standing, end: .page) { self.go(to: .microphone) },
             .line,
             .row("character.book.closed", "My words", value: "\(words.all.count)", isFigure: true, end: .page) { self.go(to: .words) },
             .row("waveform.badge.magnifyingglass", "Check how well it hears me") { self.leave(self.acts.checkVoice) },
@@ -307,7 +307,7 @@ final class Drawer: ObservableObject {
         func choice(_ name: String, value: String = "", _ uid: String?) -> Item {
             .choice(name, value: value, isChosen: uid == chosen) { self.change { self.defaults.set(uid, forKey: InputDevice.setting) } }
         }
-        return Sheet(title: "Microphone", list: [choice("Automatic", value: InputDevice.pick(from: all, chosen: nil)?.short ?? "", nil)] + all.map { choice($0.short, $0.uid) })
+        return Sheet(title: "Microphone", list: [choice("Automatic", value: InputDevice.pick(from: all, chosen: nil)?.short ?? "", nil)] + all.map { choice($0.short, value: $0.isDeaf ? "lid closed" : "", $0.uid) })
     }
 
     private var vocabulary: Sheet {
@@ -348,6 +348,8 @@ final class Drawer: ObservableObject {
 private extension InputDevice {
     /// Every one of them is a microphone.
     var short: String { name.replacing(" Microphone", with: "") }
+    /// The one that listens now.
+    static var standing: String { current.map { $0.isDeaf ? "the lid is closed" : $0.short } ?? "no microphone" }
 }
 
 private extension String {

@@ -4,20 +4,21 @@ import DiveCore
 import ScreenCaptureKit
 import Synchronization
 
-/// Watches the main display while the AI works, so that a look never waits for a picture.
+/// Watches the display that the work is on, so that a look never waits for a picture.
 final class Eyes: Sendable {
     private let current = Mutex<(capture: Capture, opening: Task<Void, Error>)?>(nil)
 
     /// Returns once there is a picture. Call it before every look: it does nothing while the stream runs, and starts
-    /// again when that has ended by itself or because of what came onto the screen.
-    func start() async throws {
-        let opening = current.withLock { current in
-            if let current, !current.capture.isOver { return current.opening }
-            let capture = Capture()
+    /// again when that has ended by itself or because of what came onto the screen, or when the work has moved to another display.
+    func start(on display: CGDirectDisplayID = CGMainDisplayID()) async throws {
+        let (opening, old) = current.withLock { current -> (Task<Void, Error>, Capture?) in
+            if let current, !current.capture.isOver, current.capture.display == display { return (current.opening, nil) }
+            let capture = Capture(of: display), old = current?.capture
             let opening = Task { do { try await capture.open() } catch { capture.close(error); throw error } }
             current = (capture, opening)
-            return opening
+            return (opening, old)
         }
+        old?.close(ActionError.stopped)
         try await opening.value
     }
 
@@ -26,7 +27,7 @@ final class Eyes: Sendable {
         current.withLock { $0.take() }?.capture.close(ActionError.stopped)
     }
 
-    /// The main display as it is now, without Clear Dive's own windows and password managers. Nil when there is no
+    /// The display as it is now, without Clear Dive's own windows and password managers. Nil when there is no
     /// current picture. That is also so just after a password manager was opened, until the next `start`.
     func picture() -> Scene.Picture? {
         current.withLock { $0?.capture }?.picture()
@@ -76,14 +77,14 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Send
     }
 
     private let state = Mutex(State())
-    private let display = CGMainDisplayID()
+    let display: CGDirectDisplayID
     private let newcomers: @Sendable (_ known: Set<pid_t>) -> [pid_t: String]?
     private let queue = DispatchQueue(label: "app.cleardive.eyes", qos: .userInteractive)
     private static let context = CIContext(options: [.cacheIntermediates: false])
 
     /// Tests pass newcomers of their own, so that it does not matter what is on the person's screen.
-    init(newcomers: @escaping @Sendable (_ known: Set<pid_t>) -> [pid_t: String]? = Capture.newcomers) {
-        self.newcomers = newcomers
+    init(of display: CGDirectDisplayID = CGMainDisplayID(), newcomers: @escaping @Sendable (_ known: Set<pid_t>) -> [pid_t: String]? = Capture.newcomers) {
+        (self.display, self.newcomers) = (display, newcomers)
     }
 
     // MARK: Starting and stopping
@@ -194,7 +195,7 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Send
         }
         guard let (image, area) = frame else { return nil }
         // A stream can fall silent without a word. Then its last picture shows what was there once.
-        guard age < 0.5, display == CGMainDisplayID(), let newcomers = newcomers(known),
+        guard age < 0.5, CGDisplayIsActive(display) != 0, let newcomers = newcomers(known),
               !newcomers.contains(where: { Self.staysOut($0.key, $0.value) }) else {
             close(ActionError.stopped)
             return nil
@@ -261,7 +262,9 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Send
             if sample.imageBuffer == nil, info[.status] as? Int != SCFrameStatus.idle.rawValue { state.frame = nil }
             return state.frame?.image
         }
-        guard let image = sample.imageBuffer, let area = Self.rect(info[.screenRect]) else { return }
+        guard let image = sample.imageBuffer, let part = Self.rect(info[.screenRect]) else { return }
+        // It is the whole display, wherever that lies beside the others.
+        let area = CGRect(origin: CGDisplayBounds(display).origin, size: part.size)
         let drawn = (info[.dirtyRects] as? [Any] ?? []).compactMap(Self.rect)
         let changes = before.map { Self.changes(from: $0, to: image, in: drawn) } ?? []
         let size = CVImageBufferGetDisplaySize(image)

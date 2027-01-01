@@ -8,8 +8,8 @@ public enum NotchState: Equatable, Sendable {
     case halfway
     /// The card that leads to the missing permissions.
     case setup
-    /// The person types what they want, or the answer to a question.
-    case typing(String = "", answers: [String] = [])
+    /// The person types what they want, or the answer to a question. `why` is for somebody who had wanted to speak.
+    case typing(String = "", answers: [String] = [], why: String = "")
     /// The speech models are on their way, from 0 to 1.
     case loading(Double)
     /// The microphone is open, or about to be as long as it is not ready. The words are not shown while they are spoken, only
@@ -92,7 +92,7 @@ public enum NotchState: Equatable, Sendable {
         switch self {
         case .working(let title, _, _): title
         case .asking(let question, let answers, nil): ([question] + answers).joined(separator: ", ")
-        case .typing(let question, let answers): question.isEmpty ? nil : ([question] + answers).joined(separator: ", ")
+        case .typing(let question, let answers, _): question.isEmpty ? nil : ([question] + answers).joined(separator: ", ")
         case .did(let text, let proof, _): proof.isEmpty ? text : "\(text). \(proof)"
         case .began(let text), .trouble(let text, _): text
         default: nil

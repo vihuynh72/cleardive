@@ -174,6 +174,13 @@ struct NotchDrawing {
 
     private func text(_ text: String, _ face: NotchCopy.Face) -> Text { Text(text).font(Font(NotchFace.font(face))) }
 
+    /// The app's icon, 12 points high: the notch without its lower right corner, and the corner out at work. Where no camera is, the
+    /// place for it would only be empty.
+    private static let mark = Path { p in
+        p.addPath(Path(roundedRect: CGRect(x: 0, y: 0, width: 10, height: 7), cornerRadii: .init(bottomLeading: 2)))
+        p.addPath(Path(roundedRect: CGRect(x: 8.5, y: 8.5, width: 3.5, height: 3.5), cornerRadii: .init(bottomTrailing: 1.5)))
+    }.subtracting(Path(CGRect(x: 6.5, y: 3.5, width: 3.5, height: 3.5)))
+
     /// Beside the camera, in the middle of its height.
     private func figure(_ c: GraphicsContext) {
         let y = closed.height / 2 + 4.5
@@ -184,6 +191,7 @@ struct NotchDrawing {
             draw(Ink.figure(number), isDone ? Ink.ink : Ink.muted, at: left, y, c)
         case .word(let word): draw(text(word, .quiet), Ink.ink, at: left - 2, y, c)
         case nil:
+            if !m.layout.hasNotch { c.fill(Self.mark.applying(.init(translationX: left, y: closed.height / 2 - 6)), with: .color(Ink.faint)) }
             guard case .word(let word) = old?.copy.figure else { return }
             var c = c
             c.opacity = 1 - part(of: 0.15)

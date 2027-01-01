@@ -159,7 +159,7 @@ private final class PretendModel: DriverSource, Driver {
     private var desk: PretendDesk!, escape: (@MainActor () -> Void)?
 
     /// Whether a film plays, whether another app uses the microphone, and whether the mouse was moved lately.
-    var isLoud = false, isInACall = false, isMouseInUse = true
+    var isLoud = false, isInACall = false, isMouseInUse = true, deafness: String?
 
     init(_ models: PretendModel..., isNew: Bool = false, wakes: Bool = false) {
         let folder = FileManager.default.temporaryDirectory.appending(path: "conversation-\(UUID())")
@@ -180,7 +180,7 @@ private final class PretendModel: DriverSource, Driver {
             isAllowed: { true }, log: WorkLog(folder: folder), vocabulary: Words(file: folder.appending(path: "words.txt")),
             about: AboutMe(file: folder.appending(path: "about me.txt"), copy: folder.appending(path: "rules/about.md")), recall: nil, wakes: { wakes }, isLoud: { [weak self] in self?.isLoud == true },
             isInACall: { [weak self] in self?.isInACall == true },
-            mouth: { [mouth] in mouth },
+            mouth: { [mouth] in mouth }, deafness: { [weak self] in self?.deafness },
             place: field, corrected: { $0 }, isMouseInUse: { [weak self] in self?.isMouseInUse == true },
             isNew: { _ in isNew }))
     }
@@ -585,6 +585,22 @@ private final class PretendModel: DriverSource, Driver {
         await stage.say("mute")
         #expect(await stage.soon { stage.done == 1 })
         #expect(click.asked.withLock { $0 } == ["mute"])
+    }
+
+    /// With the lid closed the microphone would open and hear nothing.
+    @Test func whoeverCannotBeHeardMayType() async {
+        let stage = Stage(click)
+        stage.deafness = "The lid is closed"
+        stage.conversation.toggle()
+        #expect(stage.notch.state == .typing(why: "The lid is closed, so type it") && !stage.tape.isOpen)
+        stage.conversation.take(typed: "open the comments")
+        #expect(await stage.soon { stage.done == 1 && stage.says == "Ok" })
+        stage.conversation.dictate()
+        #expect(stage.notch.state == .trouble("The lid is closed. Connect a headset, or choose a microphone in the menu under Voice") && !stage.tape.isOpen)
+        // They have opened it.
+        stage.deafness = nil
+        await stage.open()
+        #expect(stage.tape.isOpen)
     }
 
     /// One paragraph follows the other, from wherever somebody has asked for it, and a stop or a click ends all of them.

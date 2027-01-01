@@ -20,6 +20,8 @@ private final class PretendDesk: Desk {
     let pace: Duration, patience = Mutex(Duration.zero)
     /// What stands there, one below the other.
     let names: [String]
+    /// A button that comes with this look, because something takes long to load.
+    let late = Mutex<Int?>(nil), looks = Mutex(0)
 
     init(pace: Duration = .zero, isFrozen: Bool = false, isSeen: Bool = false, names: [String] = ["One", "Two"]) {
         (self.pace, self.isFrozen, self.isSeen, self.names) = (pace, isFrozen, isSeen, names)
@@ -27,6 +29,7 @@ private final class PretendDesk: Desk {
 
     func see() async throws -> Scene {
         if questions.withLock({ $0 -= 1; return $0 >= 0 }) { throw DeskError.person }
+        let number = looks.withLock { $0 += 1; return $0 }, names = names + (late.withLock { $0.map { number >= $0 } } == true ? ["Download"] : [])
         return Scene(app: "Pretend", title: isFrozen ? "" : "\(done.withLock { $0.count })", controls: names.enumerated().map { Control(kind: "button", name: $1, frame: CGRect(x: 0, y: 40 * $0, width: 80, height: 30)) },
               picture: isSeen ? .init(jpeg: .init(), size: .zero, area: .zero) : nil)
     }
@@ -101,7 +104,7 @@ private final class ScriptedModel: DriverSource, Driver {
     }
 
     private func pilot(_ desk: PretendDesk, _ model: ScriptedModel) -> Pilot {
-        Pilot(desk: desk, source: model, notice: .milliseconds(20)) { [events] in events.add($0) }
+        Pilot(desk: desk, source: model, notice: .milliseconds(20), pause: .milliseconds(20)) { [events] in events.add($0) }
     }
 
     @Test func looksAgainUntilItIsDone() async {
@@ -614,10 +617,19 @@ private final class ScriptedModel: DriverSource, Driver {
         #expect(events.list.contains(.doing("Clicking Two", careful: false)))
     }
 
+    /// The model is not asked over and over about a page that still loads.
+    @Test func waitsForWhatTakesLong() async {
+        let desk = PretendDesk(), model = ScriptedModel("click #1\nlook", "look", "look", "look", "look", "click #3\ndone Downloaded")
+        desk.late.withLock { $0 = 14 }
+        await pilot(desk, model).run("make the report and download it")
+        #expect(events.list.last == .finished("Downloaded") && desk.done.withLock { $0 } == [.click(.control(1)), .click(.control(3))])
+        #expect(desk.looks.withLock { $0 } >= 14 && model.asked.withLock { $0.count } == 6 && model.asked.withLock { $0[4] }.contains("Nothing new has come for 0 seconds."))
+    }
+
     @Test func givesUpWhenNothingHappens() async {
         let desk = PretendDesk(), model = ScriptedModel("look", "look", "nonsense", "look", "look")
         await pilot(desk, model).run("go")
         #expect(events.list.last == .failed("I am not getting any further."))
-        #expect(model.asked.withLock { $0.count } == 4)
+        #expect(model.asked.withLock { $0.count } == 7)
     }
 }

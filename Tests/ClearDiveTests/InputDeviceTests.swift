@@ -14,6 +14,19 @@ import Testing
         #expect(InputDevice.pick(from: [headset], chosen: nil, isLidClosed: false) == headset)
     }
 
+    /// macOS goes on naming the one in the lid as the usual one.
+    @Test func looksForAnotherOneWhenTheLidIsClosed() {
+        var mac = mac, desk = desk
+        (mac.isStandard, desk.isStandard) = (true, false)
+        let phone = InputDevice(id: 4, uid: "phone", name: "iPhone Microphone", isLent: true)
+        #expect(InputDevice.pick(from: [phone, mac, desk], chosen: nil, isLidClosed: true) == desk)
+        #expect(InputDevice.pick(from: [phone, mac, desk], chosen: nil, isLidClosed: false) == mac)
+        // The phone would light up, so only for somebody who wants that. Otherwise it stays with the Mac, until the lid opens.
+        #expect(InputDevice.pick(from: [phone, mac], chosen: nil, isLidClosed: true) == mac)
+        #expect(InputDevice.pick(from: [phone, mac], chosen: "phone", isLidClosed: true) == phone)
+        #expect(InputDevice.pick(from: [mac, desk], chosen: "mac", isLidClosed: true) == desk)
+    }
+
     @Test func leavesEverythingElseAsItIs() {
         #expect(InputDevice.pick(from: [desk, mac], chosen: nil, isLidClosed: false) == desk)
         #expect(InputDevice.pick(from: [headset, mac], chosen: "headset", isLidClosed: false) == headset)

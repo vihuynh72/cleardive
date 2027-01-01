@@ -47,8 +47,9 @@ public actor Pilot {
     /// Finds what the person's notes say about some words. `isWide` for whoever has the time to read more, and to look into a file.
     public typealias Recall = @Sendable (_ words: String, _ isWide: Bool) async -> [String]
     private let recall: Recall
-    /// How long a careful step is on show first, and how long a look waits for notes.
-    private let notice: Duration, patience: Duration
+    /// How long a careful step is on show first, how long a look waits for notes, and how long the loop waits the first time that a
+    /// model only wants to look again.
+    private let notice: Duration, patience: Duration, pause: Duration
     private let tell: @Sendable (Event) -> Void
     /// False while the person may still go on speaking. Until then the model only thinks ahead.
     private var isMeant = true
@@ -76,12 +77,12 @@ public actor Pilot {
     private var waiting: CheckedContinuation<Void, Never>?
 
     public init(desk: any Desk, source: any DriverSource, background: String = Prompt.start(names: []),
-                notice: Duration = .milliseconds(600), patience: Duration = .milliseconds(150),
+                notice: Duration = .milliseconds(600), patience: Duration = .milliseconds(150), pause: Duration = .seconds(1),
                 ask: @escaping Ask = { _, _, _ in throw DriverError.missing("There is nobody to ask.") },
                 recall: @escaping Recall = { _, _ in [] },
                 tell: @escaping @Sendable (Event) -> Void) {
         (self.desk, self.source, self.background) = (desk, source, background)
-        (self.notice, self.patience, self.ask, self.recall, self.tell) = (notice, patience, ask, recall, tell)
+        (self.notice, self.patience, self.pause, self.ask, self.recall, self.tell) = (notice, patience, pause, ask, recall, tell)
     }
 
     /// An answer to a question, or a new instruction while the work goes on. False when the work is over already.
@@ -198,7 +199,9 @@ public actor Pilot {
             case .look:
                 let isStuck = answers.isEmpty && !news.contains { if case .carriedOut = $0 { true } else { false } }
                 idle = isStuck ? idle + 1 : 0
-                guard idle < 4 else { return tell(.failed("I am not getting any further.")) }
+                guard idle < 7 else { return tell(.failed("I am not getting any further.")) }
+                // Something may be loading, and whoever sees the same again knows no more than before. Half a minute in all.
+                if idle > 1, news.isEmpty { try await waitForChange(of: scene, upTo: pause * (1 << (idle - 2))) }
             case .person:
                 await stepBack()
                 news.append(.person)
@@ -209,6 +212,19 @@ public actor Pilot {
             }
         }
         tell(.failed("This took too many steps, so I stopped."))
+    }
+
+    /// Looks out for something new without asking the model. The picture alone does not count, because something always turns in it
+    /// while a page loads.
+    private func waitForChange(of scene: Scene, upTo time: Duration) async throws {
+        let start = ContinuousClock.now
+        while .now < start + time {
+            try await Task.sleep(for: min(.milliseconds(300), time / 4))
+            guard words == nil, answers.isEmpty else { return }
+            let now = try await see()
+            guard (now.app, now.title) == (scene.app, scene.title), now.controls == scene.controls else { return }
+        }
+        news.append(.waited(Int((time / .seconds(1)).rounded())))
     }
 
     private func answer(to scene: Scene) async throws -> AsyncThrowingStream<String, Error> {
