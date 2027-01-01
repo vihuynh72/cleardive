@@ -232,8 +232,19 @@ public enum CommandMatcher {
         add(.press("cmd+-"), "zoom out")
 
         add(.playPause, "play|pause|play pause|play or pause|resume|play it|pause it|stop playing")
-        for thing in ["video", "the video", "music", "the music"] {
-            add(.playPause, "play \(thing)|pause \(thing)|resume \(thing)|stop \(thing)")
+        add(.playPause, "unpause|keep playing|go on playing|continue playing")
+        for thing in ["video", "the video", "music", "the music", "film", "the film", "movie", "the movie"] {
+            add(.playPause, "play \(thing)|pause \(thing)|resume \(thing)|stop \(thing)|continue \(thing)|unpause \(thing)|go on with \(thing)")
+            add(.mute, "mute \(thing)")
+            add(.unmute, "unmute \(thing)")
+        }
+        for thing in ["song", "the song", "this song", "episode", "the episode", "the show", "the podcast"] {
+            // "Play the song" mostly means one that is in view.
+            add(.playPause, "pause \(thing)|resume \(thing)|stop \(thing)|continue \(thing)")
+        }
+        for thing in ["song", "track"] {
+            add(.press("next track"), "next \(thing)|skip \(thing)|skip this \(thing)|skip the \(thing)|play the next \(thing)|play next \(thing)")
+            add(.press("previous track"), "previous \(thing)|play the previous \(thing)|go back a \(thing)|go back one \(thing)")
         }
         for size in ["", " more"] + sizes.keys.filter({ !$0.hasSuffix("page") }).map({ " \($0)" }) {
             add(.volumeUp, "volume up\(size)|turn volume up\(size)|turn the volume up\(size)|turn up the volume\(size)|turn it up\(size)|raise the volume\(size)")
@@ -304,6 +315,8 @@ public enum CommandMatcher {
                 add(.dimmer, "turn \(thing) down\(end)|turn down \(thing)\(end)|\(thing) down\(end)")
             }
             add(.brighter, "make the screen brighter\(end)|make the screen\(end) brighter")
+            add(.brighter, "\(end.isEmpty ? "" : "\(end.dropFirst()) ")brighter")
+            add(.dimmer, "\(end.isEmpty ? "" : "\(end.dropFirst()) ")dimmer")
             add(.dimmer, "make the screen dimmer\(end)|make the screen\(end) dimmer|make the screen darker\(end)|make the screen\(end) darker|dim the screen\(end)")
         }
 
