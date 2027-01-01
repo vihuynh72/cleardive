@@ -13,6 +13,7 @@ extension Step {
         case .window(.full): "Making the window fill the screen"
         case .window(let place): "Putting the window \(place == .middle ? "in the middle" : ["left", "right"].contains(place.rawValue) ? "on the \(place)" : "at the \(place)")"
         case .work(let project, let wish): wish.lowercased() == "stop" ? "Stopping the work on \(project)" : "Starting to work on \(project)"
+        case .remind: "Setting a reminder"
         case .consult(.thinker, _): "Thinking it through"
         case .consult(.finder, let question): "Looking up: \(Self.short(question))"
         case .consult(.almanac, let question): question.hasPrefix("rate") ? "Checking the rate" : "Checking the weather"

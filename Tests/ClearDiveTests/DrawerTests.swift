@@ -49,7 +49,7 @@ import Testing
         // Everything that it promises there without AI is understood without AI.
         say("what you can say")
         let phrases = drawer.sheet(of: .phrases).list.compactMap { if case .text(let text, _, _) = $0 { text } else { nil } }
-        for phrase in phrases.prefix(4).flatMap({ $0.matches(of: #/“([^”]+)”/#).map { String($0.output.1) } }) where phrase != "Click Sign in" {
+        for phrase in phrases.prefix(7).flatMap({ $0.matches(of: #/“([^”]+)”/#).map { String($0.output.1) } }) where phrase != "Click Sign in" {
             #expect(CommandMatcher.match(phrase, isApp: { $0 == "Safari" }) ?? CommandMatcher.pick(in: phrase) != nil, "\(phrase)")
         }
         drawer.open()

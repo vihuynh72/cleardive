@@ -1,9 +1,14 @@
+import Foundation
 import Testing
 @testable import DiveCore
 
 private func read(_ answer: String) -> [Step?] {
     var reader = StepReader()
     return (reader.read(answer) + reader.finish()).map(\.step)
+}
+
+private func day(_ year: Int, _ month: Int, _ day: Int, _ hour: Int? = nil, _ minute: Int? = nil) -> DateComponents {
+    DateComponents(calendar: Calendar(identifier: .gregorian), timeZone: .current, year: year, month: month, day: day, hour: hour, minute: minute)
 }
 
 @Suite struct StepReaderTests {
@@ -22,6 +27,8 @@ private func read(_ answer: String) -> [Step?] {
         ("done", .done("")), ("ignore", .ignore), ("dictate", .dictate), ("heard Open VS Code", .heard("Open VS Code")), ("learn Cognee.", .learn("Cognee")),
         ("save cat-cafe.html", .save("cat-cafe.html")), ("paste", .paste()),
         ("work Pit Stop: Add a night mode: all dark.", .work(project: "Pit Stop", wish: "Add a night mode: all dark.")),
+        ("remind 2027-03-04 09:05 | Water the plants", .remind("Water the plants", at: day(2027, 3, 4, 9, 5))), ("remind 2027-03-04 | Hand in the essay", .remind("Hand in the essay", at: day(2027, 3, 4))),
+        ("remind | Milk | Shopping.", .remind("Milk", list: "Shopping")), ("remind Buy milk.", .remind("Buy milk")),
     ] as [(String, Step)])
     func readsEveryStep(line: String, step: Step) {
         #expect(read(line) == [step])
@@ -44,7 +51,7 @@ private func read(_ answer: String) -> [Step?] {
         "click", "click #", "click #0", "click -3", "click 1.5", "click #12,15", "click 640,", "click #12 #13",
         "click 12 times", "click #12 now", "click #12 +", "click #12 cmd shift", "click #99999999999999999999", "drag #3", "type", "type hello", "type #12 \"hello\"",
         "type \"hello\" key return", "type \"a@b.c\" in \"Email\"", "type \"say \"hi\"\"", "key", "key cmd+banana", "scroll", "scroll down", "scroll down 0", "scroll down 480",
-        "scroll sideways 3", "scroll down 3 there", "open", "say", "ask", "look at #12", "```click #12```", "Sure, one moment.",
+        "scroll sideways 3", "scroll down 3 there", "open", "say", "ask", "look at #12", "remind", "remind |", "remind tomorrow | Milk", "remind 2027-02-30 09:00 | Milk", "remind 2027-03-04 25:00 | Milk", "```click #12```", "Sure, one moment.",
     ])
     func doesNotGuess(line: String) {
         #expect(read(line) == [nil])

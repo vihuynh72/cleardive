@@ -319,9 +319,10 @@ final class Drawer: ObservableObject {
     /// Nobody can see what a voice can do.
     private var phrases: Sheet {
         let groups = [
-            ("At once, without AI", ["“Open Safari”, “next tab”, “left half”", "“Keep scrolling”, “faster”, “stop”", "“Click Sign in”", "“Show numbers”, then “seven”"]),
+            ("At once, without AI", ["“Open Safari”, “next tab”, “left half”", "“Keep scrolling”, “faster”, “stop”", "“Click Sign in”", "“Show numbers”, then “seven”",
+                                      "“Louder”, “dark mode”, “turn off the Wi-Fi”", "“Take a screenshot”, “lock the screen”", "“That's all”"]),
             ("With AI", ["“Open the comments of the top story”", "“What does this page say about refunds?”", "“What's the weather tomorrow?”", "“Reply that I am in, but an hour later”"]),
-            ("About you", ["“What's my next meeting?”, “join it”", "“What did I finish yesterday?”", "“Remember that my mails are short”"]),
+            ("About you", ["“Remind me tomorrow at nine to call Ana”", "“What's my next meeting?”, “join it”", "“What did I finish yesterday?”", "“Remember that my mails are short”"]),
             ("Your own words", ["“Dictate”, “scratch that”, “stop dictating”"]),
             ("While you are away", ["“Work on my website until the form sends a mail”", "“How is it going?”"]),
         ]

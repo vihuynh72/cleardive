@@ -45,6 +45,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 	<string>To open and read your files there when you ask for them.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Clear Dive listens for your commands. Speech is turned into text on this Mac.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>To put something on your list when you say “remind me”.</string>
 </dict>
 </plist>
 PLIST

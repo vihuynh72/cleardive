@@ -1,3 +1,5 @@
+import Foundation
+
 /// One line of a model's answer: something to do, or something to say about the work.
 public enum Step: Equatable, Sendable {
     public enum Target: Equatable, Sendable {
@@ -58,6 +60,8 @@ public enum Step: Equatable, Sendable {
     case remember(String)
     /// From here on, what the person says is text for whatever has the keyboard.
     case dictate
+    /// Onto the person's list of reminders, or another list of theirs. Without an hour it is for the whole day.
+    case remind(String, at: DateComponents? = nil, list: String? = nil)
     /// Work on one of the person's projects that goes on by itself, also when they leave. The wish "stop" ends it.
     case work(project: String, wish: String)
 }

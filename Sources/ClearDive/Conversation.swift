@@ -200,7 +200,8 @@ final class Conversation {
         if let text { say(text) }
     }
 
-    private func say(_ text: String) {
+    private func say(_ written: String) {
+        let text = SpokenText.of(written)
         // In a call the others would hear it.
         guard isWoken, text != spoken, !parts.isInACall(), let mouth = parts.mouth() else { return }
         spoken = text
@@ -597,6 +598,8 @@ final class Conversation {
             menuLine(name, true)?()
             // In a call the next sentence is for the others.
             return hush()
+        // The work goes on, and nobody needs to listen for that.
+        case .rest: return assistant.isWorking ? stopListening() : close()
         case .news: return tell(jobs.news)
         case .stopWork:
             tell(jobs.going.isEmpty ? jobs.news : command.summary)

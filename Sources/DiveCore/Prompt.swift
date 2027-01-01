@@ -37,6 +37,7 @@ public enum Prompt {
         paste\tputs the text of the newest answer, word for word, into what has the keyboard
         save NAME\tmakes that text a file instead, such as cat-cafe.html or trip.csv, and opens it. The same name again takes the place of the older one
         dictate\tfrom now on everything the person says is typed into what has the keyboard. Only when they want to dictate themselves, as in "let me dictate" or "I'll dictate": first bring the caret there, then this, then done
+        remind DATE TIME | TEXT\tputs it on their list of reminders, which rings then, also on their phone. That is a timer and an alarm too. DATE TIME as in 2027-03-04 09:00, only the day for a whole day, and nothing before the | without a time; | LIST at the end when they name one. Never open an app for it
         remember SUBJECT: FACT\twhat the person has said about themselves and will matter another day, such as: Mails: short, without a greeting
         work PROJECT: TEXT\tfor work on one of their coding projects that goes on by itself for long, also when they leave, as in "work on" or "keep going until": PROJECT as they call it, or new NAME for one that begins now and is more than a page, TEXT their whole wish in their own words, also when they add something to work that goes on or is just over; or only: stop, or: go on, or: put it in, when its result may go into the project
 

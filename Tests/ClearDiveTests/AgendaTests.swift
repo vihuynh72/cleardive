@@ -39,6 +39,8 @@ import Testing
         #expect(lines.count == 3 && lines[0].hasSuffix("with everything until the end of Wednesday, January 6")
             && lines[1] == "Calendar: Thu Dec 31, 2:00 PM - 2:30 PM | Planning with Sam | https://meet.google.com/abc-defg-hij")
         #expect(await agenda.lines(about: "How does my day look?", now: now).count == 3)
+        // Whoever wants to add something needs the way there too.
+        #expect(await agenda.lines(about: "Put dinner with Sam in my calendar on Friday", now: now).last?.contains("open calendar.google.com/calendar/render?action=TEMPLATE") == true)
         // What it calls by name is enough.
         #expect(await agenda.lines(about: "Where is physics?", now: now).count == 1)
         #expect(await agenda.lines(about: "Scroll down and open the second story", now: now).isEmpty)
