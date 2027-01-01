@@ -155,6 +155,14 @@ final class Drawer: ObservableObject {
         close()
     }
 
+    /// Whether it comes when somebody says its name. The ear on the notch switches it too.
+    var hearsItsName: Bool { defaults.bool(forKey: Listener.setting) }
+
+    func switchItsName() {
+        toggle(Listener.setting, from: hearsItsName)
+        acts.doze()
+    }
+
     private func toggle(_ setting: String, from isOn: Bool) { change { defaults.set(!isOn, forKey: setting) } }
 
     // MARK: - The pages
@@ -281,12 +289,9 @@ final class Drawer: ObservableObject {
     }
 
     private var voice: Sheet {
-        let wakes = defaults.bool(forKey: Listener.setting), keeps = Recordings().isOn, answers = Mouth.isWanted
-        var sheet = Sheet(title: "Voice", top: [.row("ear", "Listen for “Clear Dive”", end: .isOn(wakes)) {
-            self.toggle(Listener.setting, from: wakes)
-            self.acts.doze()
-        }])
-        if wakes { sheet.top.append(.row("speaker.wave.2", "Answer aloud when called", end: .isOn(answers)) { self.toggle(Mouth.setting, from: answers) }) }
+        let keeps = Recordings().isOn, answers = Mouth.isWanted
+        var sheet = Sheet(title: "Voice", top: [.row("ear", "Listen for “Clear Dive”", end: .isOn(hearsItsName), act: switchItsName)])
+        if hearsItsName { sheet.top.append(.row("speaker.wave.2", "Answer aloud when called", end: .isOn(answers)) { self.toggle(Mouth.setting, from: answers) }) }
         sheet.top += [
             .row("mic", "Microphone", value: InputDevice.standing, end: .page) { self.go(to: .microphone) },
             .line,
