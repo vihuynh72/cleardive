@@ -313,7 +313,8 @@ public actor Pilot {
         }
         if step != .ignore { question = nil }
         switch step {
-        case .consult where asked.contains { $0.question.isSameHelper(as: step) }:
+        // Two cities can be compared, and those answers are there at once.
+        case .consult(let helper, _) where helper != .almanac && asked.contains { $0.question.isSameHelper(as: step) }:
             news.append(.failed(line.text, why: "One question at a time, and the first answer is still on its way. Write look, and you get it."))
             return .look
         case .consult(let helper, let question):
@@ -400,7 +401,8 @@ public actor Pilot {
             var written = "", answer: Answer
             do {
                 let noted = helper == .finder ? await recall("\(question) \(said.joined(separator: " "))", true) : []
-                let message = background + Prompt.question(question, said: said, found: found, noted: noted, text: page, at: scene)
+                // That is a question to a website, which may not learn anything else.
+                let message = helper == .almanac ? question : background + Prompt.question(question, said: said, found: found, noted: noted, text: page, at: scene)
                 for try await piece in try await ask(helper, message, helper == .thinker ? scene.picture?.jpeg : nil) {
                     let hadText = written.contains("\n<<<")
                     written += piece

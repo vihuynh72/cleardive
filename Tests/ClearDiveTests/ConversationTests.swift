@@ -577,6 +577,18 @@ private final class PretendModel: DriverSource, Driver {
         #expect(click.asked.withLock { $0 } == ["mute"])
     }
 
+    /// Also when nothing but the menu was asked for. What comes next is for the others.
+    @Test func theMenuEndsARequestInACall() async {
+        let stage = Stage(click)
+        var opened = 0
+        stage.conversation.openMenu = { opened += 1 }
+        stage.isInACall = true
+        await stage.open()
+        await stage.say("show me your settings")
+        #expect(await stage.soon { opened == 1 && !stage.tape.isOpen })
+        #expect(click.asked.withLock { $0.isEmpty })
+    }
+
     @Test func nothingIsSaidIntoACall() async {
         let stage = Stage(PretendModel { _ in "done About an hour" }, wakes: true)
         stage.isInACall = true

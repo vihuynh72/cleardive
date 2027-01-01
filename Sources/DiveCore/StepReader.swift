@@ -102,6 +102,7 @@ public struct StepReader: Sendable {
         case "learn" where !text.isEmpty: return .learn(withoutStop(text))
         case "think" where !text.isEmpty: return .consult(.thinker, text)
         case "find" where !text.isEmpty: return .consult(.finder, text)
+        case "weather" where !text.isEmpty, "rate" where !text.isEmpty: return .consult(.almanac, "\(verb.lowercased()) \(withoutStop(text))")
         case "remember" where !text.isEmpty: return .remember(withoutStop(text))
         case "paste" where text.isEmpty: return .paste()
         case "save" where !text.isEmpty: return .save(withoutStop(text))

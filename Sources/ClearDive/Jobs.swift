@@ -1,3 +1,4 @@
+import Combine
 import DiveCore
 import Foundation
 
@@ -6,7 +7,8 @@ import Foundation
 final class Jobs {
     /// The newest last.
     private(set) var runners: [JobRunner] = []
-    var onChange: () -> Void = {}
+    /// Something about one of them is different.
+    let changes = PassthroughSubject<Void, Never>()
     /// Called once for each job, when it is over.
     var onEnd: (JobRunner) -> Void = { _ in }
     /// Whether anything goes on, so that the app must not stay closed. Also called when nothing has changed.
@@ -96,7 +98,7 @@ final class Jobs {
         guard runner.isOver else { return }
         runners.removeAll { $0 === runner }
         try? FileManager.default.removeItem(at: runner.folder)
-        onChange()
+        changes.send()
     }
 
     func stopAll() { for runner in going { Task { await runner.stop() } } }
@@ -140,7 +142,7 @@ final class Jobs {
         var isResting = false
         runner.onChange = { [weak self, weak runner] in
             guard let self, let runner else { return }
-            onChange()
+            changes.send()
             // Days can pass before the plan starts afresh, and nobody shall wonder.
             let rests = (runner.record.pausedUntil?.timeIntervalSinceNow ?? 0) > 7200
             if rests, !isResting { Task { await self.tell(runner.news) } }
@@ -152,7 +154,7 @@ final class Jobs {
             if runner.record.wantsIn == true, runner.record.job.state == .done { return _ = Task { await self.putIn(runner) } }
             say(runner)
         }
-        onChange()
+        changes.send()
         onNeed(true)
     }
 

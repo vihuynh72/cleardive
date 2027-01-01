@@ -13,6 +13,8 @@ public enum Step: Equatable, Sendable {
         case thinker
         /// Reads in the person's own notes, mail, calendar and files, and on the web.
         case finder
+        /// Knows the weather and the rates of currencies, as in "weather Portland, Maine" and "rate 100 EUR USD".
+        case almanac
     }
 
     /// `holding` opens a link in a new tab, or adds to what is selected.

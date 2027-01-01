@@ -69,7 +69,7 @@ private func read(_ answer: String) -> [Step?] {
     static func isHarmless(_ line: String) -> Bool {
         switch read(line).first ?? nil {
         case .none, .look, .read, .careful, .say, .ask, .done, .ignore, .heard, .learn("NAME"), .type("TEXT"), .open("NAME"),
-             .work("PROJECT", "TEXT"), .consult(_, "QUESTION"), .remember("SUBJECT: FACT"), .paste, .save, .dictate: true
+             .work("PROJECT", "TEXT"), .consult(_, "QUESTION"), .consult(.almanac, "weather CITY, REGION"), .consult(.almanac, "rate AMOUNT FROM TO"), .remember("SUBJECT: FACT"), .paste, .save, .dictate: true
         default: false
         }
     }

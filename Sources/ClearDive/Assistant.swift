@@ -169,9 +169,9 @@ final class Assistant {
     private func start(on heard: Heard) -> Job {
         let (events, tell) = AsyncStream<Pilot.Event>.makeStream(), adviser = adviser(), finder = finder()
         let ask: Pilot.Ask = { [advice] helper, question, picture in
-            guard helper == .finder else { return try await advice.answer(question, picture, from: adviser) }
-            guard let finder else { throw DriverError.missing("There is nobody who could look it up.") }
-            let answer = try await finder.answer(question)
+            if helper == .thinker { return try await advice.answer(question, picture, from: adviser) }
+            guard helper == .almanac || finder != nil else { throw DriverError.missing("There is nobody who could look it up.") }
+            let answer = try await helper == .almanac ? Almanac().answer(question) : finder!.answer(question)
             return AsyncThrowingStream { $0.yield(answer); $0.finish() }
         }
         // The person can have changed the page by hand.

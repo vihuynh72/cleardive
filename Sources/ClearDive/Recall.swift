@@ -13,7 +13,7 @@ actor Recall {
     private var index: OpaquePointer?, other: OpaquePointer?
     private var read: [String: Date] = [:]
     /// What was finished in the last week. Nil until that is known.
-    private var days: [Traces.Day]?
+    private var past: (days: [Traces.Day], isAll: Bool)?, next = ContinuousClock.now
 
     init(home: URL = .homeDirectory) { self.home = home }
 
@@ -25,7 +25,10 @@ actor Recall {
     /// Reads what is new since the last time. The first time takes a tenth of a second.
     func refresh() async {
         readFiles()
-        days = await Traces.days(home: home)
+        // The pointer comes, then a click and a sentence, and each time every project would be asked.
+        guard .now >= next else { return }
+        next = .now + .seconds(20)
+        past = await Traces.days(home: home)
     }
 
     private func readFiles() {
@@ -65,9 +68,9 @@ actor Recall {
     /// With `isSure` only those with several of its words, because most requests have nothing to do with any note.
     func passages(about said: String, most: Int = 8, isSure: Bool = true) -> [String] {
         // "What did I finish yesterday?" is about days and not about words.
-        if isSure, let days, let span = Traces.span(of: said) {
-            let days = days.filter { span.contains($0.day) }, one = max(6, 60 / max(days.count, 1))
-            return days.isEmpty ? ["Nothing was finished in their projects then"] : days.map { "Finished \($0.line(most: one))" }
+        if isSure, let past, let span = Traces.span(of: said) {
+            let days = past.days.filter { span.contains($0.day) }, one = max(6, 60 / max(days.count, 1))
+            return days.isEmpty && past.isAll ? ["Nothing was finished in their projects then"] : days.map { "Finished \($0.line(most: one))" }
         }
         // A rare word says more than a common one. The rarest are enough, and more would take too long.
         let count = Double(rows("SELECT count(*) FROM passages", in: index).first?[0] ?? "") ?? 0

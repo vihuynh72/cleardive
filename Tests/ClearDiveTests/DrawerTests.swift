@@ -61,7 +61,7 @@ import Testing
     @Test func isUsedByVoiceToo() {
         drawer.open()
         say("Open the model.")
-        #expect(names == ["Sonnet 5.6", "Sonnet 5.5", "Haiku 5.5", "Opus 5.6", "Fable 5.2", "-", "Claude API", "OpenAI", "Another server"])
+        #expect(names == ["Sonnet 5.6", "Sonnet 5.5", "Haiku 5.5", "Opus 5.6", "Fable 5.2", "Claude API", "OpenAI", "-", "Another server"])
         say("Okay, Opus 5.6")
         #expect(drawer.engines.chosen.name == "Opus 5.6")
         say("go back")
@@ -79,6 +79,35 @@ import Testing
         say("back")
         say("back")
         #expect(!drawer.isOpen)
+    }
+
+    /// What sounds like a line of the menu can be a question, and the name of a switch is no wish to turn it off.
+    @Test func aQuestionSwitchesNothing() {
+        drawer.open()
+        for (page, questions) in [("voice", ["do you keep recordings for three days", "are you listening for clear dive", "check how it hears me"]),
+                                  ("about me", ["Does Claude Code know it too?"]), ("model", ["another serve", "open a I"])] {
+            say(page)
+            for words in questions { #expect(drawer.act(named: words, isLoose: true) == nil, "\(words)") }
+            drawer.back()
+        }
+        say("voice")
+        #expect(drawer.act(named: "turn off listen for clear dive") == nil)
+        say("Turn on listen for clear dive.")
+        #expect(value("Listen for “Clear Dive”") == "on" && drawer.act(named: "listen for clear dive", isLoose: true) == nil)
+        say("switch listen for clear dive off")
+        #expect(value("Listen for “Clear Dive”") == "off")
+    }
+
+    @Test func aPageKnowsWhatHappensToTheJobs() {
+        var changes = 0
+        let watch = drawer.objectWillChange.sink { changes += 1 }
+        jobs.changes.send()
+        #expect(changes == 0)
+        drawer.open()
+        changes = 0
+        jobs.changes.send()
+        #expect(changes == 1)
+        watch.cancel()
     }
 
     @Test func remembersTheDay() throws {
@@ -123,13 +152,12 @@ import Testing
             #expect(drawer.isOpen, "\(state)")
         }
         #expect(notch.state == .peek)
-        notch.state = .thinking(since: 0)
-        #expect(!drawer.isOpen)
-        // Opened by voice it stays while they go on to speak, but the AI has to see what is below it.
-        notch.state = .listening()
-        drawer.open()
-        notch.state = .command("Down")
-        #expect(drawer.isOpen)
+        // News of a job, and a call from across the room, which can be for a line of it.
+        for state in [.did("The website is done"), .listening(), .command("Down"), .asleep] as [NotchState] {
+            notch.state = state
+            #expect(drawer.isOpen, "\(state)")
+        }
+        // The AI has to see what is below it.
         notch.state = .thinking(since: 0)
         #expect(!drawer.isOpen)
     }

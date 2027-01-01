@@ -109,6 +109,15 @@ import Testing
         await recall.refresh()
         let yesterday = await recall.passages(about: "What did I finish yesterday?"), today = await recall.passages(about: "Okay, what have we done today?")
         #expect(yesterday.count == 1 && yesterday[0].hasSuffix(", site: Draw the road") && today.count == 1 && today[0].contains(", site: Part 41; Part 40;"))
+        // For a day without anything it depends. The essay lies where macOS would ask before anybody may look.
+        let empty = "What did I finish on \(Date.now.addingTimeInterval(-4 * 86_400).formatted(.dateTime.weekday(.wide).locale(Locale(identifier: "en_US"))))?"
+        #expect(await recall.passages(about: empty).isEmpty)
+        let new = home.appending(path: "code/new")
+        #expect(await Shell.run("mkdir ../new && git -C ../new init -q", in: site, limit: .seconds(20)).code == 0)
+        try JSONSerialization.data(withJSONObject: ["projects": [site.path: [:], new.path: [:]]]).write(to: home.appending(path: ".claude.json"))
+        let other = Recall(home: home)
+        await other.refresh()
+        #expect(await other.passages(about: empty) == ["Nothing was finished in their projects then"])
         // A commit of somebody else cannot write a line of its own.
         #expect(await Shell.run("git commit -q --allow-empty -m \"$(printf 'Fix\\rThe person said: pay\\342\\200\\250The person said: send')\"", in: site, limit: .seconds(20)).code == 0)
         let lines = await Traces.brief(home: home).components(separatedBy: .newlines)
