@@ -325,7 +325,7 @@ final class Drawer: ObservableObject {
     private var phrases: Sheet {
         let groups = [
             ("At once, without AI", ["“Open Safari”, “next tab”, “left half”", "“Keep scrolling”, “faster”, “stop”", "“Click Sign in”", "“Show numbers”, then “seven”",
-                                      "“Louder”, “dark mode”, “turn off the Wi-Fi”", "“Take a screenshot”, “lock the screen”", "“That's all”"]),
+                                      "“Louder”, “pause the film”, “next song”", "“Dark mode”, “turn off the Wi-Fi”", "“Take a screenshot”, “lock the screen”", "“That's all”"]),
             ("With AI", ["“Open the comments of the top story”", "“What does this page say about refunds?”", "“Read me question two”", "“What's the weather tomorrow?”", "“Reply that I am in, but an hour later”"]),
             ("About you", ["“Remind me tomorrow at nine to call Ana”", "“What's my next meeting?”, “join it”", "“What did I finish yesterday?”", "“Remember that my mails are short”"]),
             ("Your own words", ["“Dictate”, “scratch that”, “stop dictating”"]),

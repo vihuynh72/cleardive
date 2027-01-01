@@ -21,7 +21,7 @@ extension Modifiers {
 
 /// The numbers are the NX_KEYTYPE values that macOS gives these keys.
 public enum MediaKey: Int, Sendable {
-    case volumeUp = 0, volumeDown = 1, brightnessUp = 2, brightnessDown = 3, mute = 7, playPause = 16
+    case volumeUp = 0, volumeDown = 1, brightnessUp = 2, brightnessDown = 3, mute = 7, playPause = 16, next = 17, previous = 18
 }
 
 /// A key with the modifiers held while it is pressed, such as "cmd+shift+t" or "page down".
@@ -72,6 +72,8 @@ public struct KeyChord: Equatable, Sendable {
         let name = switch key {
         case .character(let character): character
         case .code(let code): Self.codes.filter { $0.value == code }.map(\.key).max { $0.count < $1.count } ?? ""
+        case .media(.next): "⏭\u{FE0E}"
+        case .media(.previous): "⏮\u{FE0E}"
         case .media(let media): "\(media)"
         }
         return held.filter { modifiers.contains($0.0) }.map(\.1).joined() + name.capitalized
@@ -101,6 +103,6 @@ public struct KeyChord: Equatable, Sendable {
     private static let mediaKeys: [String: MediaKey] = [
         "play": .playPause, "pause": .playPause, "playpause": .playPause, "play/pause": .playPause,
         "volumeup": .volumeUp, "volumedown": .volumeDown, "mute": .mute,
-        "brightnessup": .brightnessUp, "brightnessdown": .brightnessDown,
+        "brightnessup": .brightnessUp, "brightnessdown": .brightnessDown, "nexttrack": .next, "previoustrack": .previous,
     ]
 }
