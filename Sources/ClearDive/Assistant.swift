@@ -202,6 +202,8 @@ final class Assistant {
         onEnd()
     }
 
+    /// With its last event the job is over. It takes a moment until its work comes back, and whatever the person does meanwhile
+    /// belongs to the next request.
     private func take(_ event: Pilot.Event, of job: Job) {
         guard self.job === job, isWorking else { return }
         log.write(event, for: job.words)
@@ -216,18 +218,22 @@ final class Assistant {
         case .several(let request):
             job.commentary = nil
             onSeveral(request)
+            end(job)
         // People also talk to each other, and nobody wants to read that on their screen.
         case .ignored:
             ignored += 1
             job.commentary = nil
             show(.listening())
+            end(job)
         case .finished(let result):
             ignored = 0
             keep(result)
             tell()
+            end(job)
         case .failed(let reason):
             keep("It went wrong: \(reason)")
             tell()
+            end(job)
         default: tell()
         }
     }

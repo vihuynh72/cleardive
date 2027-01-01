@@ -93,8 +93,9 @@ final class Conversation {
     private var sentences = 0
     /// Counts the commands, so that the end of an older one is not shown over a newer one.
     private var latest = 0
-    /// What is still to be said aloud, and who is at it.
-    private var script: [String] = [], talking: Task<Void, Never>?
+    /// What is still to be said aloud, and who is at it. Until they are through, nobody else is heard.
+    private var script: [String] = []
+    private(set) var talking: Task<Void, Never>?
     private var fading: Task<Void, Error>?
     /// Jobs that have ended while nobody looked, and how many went on at the last look.
     private var unseen: [JobRunner] = [], going = 0

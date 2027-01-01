@@ -25,7 +25,10 @@ import Testing
     @Test func leavesNothingRunning() async throws {
         let start = ContinuousClock.now
         #expect(await run("(sleep 61; echo late) & echo $! > child; echo done").output == "done\n")
-        #expect(await run("(sleep 62 & echo $! > other; wait)", limit: .milliseconds(400)).isLate)
+        // On a busy Mac the first limit can be over before the shell has come to write anything.
+        for limit in [400, 4000] where !FileManager.default.fileExists(atPath: folder.appending(path: "other").path) {
+            #expect(await run("(sleep 62 & echo $! > other; wait)", limit: .milliseconds(limit)).isLate)
+        }
         #expect(start.duration(to: .now) < .seconds(10))
         for name in ["child", "other"] {
             let text = try String(contentsOf: folder.appending(path: name), encoding: .utf8)

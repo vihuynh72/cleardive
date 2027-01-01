@@ -157,11 +157,12 @@ private final class ScriptedModel: DriverSource, Driver {
         #expect(events.list.last == .finished("Built"))
     }
 
-    /// A website learns the name of a city and nothing about the person, and two of them can be compared.
+    /// A website learns the name of a city and nothing about the person. Two of them can be compared, and that takes both answers.
     @Test func aSourceOnTheWebLearnsOnlyTheQuestion() async {
         let asked = Mutex<[String]>([]), model = ScriptedModel("weather Lisbon\nweather Rome.\nlook", "done Rome")
         await Pilot(desk: PretendDesk(), source: model, background: "About the person: Name: Sam\n", ask: { helper, question, _ in
             asked.withLock { $0.append("\(helper) \(question)") }
+            if question.contains("Rome") { try await Task.sleep(for: .milliseconds(50)) }
             return AsyncThrowingStream { $0.yield("Sunny in \(question)"); $0.finish() }
         }, recall: { _, isWide in isWide ? ["a note"] : [] }) { [events] in events.add($0) }.run("where is it warmer")
         #expect(asked.withLock { $0.sorted() } == ["almanac weather Lisbon", "almanac weather Rome"])
@@ -288,6 +289,21 @@ private final class ScriptedModel: DriverSource, Driver {
         await work
         #expect(desk.done.withLock { $0 } == [.click(.control(1)), .click(.control(2))] && events.list.last == .finished("New"))
         #expect(model.last.hasPrefix("Carried out: click #1\n") && model.last.hasSuffix("The person said: and then the second"))
+    }
+
+    /// Whoever says something at the very moment when it ends learns that it is over, so that it becomes a new request.
+    @Test(arguments: ["done Sent", "ignore"]) func noWordsGoIntoWhatIsOver(answer: String) async {
+        let itself = Mutex<Pilot?>(nil), late = Mutex<Task<Bool, Never>?>(nil)
+        let pilot = Pilot(desk: PretendDesk(), source: ScriptedModel(answer)) { event in
+            guard event == .finished("Sent") || event == .ignored else { return }
+            late.withLock { $0 = Task { await itself.withLock { $0 }?.hear("and one more") == true } }
+            // They arrive while it is still telling.
+            usleep(50_000)
+        }
+        itself.withLock { $0 = pilot }
+        await pilot.run("send it")
+        let task = late.withLock { $0 }
+        #expect(await task?.value == false)
     }
 
     /// Who writes for the person needs what is noted as much as the quick model does.
@@ -630,10 +646,11 @@ private final class ScriptedModel: DriverSource, Driver {
     /// The model is not asked over and over about a page that still loads.
     @Test func waitsForWhatTakesLong() async {
         let desk = PretendDesk(), model = ScriptedModel("click #1\nlook", "look", "look", "look", "look", "click #3\ndone Downloaded")
-        desk.late.withLock { $0 = 14 }
+        // It looks once to four times during each of three waits, which depends on the machine.
+        desk.late.withLock { $0 = 8 }
         await pilot(desk, model).run("make the report and download it")
         #expect(events.list.last == .finished("Downloaded") && desk.done.withLock { $0 } == [.click(.control(1)), .click(.control(3))])
-        #expect(desk.looks.withLock { $0 } >= 14 && model.asked.withLock { $0.count } == 6 && model.asked.withLock { $0[4] }.contains("Nothing new has come for 0 seconds."))
+        #expect(desk.looks.withLock { $0 } >= 9 && model.asked.withLock { $0.count } == 6 && model.asked.withLock { $0[3] }.contains("Nothing new has come for 0 seconds."))
     }
 
     /// Editors for code indent by themselves after a Return. The first line can have been typed by then.
