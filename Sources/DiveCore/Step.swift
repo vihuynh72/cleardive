@@ -41,6 +41,8 @@ public enum Step: Equatable, Sendable {
     case read
     /// What it is doing, for the person: first the whole task, and later the part it is at.
     case say(String)
+    /// Reads it to the person, with the voice of the app.
+    case aloud(String)
     /// The work cannot go on without an answer. With the likely ones.
     case ask(String, [String])
     /// The request is finished. A few words on the result.

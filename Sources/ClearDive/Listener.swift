@@ -56,8 +56,10 @@ actor Listener {
     /// How loud it is, a few hundredths of a second after it was heard and long before the words are known.
     nonisolated let meter = VoiceMeter()
 
-    /// While the app itself speaks, it hears nothing, or it would take its own words for a request.
+    /// While the app itself speaks, it hears nothing but `hearsStop`, or it would take its own words for a request.
     nonisolated let isDeaf = OSAllocatedUnfairLock(initialState: false)
+    /// What it does hear then: how much in all, and the end of it. Nil while nobody wants to know.
+    private nonisolated let overheard = OSAllocatedUnfairLock<(count: Int, sound: [Float])?>(initialState: nil)
     /// While the person dictates, what they say is text, unless it begins with "Clear Dive".
     nonisolated let isDictating = OSAllocatedUnfairLock(initialState: false)
 
@@ -128,9 +130,12 @@ actor Listener {
         let (audio, feed) = AsyncStream<[Float]>.makeStream()
         let converter = SpeechConverter()
         let microphone = parts.source(
-            { [meter, isDeaf] sound, rate in
+            { [meter, isDeaf, overheard] sound, rate in
                 var samples = converter.convert(sound, from: rate)
-                if isDeaf.withLock({ $0 }) { samples = Array(repeating: 0, count: samples.count) }
+                if isDeaf.withLock({ $0 }) {
+                    overheard.withLock { [samples] in $0 = $0.map { ($0.count + samples.count, ($0.sound + samples).suffix(Self.memory)) } }
+                    samples = Array(repeating: 0, count: samples.count)
+                }
                 meter.hear(samples, at: Date.timeIntervalSinceReferenceDate)
                 feed.yield(samples)
             },
@@ -141,6 +146,23 @@ actor Listener {
         }
         microphone.calm(asleep)
         microphone.start()
+    }
+
+    /// Waits until somebody says "stop" while the app says this text, which sounds like `own` and begins now. False when nobody did
+    /// before it was cancelled.
+    func hearsStop(during text: String, own: [Float]) async -> Bool {
+        overheard.withLock { $0 = (0, []) }
+        defer { overheard.withLock { $0 = nil } }
+        var seen = 0
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(50))
+            guard let (count, sound) = overheard.withLock({ $0 }), count - seen >= Self.drowsy else { continue }
+            seen = count
+            let person = OwnVoice.removed(from: sound, own: own, at: count - sound.count)
+            guard let words = try? await parts.ears.glance(person) else { return false }
+            if OwnVoice.isStop(words, during: text) { return !Task.isCancelled }
+        }
+        return false
     }
 
     /// Closes the microphone and drops an unfinished sentence.

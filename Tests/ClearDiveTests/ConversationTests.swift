@@ -92,13 +92,16 @@ private final class PretendModel: DriverSource, Driver {
 
 /// Writes down what it was to say, and takes a moment for it.
 @MainActor private final class PretendMouth: Speaking {
-    var said: [String] = [], isSpeaking = false
+    var said: [String] = [], isSpeaking = false, isThere = true
+    /// In hundredths of a second.
+    var length = 40
     func fetch() {}
     func getReady() {}
-    func say(_ text: String) async {
+    func say(_ text: String, began: ([Float]) -> Void) async {
         said.append(text)
         isSpeaking = true
-        for _ in 0..<40 where isSpeaking { try? await Task.sleep(for: .milliseconds(10)) }
+        began([])
+        for _ in 0..<length where isSpeaking { try? await Task.sleep(for: .milliseconds(10)) }
         isSpeaking = false
     }
     func hush() { isSpeaking = false }
@@ -513,6 +516,13 @@ private final class PretendModel: DriverSource, Driver {
         // Whoever stands there and clicks can read.
         stage.pressEscape()
         #expect(await stage.soon { !stage.mouth.isSpeaking })
+        // And whoever is across the room can still say it.
+        stage.mouth.length = 1000
+        try? await Task.sleep(for: .milliseconds(300))
+        await stage.say("clear dive how long is that")
+        #expect(await stage.soon { stage.mouth.isSpeaking })
+        await stage.say("stop")
+        #expect(await stage.soon { !stage.mouth.isSpeaking } && stage.mouth.said.last == "About an hour")
         let near = Stage(PretendModel { _ in "done About an hour" })
         await near.open()
         await near.say("how long does that take")
@@ -575,6 +585,36 @@ private final class PretendModel: DriverSource, Driver {
         await stage.say("mute")
         #expect(await stage.soon { stage.done == 1 })
         #expect(click.asked.withLock { $0 } == ["mute"])
+    }
+
+    /// One paragraph follows the other, from wherever somebody has asked for it, and a stop or a click ends all of them.
+    @Test func readsAloudUntilSomebodySaysStop() async throws {
+        let stage = Stage(click)
+        await stage.open()
+        stage.mouth.length = 20
+        for text in ["One.", "Two, 3–4 %.\nAnd a half."] { try stage.conversation.recite(text) }
+        #expect(await stage.soon { stage.mouth.said == ["One.", "Two, 3 to 4 %.", "And a half."] && !stage.mouth.isSpeaking })
+        stage.mouth.length = 1000
+        try? await Task.sleep(for: .milliseconds(300))
+        for text in ["Three.", "Four."] { try stage.conversation.recite(text) }
+        #expect(await stage.soon { stage.mouth.isSpeaking })
+        // Nobody says anything for half a minute, because they listen.
+        await stage.tape.play(Voice.silence(31))
+        #expect(stage.tape.isOpen && stage.mouth.isSpeaking)
+        await stage.say("stop")
+        #expect(await stage.soon { !stage.mouth.isSpeaking })
+        try? await Task.sleep(for: .milliseconds(300))
+        #expect(stage.mouth.said.last == "Three.")
+        try stage.conversation.recite("Five.")
+        #expect(await stage.soon { stage.mouth.isSpeaking })
+        stage.conversation.toggle()
+        #expect(await stage.soon { !stage.mouth.isSpeaking } && stage.tape.isOpen)
+        // The model hears why nothing can be heard.
+        stage.isInACall = true
+        #expect(throws: DeskError.self) { try stage.conversation.recite("Six.") }
+        (stage.isInACall, stage.mouth.isThere) = (false, false)
+        #expect(throws: DeskError.self) { try stage.conversation.recite("Seven.") }
+        #expect(stage.mouth.said.last == "Five.")
     }
 
     /// The microphone does not stay open for half a minute after somebody has said that this was all. Work goes on without it.

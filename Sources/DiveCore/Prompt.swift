@@ -25,6 +25,7 @@ public enum Prompt {
         read\tlike look, and you get the whole text of the page or document in front too, also what is not in view. For whatever has to do with what is written there, and better than scrolling
         careful TEXT\tthe next step sends, posts, pays or deletes for good: what is about to happen, such as Sending to Sam Lee
         say TEXT\twhen the work goes on after this answer: what you are doing, in 4 words at most, such as Opening the comments. Once, after your first step, and again only when a new part of a longer task begins
+        aloud TEXT\treads TEXT to the person, word for word, with one line for each paragraph and without menus, ads and captions, then done. Only when they want to hear it, as in "read me the question" or "read this out loud"
         ask TEXT | A | B\tyou cannot go on without the answer: a short question, and the likely answers when there are some
         done TEXT\tthe request is met: what is true now, in 6 words at most, such as The comments are open. To a question it is the answer itself, in 30 words at most, and never where the answer stands
         ignore\twhat you heard was not meant for the computer

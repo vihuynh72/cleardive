@@ -20,8 +20,9 @@ final class Conversation {
         var isLoud: @MainActor () -> Bool = { InputDevice.isDrownedOut }
         /// Whether the person is in a call, or records something.
         var isInACall: @MainActor () -> Bool = { InputDevice.isUsedElsewhere }
-        /// Says answers to whoever has called from afar. Nil for somebody who does not want that.
-        var mouth: @MainActor () -> (any Speaking)? = { Mouth.isWanted ? Mouth.own : nil }
+        var mouth: @MainActor () -> any Speaking = { Mouth.own }
+        /// Whether somebody who has called from afar wants to hear the answers.
+        var answersAloud: @MainActor () -> Bool = { Mouth.isWanted }
         /// The field that has the keyboard, and who carries out what somebody corrects while they dictate.
         var place: any TextPlace = ControlReader()
         var corrected: @MainActor (String) async -> String = { [proofreader = Proofreader()] in await proofreader.corrected($0) }
@@ -87,6 +88,8 @@ final class Conversation {
     private var sentences = 0
     /// Counts the commands, so that the end of an older one is not shown over a newer one.
     private var latest = 0
+    /// What is still to be said aloud, and who is at it.
+    private var script: [String] = [], talking: Task<Void, Never>?
     private var fading: Task<Void, Error>?
     /// Jobs that have ended while nobody looked, and how many went on at the last look.
     private var unseen: [JobRunner] = [], going = 0
@@ -106,6 +109,7 @@ final class Conversation {
             try jobs.work(on: $0, $1)
             self?.advise()
         }
+        mac.recite = { [weak self] in try self?.recite($0) }
         assistant = Assistant(desk: parts.desk?(runner) ?? mac, log: parts.log, vocabulary: parts.vocabulary,
                               names: { [apps = commands.apps] in apps.all },
                               work: { jobs.runners.suffix(5).map(\.brief) },
@@ -136,7 +140,7 @@ final class Conversation {
         }
         escape.act = { [weak self] in
             guard let self else { return }
-            parts.mouth()?.hush()
+            silence()
             commands.numbers.hide()
             take(typed: nil)
             if assistant.isWorking { return carryOut(.stop) }
@@ -163,6 +167,7 @@ final class Conversation {
     /// Nobody is there to say anything, and the room may hold others.
     private func lock(_ isLocked: Bool) {
         self.isLocked = isLocked
+        if isLocked { silence() }
         isOpen ? close() : doze()
         // Whoever comes back may ask what is next.
         if !isLocked { readAgenda() }
@@ -174,7 +179,7 @@ final class Conversation {
     func doze() {
         guard !isOpen else { return }
         let waits = parts.wakes() && !isLocked && parts.isAllowed()
-        if waits { parts.mouth()?.fetch() }
+        if waits, parts.answersAloud() { parts.mouth().fetch() }
         Task { waits ? await listener.doze() : await listener.stop() }
     }
 
@@ -200,19 +205,49 @@ final class Conversation {
         if let text { say(text) }
     }
 
-    private func say(_ written: String) {
-        let text = SpokenText.of(written)
-        // In a call the others would hear it.
-        guard isWoken, text != spoken, !parts.isInACall(), let mouth = parts.mouth() else { return }
-        spoken = text
-        mouth.hush()
-        Task {
-            listener.isDeaf.withLock { $0 = true }
-            await mouth.say(text)
-            // The room takes a moment too.
-            try? await Task.sleep(for: .milliseconds(250))
-            if spoken == text { listener.isDeaf.withLock { $0 = false } }
+    private func say(_ answer: String) {
+        guard isWoken, answer != spoken, parts.answersAloud(), !parts.isInACall() else { return }
+        spoken = answer
+        silence()
+        talk(answer)
+    }
+
+    /// Reads something to somebody who has asked for that, from wherever they did. One text follows the other.
+    func recite(_ text: String) throws {
+        guard !parts.isInACall() else { throw DeskError.refused("They are in a call, and the others would hear it. Put it into done instead, as short as it can be.") }
+        guard parts.mouth().isThere else {
+            parts.mouth().fetch()
+            throw DeskError.refused("The voice is being downloaded just now. Say in done that they can ask again in two minutes.")
         }
+        talk(text)
+    }
+
+    /// While it talks nobody else is heard, but for a "stop".
+    private func talk(_ text: String) {
+        script += text.split(separator: "\n").map { SpokenText.of(String($0)) }
+        guard talking == nil else { return }
+        talking = Task {
+            listener.isDeaf.withLock { $0 = true }
+            repeat {
+                while !script.isEmpty {
+                    let text = script.removeFirst()
+                    var ear: Task<Void, Never>?
+                    await parts.mouth().say(text) { own in
+                        ear = Task { if await listener.hearsStop(during: text, own: own) { carryOut(.stop) } }
+                    }
+                    ear?.cancel()
+                }
+                // The room takes a moment too.
+                try? await Task.sleep(for: .milliseconds(250))
+            } while !script.isEmpty
+            listener.isDeaf.withLock { $0 = false }
+            talking = nil
+        }
+    }
+
+    private func silence() {
+        script = []
+        parts.mouth().hush()
     }
 
     /// Somebody has called. What they want comes in the same breath or in the next.
@@ -221,7 +256,7 @@ final class Conversation {
         guard !isOpen, !isTyping, !setup.isUnderway, notch.state != .setup else { return doze() }
         begin()
         (isHearing, isWoken, spoken) = (true, true, "")
-        parts.mouth()?.getReady()
+        parts.mouth().getReady()
         show(resting)
     }
 
@@ -240,6 +275,7 @@ final class Conversation {
     func toggle() {
         if isTyping { return take(typed: nil) }
         if assistant.isWorking { return carryOut(.stop) }
+        if talking != nil { return silence() }
         // While it says what went wrong it looks closed, so a click means: listen again.
         if isOpen, case .trouble = notch.state { return show(resting) }
         isOpen ? close() : open()
@@ -319,7 +355,7 @@ final class Conversation {
     func close() { close(showing: .asleep) }
 
     private func close(showing last: NotchState) {
-        parts.mouth()?.hush()
+        silence()
         dictatesNext = false
         commands.numbers.hide()
         stopListening()
@@ -346,7 +382,7 @@ final class Conversation {
             try? await Task.sleep(for: .seconds(300))
             guard !Task.isCancelled, !isOpen else { return }
             await listener.rest()
-            parts.mouth()?.rest()
+            parts.mouth().rest()
         }
     }
 
@@ -404,6 +440,7 @@ final class Conversation {
             }
         // The microphone does not wait for ever for an answer either.
         case .quiet:
+            if talking != nil { return }
             pauses += 1
             // Whoever dictates may think for two minutes.
             if dictates, pauses < 4 { return }
@@ -581,7 +618,7 @@ final class Conversation {
         let isInstead = switch command { case .stop, .keepScrolling: true; default: !assistant.isWorking }
         let time = assistant.elapsed
         if command == .stop {
-            parts.mouth()?.hush()
+            silence()
             if !assistant.isWorking { endDictation() }
         }
         if isInstead { assistant.stop() }
@@ -700,8 +737,8 @@ final class Conversation {
         guard let stay = time ?? state.stay else { return }
         fading = Task {
             try await Task.sleep(for: stay)
-            // Nobody takes away what is just being read.
-            while time == nil, notch.isPointerOn, parts.isMouseInUse(), case .did = state { try await Task.sleep(for: .milliseconds(100)) }
+            // Nobody takes away what is just being read, by them or to them.
+            while time == nil, talking != nil || notch.isPointerOn && parts.isMouseInUse(), case .did = state { try await Task.sleep(for: .milliseconds(100)) }
             hush()
             show(resting)
         }

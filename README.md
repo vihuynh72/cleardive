@@ -36,7 +36,7 @@ It looks things up while it works. "Draft a task list for my team since the last
 
 "What's the weather tomorrow?" and "how much is 100 euros in dollars?" take three seconds, because those come straight from their source: [weather data by Open-Meteo.com](https://open-meteo.com/) and [rates by Exchange Rate API](https://www.exchangerate-api.com). The one learns the name of the place, the other the currency, and nothing else.
 
-It reads. "When is this assignment due, and what do I have to write?" gets its answer from the whole page or document, and not only from what is in view. "Write an outline for it into a new document" works as well. What you have selected it gets word for word: "make this shorter", "translate this into Vietnamese".
+It reads. "When is this assignment due, and what do I have to write?" gets its answer from the whole page or document, and not only from what is in view. "Write an outline for it into a new document" works as well. What you have selected it gets word for word: "make this shorter", "translate this into Vietnamese". "Read me question two" and "read this out loud" say it aloud, paragraph by paragraph, until the end or until you say "stop". A text in another language gets the voice that your Mac has for it.
 
 It makes things too. "Make me a quiz game about the planets": Opus writes it in the background, and then it opens in your browser. "Add a timer to every question" changes it, and for ten minutes you need not explain it again. Everything made that way is in the folder "Clear Dive" in your home.
 
