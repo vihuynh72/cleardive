@@ -21,6 +21,10 @@ public enum Step: Equatable, Sendable {
 
     /// `holding` opens a link in a new tab, or adds to what is selected.
     case click(Target, button: MouseButton = .left, count: Int = 1, holding: Modifiers = [])
+    /// Clicks what has this name as soon as it has come up, such as a choice in a popup that was opened just now.
+    case choose(String)
+    /// Takes something from the menu bar of the app, as in ["File", "Export as PDF"].
+    case menu([String])
     /// Clicks whatever looks like the place of the last click, wherever it shows up, so many times at most.
     case again(Int)
     case drag(Target, Target)

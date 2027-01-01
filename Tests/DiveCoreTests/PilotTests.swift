@@ -626,6 +626,28 @@ private final class ScriptedModel: DriverSource, Driver {
         #expect(desk.looks.withLock { $0 } >= 14 && model.asked.withLock { $0.count } == 6 && model.asked.withLock { $0[4] }.contains("Nothing new has come for 0 seconds."))
     }
 
+    /// Editors for code indent by themselves after a Return. The first line can have been typed by then.
+    @Test(arguments: [("def a():\\n    return 1\\n", ["paste def a():\n    return 1", "type \n"]), ("one\\ntwo\\n\\n", ["type one\ntwo\n\n"]), ("", ["type "]),
+                      ("function longestSubstringWithoutRepeating(text) {\\n  let best = 0\\n  return best\\n}", nil)] as [(String, [String]?)])
+    func codeKeepsItsIndentation(written: String, steps: [String]?) async {
+        let desk = PretendDesk(), model = ScriptedModel("type \"\(written)\"\ndone Ok")
+        await pilot(desk, model).run("write it")
+        let done = desk.done.withLock { $0 }.map { step in switch step { case .type(let text): "type \(text)"; case .paste(let text): "paste \(text?.words ?? "")"; default: "?" } }
+        #expect(steps == nil || done == steps)
+        // Whatever was typed on the way, no typed part has an indented line, and nothing is lost.
+        #expect(done.map { $0.drop { $0 != " " }.dropFirst() }.joined() == written.replacing("\\n", with: "\n"))
+        #expect(!done.contains { $0.hasPrefix("type ") && ($0.contains("\n ") || $0.dropFirst(5).hasPrefix(" ")) } && (steps != nil || done.last?.hasPrefix("paste ") == true))
+    }
+
+    /// Some models tell what they are about to do, and then they do it.
+    @Test func talkIsNoStep() async {
+        let desk = PretendDesk(), model = ScriptedModel("I'll open the first one.\n\nclick #1\nThat should do it.\nlook", "The page is open now, I think", "Press the button.\nclick #2", "click #2\ndone Ok")
+        await pilot(desk, model).run("go")
+        #expect(desk.done.withLock { $0 } == [.click(.control(1)), .click(.control(2))] && events.list.last == .finished("Ok"))
+        let asked = model.asked.withLock { $0 }
+        #expect(asked.count == 4 && !asked[1].contains("not a step") && asked[2].contains("nor anything after it: The page is open now, I think") && asked[3].contains("nor anything after it: Press the button."))
+    }
+
     @Test func givesUpWhenNothingHappens() async {
         let desk = PretendDesk(), model = ScriptedModel("look", "look", "nonsense", "look", "look")
         await pilot(desk, model).run("go")

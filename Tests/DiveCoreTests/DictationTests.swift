@@ -121,6 +121,7 @@ struct DictationTests {
     @Test func neverSendsWithANewLine() {
         #expect(Dictation.newLine(in: "com.apple.MobileSMS", title: "Sam") == "shift+return")
         #expect(Dictation.newLine(in: "com.google.Chrome", title: "Essay - Google Docs - Google Chrome") == "return")
+        #expect(Dictation.newLine(in: "com.google.Chrome", title: "Budget - Google Sheets") == "return" && Dictation.newLine(in: "com.apple.iWork.Numbers", title: "") == "return")
         #expect(Dictation.newLine(in: "com.apple.TextEdit", title: "") == "return" && Dictation.newLine(in: "com.apple.Terminal", title: "") == "ctrl+j")
         #expect(Dictation.newLine(in: "com.microsoft.VSCode", title: "app.ts", classes: ["xterm-helper-textarea"]) == "ctrl+j")
     }

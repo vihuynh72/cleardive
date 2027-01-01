@@ -1,8 +1,8 @@
 import DiveCore
 import EventKit
 
-/// Puts something on the person's list of reminders, which is on their phone as well. In the app of that name it takes the AI ten
-/// clicks. The first time, macOS asks the person whether it may.
+/// The person's lists of reminders, which are on their phone as well. In the app of that name a new one takes the AI ten clicks. The
+/// first time, macOS asks the person whether it may.
 @MainActor
 final class Reminders {
     static let own = Reminders()
@@ -29,6 +29,37 @@ final class Reminders {
         } catch let error where !(error is DeskError) {
             throw DeskError.refused("Reminders did not take it. \(error.localizedDescription)")
         }
+    }
+
+    /// What is open: everything when they ask for their reminders, and what is due by then when they ask about their days. This never makes macOS
+    /// ask for the permission here, because the words may have been meant for somebody else.
+    func lines(about said: String, now: Date = .now) async -> [String] {
+        let isAboutThem = said.lowercased().contains(#/\b(?:reminders?|to[ \-]?dos?(?: list)?)\b/#)
+        guard isAboutThem || said.lowercased().contains(Agenda.days) else { return [] }
+        guard EKEventStore.authorizationStatus(for: .reminder) == .fullAccess else {
+            return isAboutThem ? ["Reminders: Clear Dive may not read them yet. They are in the app Reminders."] : []
+        }
+        let end = isAboutThem ? nil : Calendar.current.date(byAdding: .day, value: 7, to: now)
+        let open = store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: end, calendars: nil)
+        let found: [Open] = await withCheckedContinuation { done in
+            store.fetchReminders(matching: open) { all in
+                done.resume(returning: (all ?? []).map { Open(title: $0.title ?? "", due: $0.dueDateComponents, list: $0.calendar?.title ?? "") })
+            }
+        }
+        return Self.lines(for: found, now: now)
+    }
+
+    struct Open: Sendable { let title: String, due: DateComponents?, list: String }
+
+    /// The next ones first, and those without a day at the end.
+    static func lines(for open: [Open], now: Date) -> [String] {
+        let sorted = open.map { ($0, $0.due.flatMap(Calendar.current.date)) }.sorted { $0.1 ?? .distantFuture < $1.1 ?? .distantFuture }
+        guard !sorted.isEmpty else { return ["Reminders: none is open"] }
+        return sorted.prefix(40).map { one, moment in
+            let isWholeDay = one.due?.hour == nil, isLate = moment.map { isWholeDay ? $0 < Calendar.current.startOfDay(for: now) : $0 < now } == true
+            let day = moment.map { $0.formatted(.dateTime.weekday().month().day()) + (isWholeDay ? "" : ", " + $0.formatted(date: .omitted, time: .shortened)) + (isLate ? " (overdue)" : "") }
+            return "Reminder: " + [day ?? "no day", String(one.title.prefix(200)), "list \(one.list)"].joined(separator: " | ")
+        } + (sorted.count > 40 ? ["Reminders: \(sorted.count - 40) more in the app Reminders"] : [])
     }
 
     /// "Shopping" is the list "Shopping list 🛒" too, and the other way round.

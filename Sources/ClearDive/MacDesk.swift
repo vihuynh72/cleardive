@@ -10,6 +10,8 @@ final class MacDesk: WorkingDesk {
     private let apps: Apps
     private let eyes = Eyes()
     private let reader = ControlReader()
+    /// Another one, because the model still means the list of the first by its numbers.
+    private let newcomers = ControlReader()
     private let cursor: AgentCursor, notch: NotchModel
     /// Whether the model in use may see the screen.
     var showsScreen = true
@@ -24,7 +26,9 @@ final class MacDesk: WorkingDesk {
     private var ticket: Gate.Ticket
     private var app: NSRunningApplication?
     private var window = CGRect.zero, title = ""
-    /// When the last step was done, in seconds since the Mac started, and how long its effect may take to show.
+    /// When the model was shown the screen, in seconds since the Mac started.
+    private var lookedAt: TimeInterval = 0
+    /// When the last step was done, in the same seconds, and how long its effect may take to show.
     private var lastStep: (at: TimeInterval, patience: TimeInterval)?
     /// Where the last click went, and what was there before it.
     private var clicked: (place: CGPoint, patch: Patch)?
@@ -97,7 +101,7 @@ final class MacDesk: WorkingDesk {
         ticket = runner.ticket()
         try Task.checkCancellation()
         let reading = await reader.read(app.processIdentifier)
-        title = reading?.title ?? ""
+        (title, lookedAt) = (reading?.title ?? "", ProcessInfo.processInfo.systemUptime)
         // Those in the title bar come from macOS.
         drawsItself = (reading?.controls ?? []).allSatisfy { $0.frame.maxY < window.minY + 40 }
         return Scene(app: app.localizedName ?? "", title: reading?.title ?? "", controls: reading?.controls ?? [],
@@ -189,6 +193,17 @@ final class MacDesk: WorkingDesk {
             freshField = if case .control(let number) = target, scene.controls[number - 1].text != nil { number } else { nil }
             // Only now, or it would show a click that was called off.
             cursor.press()
+        case .choose(let name):
+            let point = try await place(ofNew: name, in: front, besides: scene.controls)
+            freshField = nil
+            try await cursor.glide(to: point)
+            clicked = eyes.patch(at: point).map { (point, $0) }
+            try await act(.click(at: point))
+            cursor.press()
+        case .menu(let path):
+            freshField = nil
+            guard runner.isOpen(ticket) else { throw Task.isCancelled ? DeskError.stopped : .person }
+            try await reader.choose(path, in: front.processIdentifier)
         case .again(let most): try await clickAgain(most)
         case .drag(let start, let end):
             let from = try await place(of: start, in: scene), to = try await place(of: end, in: scene)
@@ -248,7 +263,33 @@ final class MacDesk: WorkingDesk {
         guard let frame = await reader.frame(of: number)?.intersection(visible.isEmpty ? window : visible), !frame.isEmpty else {
             throw DeskError.changed("Control \(number) is no longer there.")
         }
-        return CGPoint(x: frame.midX, y: frame.midY)
+        // A date is typed part by part, from the first one on.
+        let isInParts = scene.controls.indices.contains(number - 1) && ["date", "time"].contains(scene.controls[number - 1].kind)
+        return CGPoint(x: isInParts ? frame.minX + min(14, frame.width / 2) : frame.midX, y: frame.midY)
+    }
+
+    /// Waits for what the step before brings up. It can still be sliding into its place.
+    private func place(ofNew name: String, in app: NSRunningApplication, besides before: [DiveCore.Control]) async throws -> CGPoint {
+        guard !Capture.staysOut(app.processIdentifier, app.bundleIdentifier ?? "") else { throw DeskError.refused("This app holds passwords.") }
+        let end = ProcessInfo.processInfo.systemUptime + 1.5 + (lastStep?.patience ?? 0), screen = CGDisplayBounds(display(of: window))
+        var last: DiveCore.Control?, why = "Nothing called \(name) has come up.", unclear: (names: [String], until: TimeInterval)?
+        while ProcessInfo.processInfo.systemUptime < min(end, unclear?.until ?? end) {
+            // Nobody has listed the texts before, but the picture knows where something has changed.
+            let controls = (await newcomers.read(app.processIdentifier, withTexts: true)?.controls ?? []).filter { $0.kind != "text" || eyes.hasChanged(in: $0.frame, since: lookedAt) }
+            switch ByName.newcomer(called: name, in: controls, besides: before) {
+            case .one(let number):
+                let frame = controls[number].frame.intersection(screen)
+                if controls[number] == last, !frame.isEmpty { return CGPoint(x: frame.midX, y: frame.midY) }
+                (last, unclear) = (controls[number], nil)
+            case .several(let names):
+                (why, last) = ("More than one is called like that: \(names.prefix(8).joined(separator: "; "))", nil)
+                // Suggestions get fewer with every letter that arrives. After that nobody waits.
+                if unclear?.names != names { unclear = (names, ProcessInfo.processInfo.systemUptime + 0.4) }
+            case .none: (last, unclear) = (nil, nil)
+            }
+            try await Task.sleep(for: .milliseconds(40), tolerance: .zero)
+        }
+        throw DeskError.changed(why)
     }
 
     /// Without a look by the model in between, so it is as fast as the picture. It ends when there is nothing like it for a while.

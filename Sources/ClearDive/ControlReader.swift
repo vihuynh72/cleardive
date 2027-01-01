@@ -22,7 +22,9 @@ actor ControlReader: TextPlace {
         kAXButtonRole: "button", kAXCheckBoxRole: "checkbox", kAXRadioButtonRole: "radio", "AXLink": "link",
         kAXPopUpButtonRole: "popup", kAXMenuButtonRole: "menu", kAXMenuItemRole: "menuitem", kAXSliderRole: "slider",
         kAXTextFieldRole: "field", kAXTextAreaRole: "field", kAXComboBoxRole: "field", kAXRowRole: "row",
-        kAXDisclosureTriangleRole: "disclosure",
+        kAXDisclosureTriangleRole: "disclosure", kAXColorWellRole: "color",
+        // The first is Safari's, and that of macOS itself. The others are Chrome's.
+        "AXDateTimeArea": "date", "AXDateField": "date", "AXTimeField": "time",
     ]
     private static let subkinds = [
         kAXSecureTextFieldSubrole: "password", kAXSearchFieldSubrole: "search", "AXTabButton": "tab",
@@ -50,8 +52,9 @@ actor ControlReader: TextPlace {
     /// The field that was found last.
     private var focus: AXUIElement?
 
-    /// Nil when the app has no window or does not answer.
-    func read(_ pid: pid_t, within budget: Duration = .milliseconds(300)) -> Reading? {
+    /// Nil when the app has no window or does not answer. With texts, whatever is written there is listed too, for who looks for a
+    /// choice on a page that does not say what can be clicked.
+    func read(_ pid: pid_t, within budget: Duration = .milliseconds(300), withTexts: Bool = false) -> Reading? {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.25)
         wake(pid)
@@ -61,10 +64,10 @@ actor ControlReader: TextPlace {
 
         elements = []
         // Level by level, so that a time limit cuts off the deepest parts and not half of the window.
-        var queue: [(node: AXUIElement, visible: CGRect)] = [(window, frame)]
+        var queue: [(node: AXUIElement, visible: CGRect, isPage: Bool, isField: Bool)] = [(window, frame, false, false)]
         var controls: [Control] = [], next = 0
         while next < queue.count, start.duration(to: .now) < budget {
-            let (node, visible) = queue[next]
+            var (node, visible, isPage, isField) = queue[next]
             next += 1
             let v = values(of: node, Self.keys)
             guard let role = v[0] as? String else { continue }
@@ -75,10 +78,18 @@ actor ControlReader: TextPlace {
                 // Whatever has scrolled out of a page or a list cannot be clicked.
                 if role == kAXScrollAreaRole || role == "AXWebArea" { inside = box.intersection(visible) }
             }
-            if let kind = (v[1] as? String).flatMap({ Self.subkinds[$0] }) ?? Self.kinds[role],
-               let box, box.width > 2, box.height > 2, v[5] as? Bool != false {
-                controls.append(Control(kind: kind, name: name(v, kind: kind), frame: box,
-                                        text: ["field", "search"].contains(kind) ? text(of: node) : nil))
+            let hasName = [v[6], v[7]].contains { ($0 as? String)?.trimmed.isEmpty == false }
+            let kind: String? = switch role {
+            // To macOS a choice in the list of a page is a text, only that it has a title. In a table on a page, what has a name of its
+            // own can be clicked, such as a mail or the day of a calendar. The rest is only there for the layout.
+            case kAXStaticTextRole: isPage && hasName ? "option" : withTexts && !isField ? "text" : nil
+            case kAXCellRole: isPage && hasName ? "cell" : nil
+            case kAXRowRole where isPage && !hasName: nil
+            default: (v[1] as? String).flatMap { Self.subkinds[$0] } ?? Self.kinds[role]
+            }
+            if let kind, let box, box.width > 2, box.height > 2, v[5] as? Bool != false {
+                let name = kind == "text" ? (copy(node, kAXValueAttribute) as? String ?? "").trimmed : name(v, kind: kind)
+                controls.append(Control(kind: kind, name: name, frame: box, text: ["field", "search"].contains(kind) ? text(of: node) : nil))
                 elements.append(node)
             }
             if role == kAXStaticTextRole || role == kAXTextFieldRole || role == kAXTextAreaRole { continue }
@@ -86,10 +97,40 @@ actor ControlReader: TextPlace {
             if role == kAXTableRole || role == kAXOutlineRole, let rows = copy(node, kAXVisibleRowsAttribute) as? [AXUIElement] {
                 children = rows
             }
-            queue += children.prefix(500).map { ($0, inside) }
+            (isPage, isField) = (isPage || role == "AXWebArea", isField || ["field", "search", "popup"].contains(kind))
+            queue += children.prefix(500).map { ($0, inside, isPage, isField) }
         }
         return Reading(title: copy(window, kAXTitleAttribute) as? String ?? "", controls: controls, selection: selectedText(in: app),
                        isComplete: next == queue.count, time: start.duration(to: .now))
+    }
+
+    private struct MenuItem: MenuEntry {
+        let node: AXUIElement, title: String, isEnabled: Bool, isOn: Bool
+        let inside: (AXUIElement) -> [MenuItem]
+        var entries: [MenuItem] { inside(node) }
+    }
+
+    /// Takes something from the menu bar of an app, without opening it on the screen.
+    func choose(_ path: [String], in pid: pid_t) throws {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.5)
+        guard let bar = element(app, kAXMenuBarAttribute) else { throw DeskError.refused("This app has no menu bar.") }
+        let item = try MenuPath.find(path, in: items(in: bar))
+        // Whatever opens a dialog may answer only when that is closed again.
+        AXUIElementSetMessagingTimeout(item.node, 0.3)
+        let answer = AXUIElementPerformAction(item.node, kAXPressAction as CFString)
+        guard answer == .success || answer == .cannotComplete else { throw DeskError.refused("\(item.title) cannot be chosen now.") }
+    }
+
+    /// Of the menu bar, or of an entry that is a menu itself.
+    private func items(in node: AXUIElement) -> [MenuItem] {
+        var children = copy(node, kAXChildrenAttribute) as? [AXUIElement] ?? []
+        if children.count == 1, copy(children[0], kAXRoleAttribute) as? String == kAXMenuRole { children = copy(children[0], kAXChildrenAttribute) as? [AXUIElement] ?? [] }
+        return children.map { child in
+            let v = values(of: child, [kAXTitleAttribute, kAXEnabledAttribute])
+            return MenuItem(node: child, title: v[0] as? String ?? "", isEnabled: v[1] as? Bool != false,
+                            isOn: (copy(child, kAXMenuItemMarkCharAttribute) as? String)?.isEmpty == false, inside: items)
+        }
     }
 
     /// Everything that is written on the page or in the document of an app, also what is not in view. A browser has it in a

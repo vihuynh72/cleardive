@@ -44,6 +44,31 @@ public enum ByName {
         return ways.lazy.map { way in controls.filter { way($0.element) } }.first { !$0.isEmpty } ?? []
     }
 
+    /// What has come up since a list was made, and has the name. "San Jose" is also "San Jose, CA (SJC)", when nothing else begins like that.
+    public enum Newcomer: Equatable { case none, one(Int), several([String]) }
+
+    /// `one` is its place in the list. What was there before has a number, so whoever goes by the name means something new.
+    public static func newcomer(called name: String, in controls: [Control], besides before: [Control]) -> Newcomer {
+        let wanted = letters(name), text = String(wanted)
+        guard !wanted.isEmpty else { return .none }
+        // Of two with the same name, one that says that it can be clicked counts more than a mere text. In a long text many names occur.
+        typealias Named = (offset: Int, element: Control, letters: String)
+        func isText(_ one: Named) -> Bool { one.element.kind == "text" }
+        let ways: [(Named) -> Bool] = [{ !isText($0) && $0.letters == text }, { $0.letters == text }, { !isText($0) && $0.letters.hasPrefix(text) },
+                                       { $0.letters.hasPrefix(text) && $0.letters.count < 80 }, { !isText($0) && $0.letters.contains(text) }]
+        let named: [Named] = controls.enumerated().map { ($0.offset, $0.element, String(letters($0.element.name))) }.filter { $0.letters.contains(text) }
+        let new = named.filter { _, control, _ in
+            !before.contains { $0.name == control.name && $0.kind == control.kind && abs($0.frame.minX - control.frame.minX) < 4 && abs($0.frame.minY - control.frame.minY) < 4 }
+        }
+        guard var found = ways.lazy.map({ way in new.filter(way) }).first(where: { !$0.isEmpty }) else { return .none }
+        // Beside an open menu there can be a button of the same name, which has only come with the pointer.
+        let inMenu = found.filter { ["menuitem", "option"].contains($0.element.kind) }
+        if inMenu.count == 1 { found = inMenu }
+        // A text often lies in a row or a link of the same name, and it does not matter which of them is clicked.
+        let one = found.min { $0.element.frame.width * $0.element.frame.height < $1.element.frame.width * $1.element.frame.height }!
+        return found.allSatisfy { $0.element.frame.intersects(one.element.frame) } ? .one(one.offset) : .several(found.map(\.element.name))
+    }
+
     private static func inView(_ scene: Scene) -> [(offset: Int, element: Control)] {
         scene.controls.enumerated().filter { _, control in scene.picture.map { !control.frame.intersection($0.area).isEmpty } ?? true }
     }
@@ -79,5 +104,5 @@ public enum ByName {
         return (click, String(match.2), match.3.map(String.init) ?? "")
     }
 
-    private static func letters(_ text: String) -> [Character] { text.lowercased().filter { $0.isLetter || $0.isNumber } }
+    static func letters(_ text: String) -> [Character] { text.lowercased().filter { $0.isLetter || $0.isNumber } }
 }

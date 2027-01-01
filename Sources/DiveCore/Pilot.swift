@@ -292,8 +292,9 @@ public actor Pilot {
             for line in reader.read(piece) {
                 if let turn = try await take(line, of: &plan) { return turn }
             }
-            // A long text appears while it is being written. A short one is quicker in one go.
-            if let text = reader.typing, text.count >= (plan.typed == 0 ? 40 : plan.typed + 12), plan.careful == nil {
+            // A long text appears while it is being written. A short one is quicker in one go. A line break waits for what follows it,
+            // because the next line can be indented.
+            if let text = reader.typing.map({ $0.replacing(#/\n+$/#, with: "") }), !Self.isIndented(text), text.count >= (plan.typed == 0 ? 40 : plan.typed + 12), plan.careful == nil {
                 try await waitUntilMeant()
                 let part = Step.type(String(text.dropFirst(plan.typed)))
                 if let turn = try await act(part, as: "type \"\(text)", in: plan.scene) { return turn }
@@ -305,6 +306,7 @@ public actor Pilot {
         for line in reader.finish() {
             if let turn = try await take(line, of: &plan) { return turn }
         }
+        if let talk = plan.talk { news.append(.unreadable(talk)) }
         return .look
     }
 
@@ -314,6 +316,8 @@ public actor Pilot {
         var careful: String?
         /// How much of the text in the line that is being written has been typed already.
         var typed = 0
+        /// What it has said instead of a step, until there is one.
+        var talk: String?, isEmpty = true
         /// Something was opened and has come to the front, so the numbers and places in the scene count no more.
         var isOutdated = false
     }
@@ -323,10 +327,16 @@ public actor Pilot {
         try await waitUntilMeant()
         try Task.checkCancellation()
         guard let step = line.step else {
+            // Some models say first what they are about to do.
+            if StepReader.isTalk(line.text) {
+                if plan.isEmpty { plan.talk = plan.talk ?? line.text }
+                return nil
+            }
             // The steps after it may rely on it.
             news.append(.unreadable(line.text))
             return .look
         }
+        (plan.talk, plan.isEmpty) = (nil, false)
         if step != .ignore { question = nil }
         switch step {
         // Two cities can be compared, and those answers are there at once.
@@ -387,15 +397,22 @@ public actor Pilot {
                 try await waitUntilMeant()
             }
             plan.careful = nil
-            var rest = step
-            if case .type(let text) = step { rest = .type(String(text.dropFirst(plan.typed))) }
+            var parts = [step]
+            if case .type(let text) = step {
+                let rest = String(text.dropFirst(plan.typed)), body = rest.replacing(#/\n+$/#, with: "")
+                // An editor for code indents by itself after each Return, and then every line would be indented twice.
+                parts = Self.isIndented(text) ? [.paste(Answer.Text(body)), .type(String(rest.dropFirst(body.count)))] : [.type(rest)]
+                if !text.isEmpty { parts.removeAll { $0 == .type("") || $0 == .paste(Answer.Text("")) } }
+            }
             plan.typed = 0
-            if rest != .type("") || step == .type(""), let turn = try await act(rest, as: line.text, in: plan.scene) { return turn }
+            for part in parts { if let turn = try await act(part, as: line.text, in: plan.scene) { return turn } }
             news.append(.carriedOut(line.text))
             switch step { case .open, .save: plan.isOutdated = true; default: break }
         }
         return nil
     }
+
+    private static func isIndented(_ text: String) -> Bool { text.contains("\n ") || text.contains("\n\t") }
 
     /// Nil when it went well. Otherwise the plan ends, and `line` is what the model hears of it.
     private func act(_ step: Step, as line: String, in scene: Scene) async throws -> Turn? {

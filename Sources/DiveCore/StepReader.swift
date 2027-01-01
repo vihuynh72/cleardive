@@ -36,12 +36,24 @@ public struct StepReader: Sendable {
         guard verb.lowercased() == "type" else { return nil }
         // The last sign can be the first half of another one.
         var text = line.dropFirst(verb.count).drop(while: \.isWhitespace).dropLast()
+        // Only the letter after "\\t" tells whether that is a Tab.
+        if let sign = text.lastIndex(of: "\\"), text[sign...].dropFirst().allSatisfy(\.isLetter) { text = text[..<sign] }
         if text.reversed().prefix(while: { $0 == "\\" }).count % 2 == 1 { text = text.dropLast() }
         return Self.typed(text)?.text
     }
 
     /// Gives back the last line, which has no end of its own. Only for an answer that has arrived whole.
     public mutating func finish() -> [Line] { read("\n") }
+
+    /// Whether a line that is no step only talks about the work, as in "The page is still loading, so I'll look again." An order such
+    /// as "Press return." was meant as a step, and what follows it may rely on it.
+    static func isTalk(_ line: String) -> Bool {
+        let words = line.lowercased().split(whereSeparator: \.isWhitespace)
+        return words.count > 2 && talk.contains(words[0].filter { $0.isLetter || $0 == "'" || $0 == "’" }.replacing("’", with: "'"))
+    }
+
+    private static let talk: Set = ["the", "this", "that", "these", "there", "it", "it's", "its", "i", "i'm", "i'll", "i've", "i'd", "we", "we're", "since", "because", "okay", "ok",
+                                    "sure", "great", "good", "perfect", "alright", "looks", "still", "my", "your", "let", "let's"]
 
     // MARK: - Lines
 
@@ -76,6 +88,12 @@ public struct StepReader: Sendable {
             return target(words[0]).map { .click($0, holding: held) }
         case "double": return words.count == 1 ? target(words[0]).map { .click($0, count: 2) } : nil
         case "right": return words.count == 1 ? target(words[0]).map { .click($0, button: .right) } : nil
+        case "choose":
+            let name = written.dropFirst(verb.count).trimmingCharacters(in: quotes)
+            return name.isEmpty ? nil : .choose(name)
+        case "menu":
+            let path = written.dropFirst(verb.count).split(separator: ">").map { $0.trimmingCharacters(in: quotes) }.filter { !$0.isEmpty }
+            return path.isEmpty ? nil : .menu(path)
         case "again": return Int(withoutStop(text)).flatMap { (1...1000).contains($0) ? .again($0) : nil }
         case "drag":
             guard words.count == 2, let start = target(words[0]), let end = target(words[1]) else { return nil }
@@ -151,7 +169,10 @@ public struct StepReader: Sendable {
         return target(words[2]).map { .scroll(direction, amount: amount, at: $0) }
     }
 
-    private static let escapes: [Character: Character] = ["n": "\n", "\"": "\"", "\\": "\\"]
+    private static let quotes = CharacterSet.whitespaces.union(CharacterSet(charactersIn: "\"“”"))
+    /// A model can forget to double the backslash of these. As a Tab, "\\theta" would leave the field in the middle of an answer.
+    private static let math: Set = ["nabla", "neq", "notin", "tan", "tau", "text", "textbf", "tfrac", "theta", "times", "to"]
+    private static let escapes: [Character: Character] = ["n": "\n", "t": "\t", "\"": "\"", "\\": "\\"]
 
     /// What stands between the quotes, character for character, and whether there was a second quote.
     /// Nil when more comes after it, because then it is not clear where the text ends.
@@ -160,7 +181,7 @@ public struct StepReader: Sendable {
         let closings = opening == "“" ? "”\"" : "\""
         var rest = text.dropFirst(), typed = ""
         while let next = rest.popFirst() {
-            if next == "\\", let escaped = rest.first.flatMap({ escapes[$0] }) {
+            if next == "\\", let escaped = rest.first.flatMap({ escapes[$0] }), !math.contains(String(rest.prefix(while: \.isLetter))) {
                 typed.append(escaped)
                 rest.removeFirst()
             } else if closings.contains(next) {

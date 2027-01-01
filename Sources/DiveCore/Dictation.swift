@@ -226,9 +226,10 @@ public enum Dictation {
     /// shortcut: goes by the best known apps, ask the field itself once apps can tell.
     public static func newLine(in app: String, title: String, classes: [String] = []) -> String {
         let terminals = ["terminal", "iterm", "ghostty", "warp", "kitty", "alacritty", "wezterm"], app = app.lowercased()
-        let documents = ["textedit", "notes", "word", "excel", "pages", "mail", "outlook", "xcode", "obsidian"]
+        let documents = [".textedit", ".notes", ".word", ".excel", ".pages", ".numbers", ".keynote", ".powerpoint", ".mail", ".outlook", ".xcode", ".obsidian", "notion.id"]
         if terminals.contains(where: app.contains) || classes.contains(where: { $0.hasPrefix("xterm") }) { return "ctrl+j" }
-        return documents.contains { app.hasSuffix(".\($0)") } || title.contains("- Google Docs") ? "return" : "shift+return"
+        // In a table, Shift goes up instead of down.
+        return documents.contains(where: app.hasSuffix) || title.contains(#/- Google (Docs|Sheets|Slides)/#) ? "return" : "shift+return"
     }
 }
 
