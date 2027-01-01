@@ -31,9 +31,10 @@ actor ControlReader: TextPlace {
         kAXSwitchSubrole: "switch", kAXToggleSubrole: "switch",
     ]
     /// macOS describes these in a whole sentence, or not at all.
-    private static let windowButtons = [
+    private static let buttonNames = [
         kAXCloseButtonSubrole: "close window", kAXMinimizeButtonSubrole: "minimize window",
         kAXZoomButtonSubrole: "full screen", kAXFullScreenButtonSubrole: "full screen",
+        kAXIncrementArrowSubrole: "increase", kAXDecrementArrowSubrole: "decrease",
     ]
     private static let keys = [
         kAXRoleAttribute, kAXSubroleAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXChildrenAttribute,
@@ -49,6 +50,8 @@ actor ControlReader: TextPlace {
     private var asked: [pid_t: ContinuousClock.Instant] = [:]
     /// Those of the last reading, in the same order.
     private var elements: [AXUIElement] = []
+    /// In what each of them lies, two steps up, and what lies out of view there. Only of a reading with texts.
+    private var homes: [[Int]] = [], outside: [(node: AXUIElement, home: Int)] = []
     /// The field that was found last.
     private var focus: AXUIElement?
 
@@ -62,19 +65,22 @@ actor ControlReader: TextPlace {
         guard let window = element(app, kAXFocusedWindowAttribute) ?? element(app, kAXMainWindowAttribute),
               let frame = rect(values(of: window, [kAXPositionAttribute, kAXSizeAttribute])[...]) else { return nil }
 
-        elements = []
+        (elements, homes, outside) = ([], [], [])
         // Level by level, so that a time limit cuts off the deepest parts and not half of the window.
-        var queue: [(node: AXUIElement, visible: CGRect, isPage: Bool, isField: Bool)] = [(window, frame, false, false)]
+        var queue: [(node: AXUIElement, visible: CGRect, isPage: Bool, isField: Bool, homes: [Int])] = [(window, frame, false, false, [])]
         var controls: [Control] = [], next = 0
         while next < queue.count, start.duration(to: .now) < budget {
-            var (node, visible, isPage, isField) = queue[next]
+            var (node, visible, isPage, isField, home) = queue[next]
             next += 1
             let v = values(of: node, Self.keys)
             guard let role = v[0] as? String else { continue }
             let box = rect(v[2...3])
             var inside = visible
             if let box, box.width > 0, box.height > 0 {
-                guard box.intersects(visible) else { continue }
+                guard box.intersects(visible) else {
+                    if withTexts, let home = home.last { outside.append((node, home)) }
+                    continue
+                }
                 // Whatever has scrolled out of a page or a list cannot be clicked.
                 if role == kAXScrollAreaRole || role == "AXWebArea" { inside = box.intersection(visible) }
             }
@@ -88,9 +94,15 @@ actor ControlReader: TextPlace {
             default: (v[1] as? String).flatMap { Self.subkinds[$0] } ?? Self.kinds[role]
             }
             if let kind, let box, box.width > 2, box.height > 2, v[5] as? Bool != false {
-                let name = kind == "text" ? (copy(node, kAXValueAttribute) as? String ?? "").trimmed : name(v, kind: kind)
-                controls.append(Control(kind: kind, name: name, frame: box, text: ["field", "search"].contains(kind) ? text(of: node) : nil))
+                var name = kind == "text" ? (copy(node, kAXValueAttribute) as? String ?? "").trimmed : name(v, kind: kind)
+                // Its name can stand beside it, as in System Settings.
+                if name.isEmpty, let label = element(node, kAXTitleUIElementAttribute) {
+                    name = String(([kAXValueAttribute, kAXTitleAttribute].lazy.compactMap { self.copy(label, $0) as? String }.first { !$0.trimmed.isEmpty } ?? "").trimmed.prefix(120))
+                }
+                // Of a popup it is the choice that it shows.
+                controls.append(Control(kind: kind, name: name, frame: box, text: ["field", "search", "popup"].contains(kind) ? text(of: node) : nil))
                 elements.append(node)
+                homes.append(home)
             }
             if role == kAXStaticTextRole || role == kAXTextFieldRole || role == kAXTextAreaRole { continue }
             var children = v[4] as? [AXUIElement] ?? []
@@ -98,10 +110,59 @@ actor ControlReader: TextPlace {
                 children = rows
             }
             (isPage, isField) = (isPage || role == "AXWebArea", isField || ["field", "search", "popup"].contains(kind))
-            queue += children.prefix(500).map { ($0, inside, isPage, isField) }
+            home = home.suffix(1) + [next]
+            queue += children.prefix(500).map { ($0, inside, isPage, isField, home) }
         }
         return Reading(title: copy(window, kAXTitleAttribute) as? String ?? "", controls: controls, selection: selectedText(in: app),
                        isComplete: next == queue.count, time: start.duration(to: .now))
+    }
+
+    // MARK: Long lists
+
+    /// What lies out of the window beside some controls of the last reading, as the rest of a long list of choices does, and the part of
+    /// that list that can be seen.
+    func hidden(beside numbers: [Int]) -> [(control: Control, list: CGRect)] {
+        var lists: [Int: CGRect] = [:]
+        return outside.prefix(600).compactMap { node, home in
+            guard let list = lists[home] ?? seen(of: home, among: numbers) else { return nil }
+            lists[home] = list
+            let v = values(of: node, Self.keys)
+            guard let box = rect(v[2...3]), box.width > 2, box.height > 2 else { return nil }
+            let text = v[0] as? String == kAXStaticTextRole ? copy(node, kAXValueAttribute) as? String : nil
+            let name = [text?.trimmed, name(v, kind: "option")].compactMap { $0 }.first { !$0.isEmpty } ?? ""
+            return (Control(kind: "option", name: name, frame: box), list)
+        }
+    }
+
+    /// The part that can be seen of the list in which a control lies, when the control itself cannot. A list on a page can be cut off
+    /// without a word, and a click on what lies below its edge would reach something else.
+    func list(hiding number: Int) -> CGRect? {
+        guard !isOnTop(number), let home = homes[number].last else { return nil }
+        return [home, homes[number].first!].lazy.compactMap { self.seen(of: $0, among: Array(self.elements.indices)) }.first
+    }
+
+    private func seen(of home: Int, among numbers: [Int]) -> CGRect? {
+        let boxes = numbers.filter { homes.indices.contains($0) && homes[$0].contains(home) }.prefix(200).compactMap { isOnTop($0) ? frame(of: $0 + 1) : nil }
+        return boxes.isEmpty ? nil : boxes.reduce(.null) { $0.union($1) }
+    }
+
+    /// Whether a click in the middle of a control of the last reading would reach it. Also when nobody knows: with another app in
+    /// front at that place, macOS names only the window or the menu bar.
+    private func isOnTop(_ number: Int) -> Bool {
+        var pid: pid_t = 0, hit: AXUIElement?
+        guard elements.indices.contains(number), let box = frame(of: number + 1), AXUIElementGetPid(elements[number], &pid) == .success,
+              AXUIElementCopyElementAtPosition(AXUIElementCreateApplication(pid), Float(box.midX), Float(box.midY), &hit) == .success, let hit,
+              let role = copy(hit, kAXRoleAttribute) as? String, ![kAXMenuBarRole, kAXWindowRole, kAXApplicationRole].contains(role) else { return true }
+        // What is hit can be a part of it. Or it is the text in something small that is hit as a whole.
+        var node = hit
+        for _ in 0..<5 {
+            if CFEqual(node, elements[number]) { return true }
+            guard let parent = element(node, kAXParentAttribute) else { break }
+            node = parent
+        }
+        guard let parent = element(elements[number], kAXParentAttribute), CFEqual(parent, hit),
+              let around = rect(values(of: hit, [kAXPositionAttribute, kAXSizeAttribute])[...]) else { return false }
+        return around.height < box.height * 3
     }
 
     private struct MenuItem: MenuEntry {
@@ -298,7 +359,7 @@ actor ControlReader: TextPlace {
     }
 
     private func name(_ v: [AnyObject?], kind: String) -> String {
-        if let name = (v[1] as? String).flatMap({ Self.windowButtons[$0] }) { return name }
+        if let name = (v[1] as? String).flatMap({ Self.buttonNames[$0] }) { return name }
         let isField = ["field", "password", "search"].contains(kind)
         let own = [v[6], v[7], isField ? v[8] : nil, v[9]].lazy.compactMap { $0 as? String }.first { !$0.trimmed.isEmpty }
         // The text inside a field is what somebody typed, and no name.

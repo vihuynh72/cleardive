@@ -47,6 +47,13 @@ public enum ByName {
     /// What has come up since a list was made, and has the name. "San Jose" is also "San Jose, CA (SJC)", when nothing else begins like that.
     public enum Newcomer: Equatable { case none, one(Int), several([String]) }
 
+    /// Which of them were not there before, by their place in the list.
+    public static func newcomers(in controls: [Control], besides before: [Control]) -> [Int] {
+        controls.indices.filter { i in
+            !before.contains { $0.name == controls[i].name && $0.kind == controls[i].kind && abs($0.frame.minX - controls[i].frame.minX) < 4 && abs($0.frame.minY - controls[i].frame.minY) < 4 }
+        }
+    }
+
     /// `one` is its place in the list. What was there before has a number, so whoever goes by the name means something new.
     public static func newcomer(called name: String, in controls: [Control], besides before: [Control]) -> Newcomer {
         let wanted = letters(name), text = String(wanted)
@@ -57,9 +64,7 @@ public enum ByName {
         let ways: [(Named) -> Bool] = [{ !isText($0) && $0.letters == text }, { $0.letters == text }, { !isText($0) && $0.letters.hasPrefix(text) },
                                        { $0.letters.hasPrefix(text) && $0.letters.count < 80 }, { !isText($0) && $0.letters.contains(text) }]
         let named: [Named] = controls.enumerated().map { ($0.offset, $0.element, String(letters($0.element.name))) }.filter { $0.letters.contains(text) }
-        let new = named.filter { _, control, _ in
-            !before.contains { $0.name == control.name && $0.kind == control.kind && abs($0.frame.minX - control.frame.minX) < 4 && abs($0.frame.minY - control.frame.minY) < 4 }
-        }
+        let fresh = newcomers(in: named.map(\.element), besides: before), new = fresh.map { named[$0] }
         guard var found = ways.lazy.map({ way in new.filter(way) }).first(where: { !$0.isEmpty }) else { return .none }
         // Beside an open menu there can be a button of the same name, which has only come with the pointer.
         let inMenu = found.filter { ["menuitem", "option"].contains($0.element.kind) }
