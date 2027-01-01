@@ -15,6 +15,8 @@ enum ListenerEvent: Equatable, Sendable {
     case said(Heard, [Float], isMore: Bool)
     /// The person goes on right after a sentence that seemed to be over, so there is more to come.
     case goesOn
+    /// The sentence that was being said goes on in another app, so it does not come.
+    case dropped
     /// Nobody has spoken for 30 seconds.
     case quiet
     /// Why it stopped or could not start, in words for the person.
@@ -60,6 +62,10 @@ actor Listener {
     nonisolated let isDeaf = OSAllocatedUnfairLock(initialState: false)
     /// What it does hear then: how much in all, and the end of it. Nil while nobody wants to know.
     private nonisolated let overheard = OSAllocatedUnfairLock<(count: Int, sound: [Float])?>(initialState: nil)
+    /// While the person talks to another app, nothing of that is heard here, and no time goes by.
+    nonisolated let isElsewhere = OSAllocatedUnfairLock(initialState: false)
+    /// That is an app to dictate into, and how it says that it listens: with "begin" and "end".
+    static let dictation = "dev.vihuynh72.dictation", elsewhere = Notification.Name("\(dictation).listening")
     /// While the person dictates, what they say is text, unless it begins with "Clear Dive".
     nonisolated let isDictating = OSAllocatedUnfairLock(initialState: false)
 
@@ -130,14 +136,17 @@ actor Listener {
         let (audio, feed) = AsyncStream<[Float]>.makeStream()
         let converter = SpeechConverter()
         let microphone = parts.source(
-            { [meter, isDeaf, overheard] sound, rate in
+            { [meter, isDeaf, isElsewhere, overheard] sound, rate in
                 var samples = converter.convert(sound, from: rate)
+                let silence = [Float](repeating: 0, count: samples.count), isForOthers = isElsewhere.withLock { $0 }
+                if isForOthers { samples = silence }
                 if isDeaf.withLock({ $0 }) {
                     overheard.withLock { [samples] in $0 = $0.map { ($0.count + samples.count, ($0.sound + samples).suffix(Self.memory)) } }
-                    samples = Array(repeating: 0, count: samples.count)
+                    samples = silence
                 }
                 meter.hear(samples, at: Date.timeIntervalSinceReferenceDate)
-                feed.yield(samples)
+                // An empty piece stands for whatever is said to others.
+                if isForOthers { feed.yield([]) } else if !samples.isEmpty { feed.yield(samples) }
             },
             { [session] reason in Task { await self.fail(reason, in: session) } })
         self.microphone = microphone
@@ -253,7 +262,18 @@ actor Listener {
         /// The last sentence, unless it was complete, and how much was heard since.
         var last: (sound: [Float], age: Int, woken: Int, isCall: Bool)?
         do {
-            for await samples in audio where !samples.isEmpty {
+            for await samples in audio {
+                guard !samples.isEmpty else {
+                    // After a pause it was all that was meant for this app. Otherwise the rest of it goes to the other one.
+                    if let heard = sentence.heard, !heard.text.isEmpty {
+                        report.yield(.said(heard, sentence.sound, isMore: sentence.start > 0))
+                    } else if !sentence.text.isEmpty {
+                        report.yield(.dropped)
+                    }
+                    (sentence, last, recent, dream, unseen) = (Sentence(), nil, [], [], 0)
+                    _ = turns.end()
+                    continue
+                }
                 if isAsleep {
                     (isOpen, last, recent, sentence) = (false, nil, [], Sentence())
                     dream = (dream + samples).suffix(Self.memory)
