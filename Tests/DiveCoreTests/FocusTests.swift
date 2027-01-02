@@ -86,6 +86,18 @@ import Testing
         #expect(focus.wayBack == "Back to work" && Self.video.words == "You are on YouTube" && Self.app("a", "Steam").words == "You are in Steam")
     }
 
+    @Test(arguments: [
+        ("I'm working on my essay for English.", "my essay for English"), ("uh, math homework", "math homework"), ("I need to finish the slides", "the slides"), ("my essay, no, the lab report", "the lab report"),
+        ("My essay. No, wait, the lab report.", "the lab report"), ("Um, so today I have to study for my bio exam", "my bio exam"), ("The slides right now", "the slides"), ("I’m writing.", "writing"),
+        ("My taxes. They are due tomorrow.", "my taxes"), ("Well, I think I want to get my taxes done", "my taxes"), ("have to finish the poster", "the poster"), ("open source contributions", "open source contributions"),
+        ("an essay with no title", "an essay with no title"), ("No, my essay", "my essay"),
+    ])
+    func findsTheGoal(said: String, goal: String) { #expect(Focus.answer(in: said) == .goal(goal)) }
+
+    @Test(arguments: [(["Nothing.", "no goal", "I don't know", "I don’t know yet.", "Skip", "Nothing special", "I'm just working"], .nothing), (["Open Canvas", "What's the weather tomorrow?", "go to my mail"], .request),
+                      (["I need to", "I'm working on", "My goal is to"], .unfinished)] as [([String], Focus.Answer)])
+    func knowsWhatIsNoGoal(all: [String], answer: Focus.Answer) { for said in all { #expect(Focus.answer(in: said) == answer, "\(said)") } }
+
     @Test func findsTheTabAgain() {
         let tabs = ["Essay", "", "Essay plan - Google Docs", "(2) Inbox"]
         #expect(Focus.tab(of: "Essay plan - Google Docs - Google Chrome", among: tabs) == 2)
