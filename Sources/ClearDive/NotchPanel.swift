@@ -15,8 +15,8 @@ final class NotchModel: ObservableObject {
     }
     /// The work that goes on by itself, and what has ended while nobody looked.
     @Published var jobs: [NotchCopy.Job] = [] { didSet { note() } }
-    /// The AI's cursor is the lower right corner of the notch, gone to work. While it is out, the notch has a hole there.
-    @Published var isCornerOut = false { didSet { note() } }
+    /// Whether the AI's cursor is at work. It comes out of the notch and goes home into it.
+    @Published var isCursorOut = false { didSet { note() } }
     @Published private(set) var isPointerOn = false { didSet { if isPointerOn != oldValue { note() } } }
     /// While the AI clicks on something that lies below the notch. A click on the notch itself would end its work.
     @Published var letsClicksThrough = false
@@ -44,9 +44,9 @@ final class NotchModel: ObservableObject {
     /// Says something to a person who cannot see the notch.
     var announce: (String) -> Void = { AccessibilityNotification.Announcement($0).post() }
 
-    /// What the notch says from now on. While the corner is on its way home with it, the notch still shows what was before.
+    /// What the notch says from now on. While the cursor is on its way home with it, the notch still shows what was before.
     private(set) var copy = NotchCopy(.asleep, room: 0) { _, _ in 0 }
-    private lazy var events = [NotchMoment.Event(at: 0, state: .asleep, copy: copy, isCornerOut: false)]
+    private lazy var events = [NotchMoment.Event(at: 0, state: .asleep, copy: copy, isCursorOut: false)]
     /// Whether something moves. Only then it is drawn with every frame of the screen.
     @Published private(set) var isMoving = false
     /// When it was drawn once because something had come to rest or the clock went on.
@@ -57,7 +57,7 @@ final class NotchModel: ObservableObject {
     func moment(at time: Date, reduceMotion: Bool) -> NotchMoment {
         // A picture can be meant for a time just before the state it shows.
         NotchMoment(now: max(time.timeIntervalSinceReferenceDate, events.last!.at, still), events: events, level: level, layout: layout,
-                    jobs: jobs, reduceMotion: reduceMotion)
+                    jobs: jobs, reduceMotion: reduceMotion, isCovered: isPointerOn && state.offersMore)
     }
 
     /// The place that reacts to the pointer: the black shape once nothing moves any more, and the whole notch while it sleeps.
@@ -66,11 +66,13 @@ final class NotchModel: ObservableObject {
     /// Where it can be pressed, counted from the top left as in events. No more than that, or something below it would be dead.
     var reach: CGRect { CGRect(origin: CGPoint(x: top.x - size.width / 2, y: top.y), size: size) }
 
-    /// Where the corner is, counted from the top left as in events. The cursor leaves from here, and comes home to where the
-    /// corner belongs in the shape that the notch will have then.
-    var corner: CGRect {
-        let side = NotchFace.corner, m = moment(at: .now, reduceMotion: false), dip = isCornerOut ? 0 : NotchDrawing(m: m, middle: 0).dip(at: m.now)
-        return CGRect(x: top.x + size.width / 2 - side, y: top.y + size.height - side + dip, width: side, height: side)
+    /// Where the cursor leaves from and comes home to, counted from the top left as in events: the sign beside the camera.
+    var home: CGRect { sign.offsetBy(dx: top.x - size.width / 2, dy: top.y) }
+
+    /// The same in the notch itself.
+    var sign: CGRect {
+        let side = NotchFace.sign
+        return CGRect(x: size.width - NotchFace.margin - side, y: (layout.closed.height - side) / 2, width: side, height: side)
     }
 
     var spoken: String {
@@ -98,7 +100,7 @@ final class NotchModel: ObservableObject {
         copy = NotchCopy(state, jobs: jobs, hint: hint, typed: typed, isPointerOn: isPointerOn, room: NotchFace.room(in: layout.closed), width: NotchFace.width)
         onChange()
         speak()
-        guard isCornerOut, state.comesWithTheCorner, events.last!.state != state else { return draw() }
+        guard isCursorOut, state.comesWithTheCursor, events.last!.state != state else { return draw() }
         // In case it does not come.
         waiting = waiting ?? Task {
             try await Task.sleep(for: .milliseconds(300))
@@ -110,15 +112,15 @@ final class NotchModel: ObservableObject {
         waiting?.cancel()
         waiting = nil
         let now = Date.timeIntervalSinceReferenceDate, last = events.last!
-        if last.state != state || last.copy != copy || last.isCornerOut != isCornerOut || last.drawer != drawer {
+        if last.state != state || last.copy != copy || last.isCursorOut != isCursorOut || last.drawer != drawer {
             // Two changes can belong together, and then nobody has seen the first one.
             if now - last.at < 0.002, events.count > 1 { events.removeLast() }
             // A movement can start out of the one before it, so the last few are kept.
-            events = events.suffix(11) + [NotchMoment.Event(at: now, state: state, copy: copy, isCornerOut: isCornerOut, drawer: drawer)]
+            events = events.suffix(11) + [NotchMoment.Event(at: now, state: state, copy: copy, isCursorOut: isCursorOut, drawer: drawer)]
         }
         isMoving = true
         watching?.cancel()
-        watching = Task { try await watch(until: now + (state.isUnderway && !isCornerOut ? 1.6 : 0.3)) }
+        watching = Task { try await watch(until: now + 0.3) }
     }
 
     /// Nothing is drawn while nothing moves. So this looks out for the voice, and for the next second of the clock.
@@ -127,7 +129,8 @@ final class NotchModel: ObservableObject {
         while true {
             try await Task.sleep(for: .milliseconds(33))
             let now = Date.timeIntervalSinceReferenceDate
-            let moves = now < rest || state.mayHear && stride(from: 0, through: 0.2, by: 0.01).contains { level(now - $0) > 0.1 }
+            // A light runs while there is work.
+            let moves = now < rest || state.isUnderway || state.mayHear && stride(from: 0, through: 0.2, by: 0.01).contains { level(now - $0) > 0.1 }
             let time = if case .clock(let since) = copy.figure { NotchCopy.clock(now - since) } else { "" }
             if moves != isMoving || !moves && time != clock { still = now }
             if moves != isMoving { isMoving = moves }
@@ -330,7 +333,7 @@ struct NotchTouch: View {
                     icons.transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.12)), removal: .identity))
                 }
                 // Cut off where the black ends, which is on its way down for a moment.
-                DrawerView(drawer: drawer, hasCorner: !model.state.isResting).frame(width: model.size.width, height: model.drawer, alignment: .top).clipped()
+                DrawerView(drawer: drawer).frame(width: model.size.width, height: model.drawer, alignment: .top).clipped()
                     .animation(reduceMotion || model.drawer == 0 ? nil : .notch(0.2), value: model.drawer).offset(y: model.size.height - model.drawer)
             }
         }
@@ -343,8 +346,6 @@ struct NotchTouch: View {
     /// else to read, two of them stand beside the camera.
     private var icons: some View {
         let isBeside = !model.state.isResting, closed = model.layout.closed.height
-        // Without a line below, the lime corner is up there too.
-        let isLow = isBeside && model.copy.rows.isEmpty
         return HStack(spacing: 0) {
             if model.state == .peek {
                 let isOn = drawer.hearsItsName
@@ -355,9 +356,9 @@ struct NotchTouch: View {
                 icon("character.cursor.ibeam", "Dictate", act: dictate)
             }
             if model.state != .halfway { icon("keyboard", "Type instead", act: type) }
-            if !isLow || drawer.isOpen { icon(drawer.isOpen ? "xmark" : "ellipsis", drawer.isOpen ? "Close" : "More", act: drawer.toggle) }
+            icon(drawer.isOpen ? "xmark" : "ellipsis", drawer.isOpen ? "Close" : "More", act: drawer.toggle)
         }
-        .padding(.trailing, isLow && !drawer.isOpen ? NotchFace.corner + 4 : isBeside ? 0 : 9)
+        .padding(.trailing, isBeside ? 0 : 9)
         .frame(width: model.size.width, alignment: .trailing)
         .offset(y: isBeside ? (closed - 28) / 2 : closed + 1.5)
         .onDisappear { model.hint = nil }
@@ -382,8 +383,7 @@ struct NotchTouch: View {
             ForEach(answers, id: \.text) { answer in
                 place(answer.text, answer.frame.offsetBy(dx: NotchFace.margin, dy: closed)) { model.onAnswer(answer.text) }
             }
-            let side = NotchFace.corner, corner = CGRect(x: model.size.width - side, y: model.size.height - side, width: side, height: side)
-            if case .typing = model.state { place("Send", corner, send) }
+            if case .typing = model.state { place("Send", model.sign, send) }
         }
         .frame(width: model.size.width, height: model.size.height)
     }

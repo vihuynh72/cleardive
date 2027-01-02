@@ -62,7 +62,7 @@ public enum NotchState: Equatable, Sendable {
         }
     }
 
-    /// A request is worked on, so its corner is ready to leave.
+    /// A request is worked on.
     public var isUnderway: Bool {
         switch self {
         case .thinking, .working, .asking(_, _, picked: .some): true
@@ -70,8 +70,8 @@ public enum NotchState: Equatable, Sendable {
         }
     }
 
-    /// Whether the corner brings it home when it is out as the cursor.
-    public var comesWithTheCorner: Bool {
+    /// Whether the cursor brings it home when it is out.
+    public var comesWithTheCursor: Bool {
         switch self {
         case .asking, .did, .began, .stopped, .trouble: true
         default: false

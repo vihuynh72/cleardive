@@ -4,8 +4,6 @@ import SwiftUI
 /// Draws the page of the drawer that is on show. It is as high as what stands on it, and the notch grows along.
 struct DrawerView: View {
     @ObservedObject var drawer: Drawer
-    /// Whether the notch has its lime corner, which takes some room at the lower right.
-    var hasCorner = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -19,7 +17,7 @@ struct DrawerView: View {
                     if !sheet.list.isEmpty { Scroller { lines(sheet.list) } }
                     lines(sheet.bottom)
                 }
-                .padding(.bottom, hasCorner ? 2 * Shelf.inset : Shelf.inset)
+                .padding(.bottom, Shelf.inset)
                 .fixedSize(horizontal: false, vertical: true)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { drawer.notch.drawer = $0 }
                 .id(drawer.way.count)

@@ -68,7 +68,6 @@ import Testing
         #expect(model.reach == CGRect(x: 663.5, y: 0, width: 185, height: 33) && model.reach.contains(CGPoint(x: 756, y: 10)) && !model.reach.contains(below))
         model.state = .working("Putting the window on the left half", since: 0)
         #expect(changes > 0 && model.reach.contains(below))
-        // Its corner hangs out further down, but what is beside that has to go on taking clicks.
         #expect(model.reach.size == model.size)
     }
 
@@ -85,37 +84,38 @@ import Testing
         #expect(model.state == .asleep)
     }
 
-    /// What the corner brings home is shown when it is there.
-    @Test func aResultWaitsForTheCornerButNotForLong() async {
+    /// What the cursor brings home is shown when it is there.
+    @Test func aResultWaitsForTheCursorButNotForLong() async {
         let model = model()
         func shown() -> NotchState { model.moment(at: .now, reduceMotion: false).events.last!.state }
         model.state = .thinking(since: 0)
-        // It leaves from where it hangs.
-        #expect(await soon { model.corner.minX == 129 && model.corner.minY > 25 })
-        model.isCornerOut = true
+        // It leaves from the sign beside the camera, and that stays where it is.
+        let home = CGPoint(x: 113, y: 6.5)
+        #expect(model.home.origin == home)
+        model.isCursorOut = true
         model.state = .working("Opening it", since: 0)
-        #expect(model.corner.origin == CGPoint(x: 129, y: 48))
+        #expect(model.home.origin == home)
         model.state = .did("One line, and then another one that is as long as the first")
-        #expect(shown() == .working("Opening it", since: 0) && model.corner.minY > 48)
-        model.isCornerOut = false
+        #expect(shown() == .working("Opening it", since: 0) && model.home.origin == home)
+        model.isCursorOut = false
         #expect(shown() == model.state)
 
-        model.isCornerOut = true
+        model.isCursorOut = true
         model.state = .trouble("It is locked")
         #expect(shown() != model.state)
         #expect(await soon { shown() == model.state })
     }
 
-    /// Whoever watches the state can put the corner back while it changes. The two are one moment then.
+    /// Whoever watches the state can call the cursor home while it changes. The two are one moment then.
     @Test func whatNobodyHasSeenDoesNotCount() async {
         let model = model()
         model.state = .working("Opening it", since: 0)
-        model.isCornerOut = true
+        model.isCursorOut = true
         try? await Task.sleep(for: .milliseconds(20))
-        let watch = model.$state.sink { if case .stopped = $0 { model.isCornerOut = false } }
+        let watch = model.$state.sink { if case .stopped = $0 { model.isCursorOut = false } }
         model.state = .stopped(after: 2)
         let last = model.moment(at: .now, reduceMotion: false).events.suffix(2)
-        #expect(last.map(\.state) == [.working("Opening it", since: 0), .stopped(after: 2)] && last.map(\.isCornerOut) == [true, false])
+        #expect(last.map(\.state) == [.working("Opening it", since: 0), .stopped(after: 2)] && last.map(\.isCursorOut) == [true, false])
         watch.cancel()
     }
 
