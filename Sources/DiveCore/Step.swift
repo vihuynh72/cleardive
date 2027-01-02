@@ -49,6 +49,10 @@ public enum Step: Equatable, Sendable {
     case aloud(String)
     /// The work cannot go on without an answer. With the likely ones.
     case ask(String, [String])
+    /// Only the person can do the next thing, such as Touch ID or a password. What to do.
+    case hands(String)
+    /// What the next conversation has to know, when this one has become too long.
+    case note(String)
     /// The request is finished. A few words on the result.
     case done(String)
     /// What was heard was not meant for the computer.

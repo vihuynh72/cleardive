@@ -88,7 +88,7 @@ private final class ScriptedModel: DriverSource, Driver {
             let writing = Task { [weak self] in
                 try? await Task.sleep(for: pause)
                 for letter in answer where !Task.isCancelled { stream.yield(String(letter)) }
-                stream.finish()
+                stream.finish(throwing: answer.hasSuffix("broken") ? DriverError.failed("It broke off.") : nil)
                 self?.written.withLock { $0 += 1 }
             }
             stream.onTermination = { _ in writing.cancel() }
@@ -148,7 +148,7 @@ private final class ScriptedModel: DriverSource, Driver {
         #expect(model.asked.withLock { $0.count } == asked)
     }
 
-    @Test(arguments: ["Jazz is playing", "The timer is running", "The comments are open", "Sam says hi", "Dark mode is on"]) func aResultIsDone(text: String) {
+    @Test(arguments: ["Jazz is playing", "The timer is running", "The comments are open", "Sam says hi", "Dark mode is on", "Most people like it, some worry about the price, and the author is answering questions there"]) func aResultIsDone(text: String) {
         #expect(Early(text, for: "do what I want you to do") == nil)
     }
 
@@ -752,5 +752,115 @@ private final class ScriptedModel: DriverSource, Driver {
         await pilot(desk, model).run("go")
         #expect(events.list.last == .failed("I am not getting any further."))
         #expect(model.asked.withLock { $0.count } == 7)
+    }
+}
+
+/// Work that takes long, and the others who help with it.
+@Suite final class LongWorkTests: Sendable {
+    private let all = Mutex<[Pilot.Event]>([])
+    private var events: [Pilot.Event] { all.withLock { $0 } }
+
+    private func pilot(_ desk: PretendDesk, _ model: ScriptedModel, longest: Int = 1000) -> Pilot {
+        Pilot(desk: desk, source: model, background: "Now: today\n", notice: .milliseconds(5), pause: .milliseconds(20), longest: longest) { [self] event in all.withLock { $0.append(event) } }
+    }
+
+    private func script(_ answers: [String], thinking: Duration = .zero) -> ScriptedModel {
+        let model = ScriptedModel(thinking: thinking)
+        model.answers.withLock { $0 = answers }
+        return model
+    }
+
+    private func soon(_ isTrue: () -> Bool) async throws {
+        for _ in 0..<2000 where !isTrue() { try await Task.sleep(for: .milliseconds(1)) }
+        #expect(isTrue())
+    }
+
+    @Test func aHundredLooksAreNoEnd() async {
+        let model = script(Array(repeating: "click #1\nlook", count: 100) + ["done All 100 are in"]), desk = PretendDesk()
+        await pilot(desk, model).run("put all of them in")
+        #expect(events.last == .finished("All 100 are in") && desk.done.withLock { $0.count } == 100)
+    }
+
+    /// The first circle brings a warning and the second one the end, unless there is another way.
+    @Test(arguments: [("done One is in, two are not", Pilot.Event.failed("One is in, two are not")), ("key cmd+c\nlook", .failed("I kept coming back to the same place, so I stopped."))])
+    func aCircleEnds(last: String, event: Pilot.Event) async {
+        let model = script(Array(repeating: "key cmd+c\nlook", count: 6) + [last])
+        await pilot(PretendDesk(isFrozen: true), model).run("copy all of them")
+        let asked = model.asked.withLock { $0 }
+        #expect(asked.count == 7 && asked[3].contains("Three times now you did this on a screen that looks the same: key cmd+c. It does not work like that.") && asked[6].contains("So this ends here."))
+        #expect(events.last == event)
+    }
+
+    @Test func anotherWayOutOfACircleGoesOn() async {
+        let model = script(Array(repeating: "key cmd+c\nlook", count: 5) + ["key cmd+x\nlook", "done Copied"])
+        await pilot(PretendDesk(isFrozen: true), model).run("copy it")
+        #expect(events.last == .finished("Copied"))
+    }
+
+    /// Nobody notices, and no key goes along.
+    @Test func anotherConversationGoesOn() async throws {
+        let click = "click #1\nlook", model = script(Array(repeating: click, count: 4) + ["note Four are in, the key bs-live-4471-kestrel-90 is at keys.test/list\nclick #2\nlook", "done All are in"])
+        await pilot(PretendDesk(), model, longest: 4).run("put them in")
+        let asked = model.asked.withLock { $0 }
+        try #require(asked.count == 6)
+        #expect(asked[4].contains("This conversation ends with your answer") && !asked[3].contains("This conversation ends"))
+        #expect(asked[5].hasPrefix("Now: today\nYou take over in the middle of the work") && asked[5].hasSuffix("The person said: put them in"))
+        #expect(asked[5].contains("| Clicking Two\n") && asked[5].contains("| Four are in, the key (left out) is at keys.test/list\n") && asked[5].contains("Carried out: click #2"))
+        #expect(model.ended.withLock { $0 } == 2 && events.last == .finished("All are in") && !events.contains { if case .asking = $0 { true } else { false } })
+    }
+
+    /// Nobody has to say it again when a connection breaks off, or when nothing more comes. But when it is always so, they have to know.
+    @Test func aBrokenConversationIsNoEnd() async {
+        let model = ScriptedModel("click #1\nlook", "click #2\nbroken", "look", "click #1\ndone Both are in", thinking: .zero, .zero, .seconds(60), .zero)
+        await pilot(PretendDesk(), model).run("put both in")
+        #expect(model.asked.withLock { $0.count } == 4 && events.last == .finished("Both are in"))
+        #expect(model.last.hasPrefix("Now: today\nYou take over") && model.last.contains("| Clicking Two\n") && model.last.hasSuffix("The person said: put both in"))
+        let never = script(["look"] + Array(repeating: "broken", count: 5))
+        await pilot(PretendDesk(), never).run("put both in")
+        #expect(events.last == .failed("It broke off."))
+    }
+
+    /// The person touches the key and says nothing.
+    @Test func goesOnWhenTheHandsAreDone() async {
+        let desk = PretendDesk(), model = script(["hands Put your finger on the key", "click #3\ndone Signed in"])
+        desk.late.withLock { $0 = 4 }
+        await pilot(desk, model).run("sign in")
+        #expect(events.contains(.asking("Put your finger on the key", [])) && events.last == .finished("Signed in"))
+        #expect(model.last.contains("so they have probably done it") && desk.done.withLock { $0 } == [.click(.control(3))])
+    }
+
+    @Test func wordsCountWhileItWaitsForHands() async throws {
+        let model = script(["hands Put your finger on the key", "done Left it"]), pilot = pilot(PretendDesk(), model)
+        async let work: Void = pilot.run("sign in")
+        try await soon { events.contains(.asking("Put your finger on the key", [])) }
+        await pilot.hear("never mind")
+        await work
+        #expect(model.last.hasSuffix("The person said: never mind") && events.last == .finished("Left it"))
+    }
+
+    /// In a circle, in the hands of the person, and while another conversation takes over.
+    @Test(arguments: 0..<3) func aStopEndsAllOfIt(moment: Int) async throws {
+        let desk = PretendDesk(isFrozen: moment == 0)
+        let model = script([Array(repeating: "key cmd+c\nlook", count: 50), ["hands Sign in"], Array(repeating: "click #1\nlook", count: 4) + ["note Four"]][moment], thinking: .milliseconds(30))
+        let longest = [1000, 1000, 4][moment]
+        let pilot = pilot(desk, model, longest: longest), work = Task { await pilot.run("pay all of them") }
+        try await soon {
+            switch moment {
+            case 0: model.last.contains("Three times now")
+            case 1: events.contains(.asking("Sign in", []))
+            default: model.last.contains("This conversation ends")
+            }
+        }
+        try await Task.sleep(for: .milliseconds(20))
+        work.cancel()
+        await work.value
+        let done = desk.done.withLock { $0.count }, asked = model.asked.withLock { $0.count }
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(desk.done.withLock { $0.count } == done && model.asked.withLock { $0.count } == asked)
+        #expect(!events.contains { if case .finished = $0 { true } else if case .failed = $0 { true } else { false } })
+    }
+
+    @Test func keepsSecretsOut() {
+        #expect(Prompt.withoutSecrets("351 872 and sk_live_9aB3xT77, 240 dollars, docs.test/d/1jPu1GoistjUQtZAr-Elp0W") == "(left out) and (left out), 240 dollars, docs.test/d/1jPu1GoistjUQtZAr-Elp0W")
     }
 }

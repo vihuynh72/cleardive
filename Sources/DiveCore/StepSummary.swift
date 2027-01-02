@@ -23,7 +23,7 @@ extension Step {
         case .paste(let text): "Putting in \(Self.short(text?.words ?? ""))"
         case .save(let name, _): "Opening \(name)"
         case .read: "Reading the page"
-        case .careful, .look, .say, .ask, .done, .ignore, .heard, .learn, .remember, .dictate: ""
+        case .careful, .look, .say, .ask, .hands, .note, .done, .ignore, .heard, .learn, .remember, .dictate: ""
         }
     }
 

@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import ImageIO
 
 /// What a model gets to see of the Mac at one moment.
 public struct Scene: Equatable, Sendable {
@@ -30,6 +31,12 @@ public struct Scene: Equatable, Sendable {
         (self.app, self.title, self.controls, self.picture, self.selection, self.isWhole) = (app, title, controls, picture, selection, isWhole)
     }
 
+    /// Whether somebody would say that nothing is different, whatever a clock or a caret does.
+    func looksLike(_ other: Scene) -> Bool {
+        (app, title) == (other.app, other.title) && controls == other.controls
+            && (picture?.jpeg == other.picture?.jpeg || zip(picture?.dots ?? [], other.picture?.dots ?? []).allSatisfy { abs(Int($0) - Int($1)) < 12 })
+    }
+
     /// Where a target is, in global points. Nil when there is no such control, or the place is not in the picture.
     public func point(of target: Step.Target) -> CGPoint? {
         switch target {
@@ -42,5 +49,17 @@ public struct Scene: Equatable, Sendable {
             return CGPoint(x: picture.area.minX + Double(x) / picture.size.width * picture.area.width,
                            y: picture.area.minY + Double(y) / picture.size.height * picture.area.height)
         }
+    }
+}
+
+private extension Scene.Picture {
+    /// The picture in 32 by 32 shades of grey.
+    var dots: [UInt8] {
+        var dots = [UInt8](repeating: 0, count: 1024)
+        guard let source = CGImageSourceCreateWithData(jpeg as CFData, nil), let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return dots }
+        let context = CGContext(data: &dots, width: 32, height: 32, bitsPerComponent: 8, bytesPerRow: 32, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0)
+        context?.interpolationQuality = .medium
+        context?.draw(image, in: CGRect(x: 0, y: 0, width: 32, height: 32))
+        return dots
     }
 }
