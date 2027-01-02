@@ -68,6 +68,8 @@ public enum Command: Equatable, Sendable {
     case rest
     /// From now on the microphone stays open until the person closes it.
     case stayOn
+    /// Brings the person back whenever they leave their work, which is "my essay" or nothing in particular. And no longer.
+    case focus(String), stopFocus
     /// An AI model, by the name that was heard.
     case model(String)
     /// A line of the app's own menu, by its name. Without one it opens.

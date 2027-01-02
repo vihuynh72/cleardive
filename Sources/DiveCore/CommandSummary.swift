@@ -49,6 +49,8 @@ extension Command {
         case .dark(let isDark): isDark ? "Dark" : "Light"
         case .rest: "Bye"
         case .stayOn: "Always on"
+        case .focus: "Focus"
+        case .stopFocus: "Free"
         }
     }
 
@@ -97,6 +99,8 @@ extension Command {
         case .dark(let isDark): isDark ? "Dark mode" : "Light mode"
         case .rest: "Bye"
         case .stayOn: "Always on. Say “stop listening” to end it"
+        case .focus(let task): task.isEmpty ? "Focus is on" : "Focusing on \(Focus.yours(task))"
+        case .stopFocus: "Focus is off"
         case .model(let name): "Switched to \(name)"
         case .menu(let name): name.isEmpty ? "The menu" : name
         case .news: "How it stands"

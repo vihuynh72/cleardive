@@ -39,6 +39,7 @@ final class Conversation {
         /// The field that has the keyboard, and who carries out what somebody corrects while they dictate.
         var place: any TextPlace = ControlReader()
         var corrected: @MainActor (String) async -> String = { [proofreader = Proofreader()] in await proofreader.corrected($0) }
+        var focus = FocusWatch.Parts()
         /// Whether the mouse was moved a moment ago. After a click on the notch the pointer often just stays there.
         var isMouseInUse: @MainActor () -> Bool = { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .mouseMoved) < 20 }
         /// Whether something happens for one of the first five times, so that the notch says more about it.
@@ -60,6 +61,10 @@ final class Conversation {
     private let jobs: Jobs
     private var assistant: Assistant!
     private let recordings = Recordings()
+    /// It waits while somebody has asked for what is on the screen, or has the notch in hand.
+    private(set) lazy var focus = FocusWatch(parts.focus, isBusy: { [weak self] in
+        self.map { $0.isLocked || $0.isTyping || $0.running > 0 || $0.assistant.isWorking } ?? true
+    }, mayAsk: { [engines] in engines.chosen.kind == .claudePlan }, pause: { [commands] in Task { try? await commands.run(.playPause) } })
     private var sentence = SentenceReader()
     private var check: VoiceCheck?
     private var isOpen = false
@@ -78,6 +83,8 @@ final class Conversation {
     private var isTyping = false
     /// What is done with the typed text when it is no request.
     private var use: ((String) -> Void)?
+    /// Whether nothing is an answer too.
+    private var takesNothing = false
     /// Whether something has been made of the last sentence, and not only heard.
     private var isAnswered = true
     /// Types what is said, as long as the person dictates.
@@ -362,9 +369,10 @@ final class Conversation {
     }
 
     /// Asks for something that is no request. When it cannot be used, it says why and asks again.
-    private func ask(for thing: String, _ answers: [String] = [], why: String = "", isSecret: Bool = false, _ use: @escaping (String) throws -> Void) {
+    private func ask(for thing: String, _ answers: [String] = [], why: String = "", isSecret: Bool = false, orNothing: Bool = false, _ use: @escaping (String) throws -> Void) {
         if isOpen { close() }
         askForWords(thing, answers, why: why, for: isSecret ? .secret : .thing)
+        takesNothing = orNothing
         self.use = { [weak self] text in
             self?.notch.state = self?.resting ?? .asleep
             do { try use(text) } catch { self?.ask(for: thing, answers, why: error.localizedDescription, isSecret: isSecret, use) }
@@ -391,6 +399,14 @@ final class Conversation {
         }
     }
 
+    /// For the line in the menu.
+    func switchFocus() {
+        if focus.isOn { return carryOut(.stopFocus) }
+        let wasOpen = isOpen
+        ask(for: "What are you working on?", why: "Or just press Return", orNothing: true) { [weak self] in self?.carryOut(.focus($0)) }
+        if wasOpen { stayOn() }
+    }
+
     /// A click on an answer counts like saying it.
     private func answer(_ words: String) {
         if use != nil { return take(typed: words) }
@@ -404,7 +420,7 @@ final class Conversation {
         let use = use
         (isTyping, self.use) = (false, nil)
         // A question that was left open stays on show, but without the field.
-        guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return notch.state = resting }
+        guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty || use != nil && takesNothing else { return notch.state = resting }
         if let use { return use(text) }
         match(text).map(carryOut) ?? ask(Heard(text: text, other: ""))
     }
@@ -747,6 +763,11 @@ final class Conversation {
         case .stayOn:
             parts.staysOn()
             return show(.did(command.summary))
+        case .focus(let task):
+            // "Focus" alone does not make it forget the task.
+            if !focus.isOn || !task.isEmpty { focus.start(task) }
+            return show(.did(command.summary, proof: "Say “stop focusing” to end it"))
+        case .stopFocus: return show(.did(focus.stop() ?? command.summary))
         case .news: return tell(jobs.news)
         case .stopWork:
             tell(jobs.going.isEmpty ? jobs.news : command.summary)

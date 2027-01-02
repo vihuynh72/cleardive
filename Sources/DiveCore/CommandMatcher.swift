@@ -77,7 +77,7 @@ public enum CommandMatcher {
            let reading = read(asked[..<why], isApp: isApp) {
             switch reading.command { case .keepScrolling, .slower, .faster: return reading; default: break }
         }
-        return phrases[phrase(asked)] ?? chord(asked) ?? app(asked, isApp: isApp)
+        return phrases[phrase(asked)] ?? chord(asked) ?? app(asked, isApp: isApp) ?? focus(asked, isApp: isApp)
             // Only now, because "undo" is often heard as "and do".
             ?? (words.first?.plain == "and" ? read(words.dropFirst(), isApp: isApp) : nil)
     }
@@ -299,6 +299,11 @@ public enum CommandMatcher {
                 add(.dark(isOn), "\(turn) \(way) dark mode|\(turn) dark mode \(way)")
                 add(.dark(!isOn), "\(turn) \(way) light mode|\(turn) light mode \(way)")
             }
+            for focus in ["focus", "focus mode"] {
+                // "Focus on" alone is the beginning of something longer.
+                if focus != "focus" || !isOn { add(isOn ? .focus("") : .stopFocus, "\(focus) \(way)") }
+                for turn in ["turn", "switch"] { add(isOn ? .focus("") : .stopFocus, "\(turn) \(way) \(focus)|\(turn) \(focus) \(way)") }
+            }
         }
         for lead in ["", "use ", "go to ", "switch to "] {
             add(.dark(true), "\(lead)dark mode")
@@ -306,6 +311,8 @@ public enum CommandMatcher {
         }
         add(.rest, "stop listening|you can stop listening|thats all|that is all|that was all|thats all for today|go to sleep|goodbye|good bye|bye|bye bye")
         add(.stayOn, "stay on|always stay on|keep listening|always listen|listen all the time|dont stop listening|never stop listening|keep the microphone on")
+        add(.focus(""), "focus|focus mode|start focus mode|start focusing|help me focus|keep me focused")
+        add(.stopFocus, "stop focusing|stop focus|stop focus mode|end focus|end focus mode|no more focus")
         for what in ["your menu", "the clear dive menu", "your settings", "the clear dive settings", "clear dive settings"] {
             add(.menu(""), "\(what)|open \(what)|show \(what)|show me \(what)")
         }
@@ -408,6 +415,24 @@ public enum CommandMatcher {
         let starts = name.first?.plain == "the" ? [name, name.dropFirst()] : [name]
         let names = starts + starts.filter { $0.last?.plain == "app" }.map { $0.dropLast() }
         return names.compactMap(heard).first(where: isApp).map { Reading(command: .open($0), isClosed: false) }
+    }
+
+    // MARK: - Focus
+
+    /// What somebody can bring the keyboard to, or look at. Then it is no work, but a request for the AI.
+    private static let places: Set = [
+        "address", "app", "area", "bar", "bottom", "box", "browser", "button", "caret", "cell", "chat", "column", "comment", "cursor", "dialog", "dropdown", "editor",
+        "field", "first", "form", "header", "icon", "image", "input", "item", "keyboard", "last", "left", "line", "link", "list", "menu", "message", "middle", "next",
+        "one", "other", "page", "pane", "panel", "paragraph", "picture", "popup", "previous", "prompt", "result", "right", "row", "screen", "search", "second",
+        "section", "sentence", "sidebar", "tab", "table", "terminal", "text", "textbox", "third", "title", "toolbar", "top", "video", "window", "word",
+    ]
+
+    /// "Focus on my essay". A second sentence, or something to do as well, is for the AI too.
+    private static func focus(_ words: Words, isApp: (String) -> Bool) -> Reading? {
+        guard ["focus on my", "focus on the"].contains(phrase(words.prefix(3))), !words.dropLast().contains(where: \.endsSentence),
+              let name = heard(words.dropFirst(3)), !isApp(name), let task = heard(words.dropFirst(2)) else { return nil }
+        let isElse = words.contains { ["and", "then"].contains($0.plain) || places.contains($0.plain) || $0.plain.last == "s" && places.contains(String($0.plain.dropLast())) }
+        return isElse ? nil : Reading(command: .focus(task), isClosed: false)
     }
 
     private static let modelVerbs = Set(["use", "try", "go back to"] + ["switch", "change", "set"].flatMap { verb in

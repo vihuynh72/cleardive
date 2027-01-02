@@ -42,7 +42,7 @@ final class Drawer: ObservableObject {
     }
 
     /// What its lines call.
-    struct Acts { var checkVoice = {}, doze = {}, stayOn = {}, setUp = {}; var askForKey: (_ provider: String?) -> Void = { _ in } }
+    struct Acts { var checkVoice = {}, doze = {}, stayOn = {}, setUp = {}; var askForKey: (_ provider: String?) -> Void = { _ in }; var focus = {}; var isFocused = { false } }
 
     /// The way to the page that is on show. Empty while it is closed.
     @Published private(set) var way: [Page] = []
@@ -190,6 +190,7 @@ final class Drawer: ObservableObject {
             .row("clock", "Today", value: requests.isEmpty ? "nothing yet" : "\(requests.count) done", end: .page) { self.go(to: .today) },
             .row("checklist", "Jobs", value: standing, end: .page) { self.go(to: .jobs) },
             .line,
+            .row("scope", "Focus", end: .isOn(acts.isFocused())) { self.leave(self.acts.focus) },
             .row("timer", "Keep listening", value: Listener.patience(in: defaults).map { seconds in Self.allLengths.first { $0.0 == seconds }?.1 ?? "" } ?? "Always", end: .page) { self.go(to: .patience) },
             .row("cpu", "Model", value: engines.chosen.name, end: .page) { self.go(to: .model) },
             .row("waveform", "Voice", value: InputDevice.standing, end: .page) { self.go(to: .voice) },
@@ -346,7 +347,7 @@ final class Drawer: ObservableObject {
     private var phrases: Sheet {
         let groups = [
             ("At once, without AI", ["“Open Safari”, “next tab”, “left half”", "“Keep scrolling”, “faster”, “stop”", "“Click Sign in”", "“Show numbers”, then “seven”",
-                                      "“Louder”, “pause the film”, “next song”", "“Dark mode”, “turn off the Wi-Fi”", "“Take a screenshot”, “lock the screen”", "“That's all”"]),
+                                      "“Louder”, “pause the film”, “next song”", "“Dark mode”, “turn off the Wi-Fi”", "“Take a screenshot”, “lock the screen”", "“Focus on my essay”, “stop focusing”", "“That's all”"]),
             ("With AI", ["“Open the comments of the top story”", "“What does this page say about refunds?”", "“Read me question two”", "“What's the weather tomorrow?”", "“Reply that I am in, but an hour later”"]),
             ("About you", ["“Remind me tomorrow at nine to call Ana”", "“What's my next meeting?”, “join it”", "“What did I finish yesterday?”", "“Remember that my mails are short”"]),
             ("Your own words", ["“Dictate”, “scratch that”, “stop dictating”"]),

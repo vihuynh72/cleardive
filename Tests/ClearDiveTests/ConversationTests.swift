@@ -149,7 +149,7 @@ private final class PretendModel: DriverSource, Driver {
         override func refresh() async -> Bool { false }
     }
 
-    let tape = Tape(), notch = NotchModel(), recorder = HandsTests.Recorder(), mouth = PretendMouth()
+    let tape = Tape(), notch = NotchModel(), recorder = HandsTests.Recorder(), mouth = PretendMouth(), focusDesk = PretendFocusDesk()
     private(set) lazy var field = PretendField(recorder)
     let setup: SetupGuide, jobs: Jobs
     private(set) var conversation: Conversation!
@@ -185,7 +185,7 @@ private final class PretendModel: DriverSource, Driver {
             about: AboutMe(file: folder.appending(path: "about me.txt"), copy: folder.appending(path: "rules/about.md")), recall: nil, wakes: { wakes }, isLoud: { [weak self] in self?.isLoud == true }, patience: { patience }, patienceForAnAnswer: 90, staysOn: {}, pace: .milliseconds(20),
             isInACall: { [weak self] in self?.isInACall == true },
             mouth: { [mouth] in mouth }, center: center, isDictationThere: { [weak self] in self?.isDictationThere == true }, longestDictation: longestDictation, deafness: { [weak self] in self?.deafness },
-            place: field, corrected: { $0 }, isMouseInUse: { [weak self] in self?.isMouseInUse == true },
+            place: field, corrected: { $0 }, focus: .init(desk: { [focusDesk] _ in focusDesk }, model: { models.last! }, now: { 0 }), isMouseInUse: { [weak self] in self?.isMouseInUse == true },
             isNew: { _ in isNew }))
     }
 
@@ -356,6 +356,26 @@ private final class PretendModel: DriverSource, Driver {
         stage.conversation.type()
         stage.conversation.take(typed: "zoom in")
         #expect(await stage.soon { stage.notch.state == .command("⌘=") })
+    }
+
+    @Test func focusNeedsNoAI() async {
+        let stage = Stage(click), talk = stage.conversation!, how = "Say “stop focusing” to end it"
+        talk.switchFocus()
+        #expect(stage.notch.state == .typing("What are you working on?", why: "Or just press Return", for: .thing) && !talk.focus.isOn)
+        // Whoever leaves the field does not want it.
+        talk.take(typed: nil)
+        #expect(stage.notch.state == .asleep && !talk.focus.isOn)
+        talk.switchFocus()
+        talk.take(typed: "")
+        #expect(stage.notch.state == .did("Focus is on", proof: how) && talk.focus.isOn)
+        talk.switchFocus()
+        #expect(stage.notch.state == .did("Focused for less than a minute") && !talk.focus.isOn)
+        await stage.open()
+        await stage.say("focus on my essay")
+        #expect(await stage.soon { stage.notch.state == .did("Focusing on your essay", proof: how) })
+        await stage.say("stop focusing")
+        #expect(await stage.soon { stage.says == "Focused for less than a minute" && !talk.focus.isOn })
+        #expect(click.asked.withLock { $0 } == [])
     }
 
     @Test func aTypedRequestNeedsNoMicrophone() async {
