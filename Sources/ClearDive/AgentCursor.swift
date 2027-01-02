@@ -2,7 +2,7 @@ import AppKit
 import Combine
 import SwiftUI
 
-/// The AI's own cursor: the lower right corner of the notch, which leaves it to go to work. It turns into an arrow on its way
+/// The AI's own cursor: a small block that leaves the notch to go to work. It turns into an arrow on its way
 /// out, glides to each place the AI acts on, so that a person can follow the work, and comes home when that is over.
 /// It is only a picture: clicks go through it, and the person's own pointer is not involved.
 @MainActor
@@ -59,7 +59,7 @@ final class AgentCursor {
     }
 
     /// Before the work, because a panel takes a moment to come on screen.
-    func getReady() { cover(notch.corner.origin) }
+    func getReady() { cover(notch.home.origin) }
 
     /// Returns when it has arrived. Throws when the step was called off on the way, so that nobody acts at the target.
     func glide(to point: CGPoint) async throws {
@@ -77,11 +77,11 @@ final class AgentCursor {
         trip?.cancel()
         trip = Task { [weak self] in
             guard let self else { return }
-            if notch.isCornerOut {
+            if notch.isCursorOut {
                 show(.works)
-                let arrival = fly(to: notch.corner.origin, isHome: true)
+                let arrival = fly(to: notch.home.origin, isHome: true)
                 while clock() < arrival { try await Task.sleep(for: .seconds(arrival - clock()), tolerance: .zero) }
-                notch.isCornerOut = false
+                notch.isCursorOut = false
                 // From here on the notch draws it, and lies above it. Gone any sooner, it could leave a hole for one picture.
                 try await Task.sleep(for: .milliseconds(20), tolerance: .zero)
             }
@@ -94,15 +94,15 @@ final class AgentCursor {
 
     /// Somebody said stop. The end of the work takes the panel away.
     private func vanish() {
-        guard notch.isCornerOut else { return }
-        notch.isCornerOut = false
+        guard notch.isCursorOut else { return }
+        notch.isCursorOut = false
         for layer in [cursor, face, square] + line { layer.removeAllAnimations() }
         (cursor.opacity, ways, form, tail) = (0, [], { _ in 0 }, { $0 })
     }
 
     /// Its two colours change places when it cannot go on by itself.
     func show(_ mood: Mood) {
-        guard notch.isCornerOut else { return }
+        guard notch.isCursorOut else { return }
         (face.fillColor, face.strokeColor) = mood == .works ? (Self.lime, Self.black) : (Self.black, Self.lime)
         // The lime edge needs a dark one around it, or it would be lost on a white page.
         cursor.lineWidth = mood == .works ? 1.5 : 4
@@ -111,7 +111,7 @@ final class AgentCursor {
 
     /// For the moment of the click: a square opens around the tip.
     func press() {
-        guard notch.isCornerOut else { return }
+        guard notch.isCursorOut else { return }
         let now = clock(), isStill = reducesMotion()
         square.position = cursor.position
         play("path", on: [square], from: now, to: now + 0.24) { Self.box(isStill ? 26 : 10 + 18 * Self.opening.value(at: ($0 - now) / 0.24)) }
@@ -122,7 +122,7 @@ final class AgentCursor {
     func closeIn(for time: Duration) async throws {
         let now = clock(), seconds = time / .seconds(1), isStill = reducesMotion()
         square.position = cursor.position
-        if notch.isCornerOut {
+        if notch.isCursorOut {
             play("path", on: [square], from: now, to: now + seconds) { Self.box(isStill ? 43 : 60 - 34 * ($0 - now) / seconds) }
             play("opacity", on: [square], from: now, to: now + seconds) { _ in 1 }
         }
@@ -146,11 +146,11 @@ final class AgentCursor {
 
     /// Sets out at once, and says when it will be there.
     private func fly(to target: CGPoint, isHome: Bool = false) -> TimeInterval {
-        let now = clock(), leaves = !notch.isCornerOut
+        let now = clock(), leaves = !notch.isCursorOut
         cover(target)
         if leaves {
-            cursor.position = notch.corner.origin
-            notch.isCornerOut = true
+            cursor.position = notch.home.origin
+            notch.isCursorOut = true
             show(.works)
         }
         guard !reducesMotion() else {

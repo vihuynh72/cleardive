@@ -8,8 +8,8 @@ struct NotchMoment {
         let at: Double
         let state: NotchState
         let copy: NotchCopy
-        /// The corner is away, as the cursor.
-        let isCornerOut: Bool
+        /// The AI's cursor is at work.
+        let isCursorOut: Bool
         /// How far the drawer reaches below the words.
         var drawer: CGFloat = 0
     }
@@ -24,11 +24,14 @@ struct NotchMoment {
     /// The work that goes on by itself.
     var jobs: [NotchCopy.Job] = []
     var reduceMotion = false
+    /// The pointer has brought its icons, which stand where the sign is.
+    var isCovered = false
 }
 
-/// The black shape around the notch, what stands on it, and its lower right corner.
+/// The black shape around the notch and what stands on it.
 ///
-/// The corner is the one lime thing. It dips with the voice, leaves as the cursor to do the work, and comes back with the answer.
+/// At the left of the camera there is the time, and at the right the sign: the voice of the person, a light that runs while there is
+/// work, and then how it ended.
 struct NotchFace: View {
     let moment: NotchMoment
 
@@ -37,10 +40,10 @@ struct NotchFace: View {
     }
 
     /// The measures in points. Every open state has the same width and the same left edge; only the height changes, by whole lines.
-    static let wing: CGFloat = 56.5, margin: CGFloat = 16, corner: CGFloat = 20
+    static let wing: CGFloat = 56.5, margin: CGFloat = 16, sign: CGFloat = 20
 
-    /// How wide a line may be, so that it keeps clear of the corner.
-    static func room(in closed: CGSize) -> CGFloat { closed.width + 2 * wing - margin - corner - 10 }
+    /// How wide a line may be.
+    static func room(in closed: CGSize) -> CGFloat { closed.width + 2 * (wing - margin) }
 
     static func font(_ face: NotchCopy.Face) -> NSFont {
         switch face {
@@ -105,35 +108,28 @@ struct NotchDrawing {
     private func round(_ event: NotchMoment.Event) -> CGFloat { event.drawer > 0 ? Shelf.inset + Shelf.corner : 10 }
 
     func draw(_ c: GraphicsContext) {
-        // On whole pixels, or the page would shine through between the black and the corner.
         let width = (2 * shape { size($0).width }).rounded() / 2, height = (2 * shape { size($0).height }).rounded() / 2
-        let open = shape(isOpen), black = outline(CGSize(width: width, height: height), open: open, round: shape(round), hasHole: hasHole(current))
+        let open = shape(isOpen), black = outline(CGSize(width: width, height: height), open: open, round: shape(round))
         if !m.jobs.isEmpty { line(c, out: 1 - open) }
         if m.reduceMotion { fade(to: black, c) } else { c.fill(black, with: .color(Ink.ground)) }
         var inside = c
         inside.clip(to: black)
         figure(inside)
         words(inside)
-        corner(c, at: CGPoint(x: middle + width / 2 - NotchFace.corner, y: height - NotchFace.corner))
+        sign(inside)
     }
 
     /// Square at the top edge of the screen, where it flares the way the menu bar meets a notch, and round at the bottom.
-    private func outline(_ size: CGSize, open: CGFloat = 0, round: CGFloat = 10, hasHole: Bool = false) -> Path {
+    private func outline(_ size: CGSize, open: CGFloat = 0, round: CGFloat = 10) -> Path {
         let left = middle - size.width / 2, right = middle + size.width / 2, bottom = size.height
-        let ear = 8 * open, round = min(round, bottom / 2), hole = min(NotchFace.corner, bottom)
+        let ear = 8 * open, round = min(round, bottom / 2)
         return Path { p in
             p.move(to: CGPoint(x: left - ear, y: 0))
             p.addQuadCurve(to: CGPoint(x: left, y: ear), control: CGPoint(x: left, y: 0))
             p.addLine(to: CGPoint(x: left, y: bottom - round))
             p.addQuadCurve(to: CGPoint(x: left + round, y: bottom), control: CGPoint(x: left, y: bottom))
-            if hasHole {
-                p.addLine(to: CGPoint(x: right - hole, y: bottom))
-                p.addLine(to: CGPoint(x: right - hole, y: bottom - hole))
-                p.addLine(to: CGPoint(x: right, y: bottom - hole))
-            } else {
-                p.addLine(to: CGPoint(x: right - round, y: bottom))
-                p.addQuadCurve(to: CGPoint(x: right, y: bottom - round), control: CGPoint(x: right, y: bottom))
-            }
+            p.addLine(to: CGPoint(x: right - round, y: bottom))
+            p.addQuadCurve(to: CGPoint(x: right, y: bottom - round), control: CGPoint(x: right, y: bottom))
             p.addLine(to: CGPoint(x: right, y: ear))
             p.addQuadCurve(to: CGPoint(x: right + ear, y: 0), control: CGPoint(x: right, y: 0))
             p.closeSubpath()
@@ -159,7 +155,7 @@ struct NotchDrawing {
     private var faded: Double { m.reduceMotion ? part(of: 0.2, from: -1 / 30) : 1 }
 
     private func fade(to shape: Path, _ c: GraphicsContext) {
-        let event = old ?? current, before = outline(size(event), open: isOpen(event), hasHole: hasHole(event))
+        let event = old ?? current, before = outline(size(event), open: isOpen(event))
         let grows = shape.boundingRect.contains(before.boundingRect)
         c.fill(shape, with: .color(Ink.ground.opacity(grows ? faded : 1)))
         c.fill(before, with: .color(Ink.ground.opacity(grows ? 1 : 1 - faded)))
@@ -234,7 +230,7 @@ struct NotchDrawing {
         case .answers(let answers):
             for answer in answers {
                 let frame = answer.frame.offsetBy(dx: left, dy: closed.height)
-                c.fill(Block().path(in: frame), with: .color(answer.isPicked ? Ink.ink : Ink.hairline))
+                c.fill(Path(roundedRect: frame, cornerRadius: 8), with: .color(answer.isPicked ? Ink.ink : Ink.hairline))
                 draw(text(answer.label, .block), answer.isPicked ? Ink.onLime : Ink.ink, at: frame.minX + 12, frame.minY + 18.5, c)
             }
         case .job(let job):
@@ -245,67 +241,53 @@ struct NotchDrawing {
         }
     }
 
-    // MARK: The corner
+    // MARK: The sign
 
     private enum Sign { case check, stop, send, question, trouble }
 
-    /// Its colour and what stands on it. Nil where the notch has none of its own.
-    private func look(_ event: NotchMoment.Event) -> (color: Color, sign: Sign?)? {
-        switch event.state {
-        case .asleep, .setup, .peek, .halfway: nil
-        case .loading, .listening(_, _, isReady: false): (Ink.hairline, nil)
-        case .listening, .command, .thinking, .working, .paused, .asking(_, _, picked: .some), .began, .reading: (Ink.lime, nil)
-        case .typing: (Ink.lime, .send)
-        case .asking: (Ink.lime, .question)
-        case .did: (Ink.lime, .check)
-        case .stopped: (Ink.ink, .stop)
-        case .missed: (Ink.ink, .question)
-        case .trouble: (Ink.ink, .trouble)
-        }
-    }
-
-    /// Whatever stands there, lime on black would get a dark edge along its curve.
-    private func hasHole(_ event: NotchMoment.Event) -> Bool { !event.state.isResting }
-
-    private func corner(_ c: GraphicsContext, at home: CGPoint) {
-        guard let look = look(current) else { return }
-        let voice = loud(at: m.now), dip = dip(at: m.now)
-        let frame = CGRect(x: home.x, y: home.y + dip, width: NotchFace.corner, height: NotchFace.corner), piece = Block().path(in: frame)
-        guard !current.isCornerOut else {
-            // Whoever speaks while it is away sees that they are heard.
-            guard voice > 0.05 else { return }
-            c.fill(piece, with: .color(Ink.ground))
-            return c.stroke(piece, with: .color(Ink.ink), lineWidth: 1.5)
-        }
-        var c = c
-        if let old, size(old) != size(current) { c.opacity = faded }
-        if dip > 0.5 { c.stroke(piece, with: .color(Ink.onLime), lineWidth: 1.5) }
-        // Nothing fades where the corner was not. And when everything is loaded, it is full of lime already.
-        var before = old.flatMap { $0.isCornerOut ? nil : self.look($0)?.color } ?? look.color
-        if case .loading = old?.state, look.color == Ink.lime { before = Ink.lime }
-        c.fill(piece, with: .color(before))
-        var over = c
-        over.opacity *= part(of: 0.12, from: -1 / 60)
-        over.fill(piece, with: .color(look.color))
-        var inside = c, ink = Ink.onLime
-        inside.clip(to: piece)
-        if case .loading(let part) = current.state {
-            inside.fill(Path(frame.divided(atDistance: frame.height * part, from: .maxYEdge).slice), with: .color(Ink.lime))
-        }
-        if m.reduceMotion, voice == 0, look.color == Ink.lime, waitsForAVoice {
-            // Nothing moves, so an outline that fills up shows the voice.
-            inside.fill(piece, with: .color(Ink.ground))
-            inside.stroke(piece, with: .color(Ink.lime), lineWidth: 3)
-            ink = Ink.lime
-        }
-        inside.translateBy(x: frame.minX, y: frame.minY)
-        if let sign = look.sign { draw(sign, ink, inside) }
-    }
-
-    private var waitsForAVoice: Bool {
+    private var ending: Sign? {
         switch current.state {
-        case .listening, .command, .asking(_, _, picked: nil), .reading: true
-        default: false
+        case .typing: .send
+        case .asking(_, _, picked: nil), .missed: .question
+        case .did: .check
+        case .stopped: .stop
+        case .trouble: .trouble
+        default: nil
+        }
+    }
+
+    private func sign(_ c: GraphicsContext) {
+        guard !current.state.isResting, current.state != .setup, !m.isCovered else { return }
+        let right = middle + closed.width / 2 + NotchFace.wing - NotchFace.margin, y = closed.height / 2
+        // Whoever speaks sees that they are heard, whatever else there is to show.
+        guard let ending, loud(0.03) < 0.05 else { return wave(c, right: right, y: y) }
+        let frame = CGRect(x: right - NotchFace.sign, y: y - NotchFace.sign / 2, width: NotchFace.sign, height: NotchFace.sign)
+        var c = c
+        c.opacity *= part(of: 0.12, from: -1 / 60)
+        c.fill(Path(ellipseIn: frame), with: .color(Ink.ink))
+        c.translateBy(x: frame.minX, y: frame.minY)
+        draw(ending, Ink.ground, c)
+    }
+
+    /// The newest sound is in the middle and runs out to both sides. In silence only dots are left.
+    private func wave(_ c: GraphicsContext, right: CGFloat, y: CGFloat) {
+        let count = 7, stroke = 3.0, pitch = 5.5, tall = 16.0
+        for i in 0..<count {
+            let way = Double(abs(i - count / 2)) / Double(count / 2), height = stroke + (tall - stroke) * min(1, 1.25 * loud(0.03 + 0.25 * way)) * (1 - 0.5 * way * way)
+            let bar = CGRect(x: right - stroke - pitch * Double(count - 1 - i), y: y - height / 2, width: stroke, height: height)
+            c.fill(Path(roundedRect: bar, cornerRadius: stroke / 2), with: .color(Ink.ink.opacity(light(on: i, of: count))))
+        }
+    }
+
+    private func light(on i: Int, of count: Int) -> Double {
+        switch current.state {
+        case .loading(let part): return Double(i) < part * Double(count) ? 1 : 0.28
+        case .listening(_, _, isReady: false): return 0.28
+        case let state where state.isUnderway:
+            guard !m.reduceMotion else { return 0.6 }
+            let place = m.now.truncatingRemainder(dividingBy: 1) * Double(count + 6) - 3, distance = Double(i) - place
+            return 0.28 + 0.72 * exp(-distance * distance / 2)
+        default: return 1
         }
     }
 
@@ -326,23 +308,6 @@ struct NotchDrawing {
         }
     }
 
-    /// How far it hangs out of the notch. It dips with the voice, and while a request is worked on it is ready to leave.
-    func dip(at now: Double) -> CGFloat {
-        guard !m.reduceMotion else { return 0 }
-        // It left at once, so only the voice still stirs its place.
-        guard !current.isCornerOut else { return 10 * loud(at: now) }
-        return follow(at: now, last, over: 0.16) { i, now in
-            let hanging = m.events[...i].reversed().prefix { $0.state.isUnderway && !$0.isCornerOut }
-            guard let first = hanging.last else { return m.events[i].state.mayHear ? 10 * loud(at: now) : 0 }
-            // It stirs a little there too, for somebody who speaks meanwhile.
-            return 12 + 4 * Self.easeOut((now - first.at) / 1.5) + 4 * loud(at: now)
-        }
-    }
-
-    /// The loudest moment of the last 0.18 s, each weighted down to nothing by its age: quick to rise, and slow to fall. What is
-    /// no more than the room does not count.
-    private func loud(at now: Double) -> Double {
-        let loud = stride(from: 0, through: 0.18, by: 0.01).map { m.level(now - $0) * (1 - $0 / 0.18) }.max() ?? 0
-        return max(0, loud - 0.1) / 0.9
-    }
+    /// How loud it was so many seconds ago. What is no more than the room does not count.
+    private func loud(_ ago: Double) -> Double { current.state.mayHear ? max(0, m.level(m.now - ago) - 0.1) / 0.9 : 0 }
 }
