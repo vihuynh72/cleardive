@@ -53,6 +53,7 @@ private final class CurtainContent: NSHostingView<CurtainView> {
 
 struct CurtainView: View {
     let title: String, words: String, seconds: Int
+    var button = "Back"
     var back = {}
     var stay = {}
 
@@ -63,14 +64,14 @@ struct CurtainView: View {
             Text(words).font(Font(Ink.sans(24))).opacity(0.7).padding(.top, 20)
             Button(action: back) {
                 HStack(spacing: 16) {
-                    Text("Back")
+                    Text(button)
                     Text("\(seconds)").font(Font(Ink.mono(28))).opacity(0.6)
                 }
                 .font(Font(Ink.sans(28, .semibold))).foregroundStyle(Ink.ground)
                 .padding(.horizontal, 40).frame(height: 72)
                 .background(Ink.ink, in: .rect(cornerRadius: 16)).contentShape(.rect)
             }
-            .padding(.top, 64).accessibilityLabel("Back")
+            .padding(.top, 64).accessibilityLabel(button)
             Button(action: stay) { Text("I need this").font(Font(Ink.sans(20))).opacity(0.7).padding(16).contentShape(.rect) }.padding(.top, 16)
         }
         .buttonStyle(.plain).foregroundStyle(Ink.ink)

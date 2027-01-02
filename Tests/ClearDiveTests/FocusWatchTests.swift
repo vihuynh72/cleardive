@@ -8,13 +8,13 @@ import Testing
 @MainActor final class PretendFocusDesk: FocusDesk {
     static let essay = Focus.Place(app: "com.apple.Pages", name: "Pages", title: "Essay"), video = Focus.Place(app: "com.apple.Safari", name: "Safari", title: "Cats", address: "https://youtube.com/watch")
     var front: Focus.Place? = essay, home: Focus.Place?, returns = 0
-    private(set) var shown: (title: String, words: String, seconds: Int)?, back = {}, stay = {}
+    private(set) var shown: CurtainView?
 
     var isCovered: Bool { shown != nil }
     func place() async -> Focus.Place? { front }
     func remember() async { home = front }
-    func goBack() async { (front, returns) = (home, returns + 1) }
-    func cover(_ title: String, _ words: String, seconds: Int, back: @escaping () -> Void, stay: @escaping () -> Void) { (shown, self.back, self.stay) = ((title, words, seconds), back, stay) }
+    func goBack(toWork: Bool) async { (front, returns) = (toWork ? home : nil, returns + 1) }
+    func cover(with view: CurtainView) { shown = view }
     func uncover() { shown = nil }
 }
 
@@ -37,10 +37,10 @@ private final class OneWord: DriverSource, Driver {
 
 @MainActor @Suite final class FocusWatchTests {
     private let desk = PretendFocusDesk()
-    private var time = 0.0, isBusy = false
+    private var time = 0.0, isBusy = false, told: [String] = []
 
     private func watch(_ model: OneWord = OneWord("no"), mayAsk: Bool = true) -> FocusWatch {
-        FocusWatch(.init(desk: { [desk] _ in desk }, model: { model }, now: { [unowned self] in time }), isBusy: { [unowned self] in isBusy }, mayAsk: { mayAsk }, pause: {})
+        FocusWatch(.init(desk: { [desk] _ in desk }, model: { model }, now: { [unowned self] in time }), isBusy: { [unowned self] in isBusy }, mayAsk: { mayAsk }, pause: {}, tell: { [unowned self] in told.append($0) })
     }
 
     private func look(_ watch: FocusWatch, at time: Double) async {
@@ -55,32 +55,34 @@ private final class OneWord: DriverSource, Driver {
 
     @Test func bringsThemBackToTheLastPlaceThatWasWork() async {
         let watch = watch()
-        watch.start("")
+        watch.start()
         await look(watch, at: 0)
         desk.front = PretendFocusDesk.video
         for (time, seconds) in [(10.0, nil), (13.9, nil), (14, 5), (16.5, 3)] as [(Double, Int?)] {
             await look(watch, at: time)
             #expect(desk.shown?.seconds == seconds)
         }
-        #expect(desk.shown! == ("Back to work", "You are on YouTube", 3) && desk.home == PretendFocusDesk.essay)
+        #expect(desk.shown?.title == "Back to work" && desk.shown?.words == "You are on YouTube" && desk.shown?.button == "Back" && desk.home == PretendFocusDesk.essay)
         await look(watch, at: 19)
         #expect(!desk.isCovered && desk.front == PretendFocusDesk.essay && desk.returns == 1)
         // The button does not wait for that.
         desk.front = PretendFocusDesk.video
         for time in [20.0, 24] { await look(watch, at: time) }
-        desk.back()
-        desk.back()
+        let curtain = desk.shown
+        curtain?.back()
+        curtain?.back()
         #expect(await soon { desk.returns == 2 && !desk.isCovered })
-        #expect(watch.stop() == "Focused for less than a minute, brought back 2 times" && watch.stop() == nil && !watch.isOn)
+        #expect(watch.stop() == "" && watch.stop() == nil && !watch.isOn)
     }
 
     @Test func takesNoForAnAnswerOnlyOnce() async {
         let watch = watch()
-        watch.start("")
+        watch.start()
+        await look(watch, at: 0)
         desk.front = PretendFocusDesk.video
         for time in [0.0, 4] { await look(watch, at: time) }
-        desk.stay()
-        #expect(!desk.isCovered)
+        desk.shown?.stay()
+        #expect(!desk.isCovered && told == ["YouTube is fine until you stop focusing"])
         for time in [5.0, 10] { await look(watch, at: time) }
         #expect(!desk.isCovered && desk.home == PretendFocusDesk.video)
         watch.stop()
@@ -89,7 +91,8 @@ private final class OneWord: DriverSource, Driver {
     /// Somebody has asked for that page, or for the notch.
     @Test func waitsForWorkOnARequest() async {
         let watch = watch()
-        watch.start("")
+        watch.start()
+        await look(watch, at: 0)
         desk.front = PretendFocusDesk.video
         for time in [0.0, 4] { await look(watch, at: time) }
         #expect(desk.isCovered)
@@ -108,7 +111,9 @@ private final class OneWord: DriverSource, Driver {
     /// The last one says nothing for the three seconds that it has.
     @Test(arguments: [("yes", false), ("no", true), ("Maybe", true), (nil, true)]) func asksTheModel(word: String?, covers: Bool) async {
         let model = OneWord(word), watch = watch(model)
-        watch.start("my essay")
+        watch.start()
+        await look(watch, at: 0)
+        watch.aim(at: "my essay")
         desk.front = PretendFocusDesk.video
         await look(watch, at: 0)
         #expect(await soon { !model.asked.withLock { $0.isEmpty } })
@@ -125,7 +130,9 @@ private final class OneWord: DriverSource, Driver {
     /// With another model than Claude nobody hears of it.
     @Test func theListsDoWithoutAModel() async {
         let model = OneWord("yes"), watch = watch(model, mayAsk: false)
-        watch.start("my essay")
+        watch.start()
+        await look(watch, at: 0)
+        watch.aim(at: "my essay")
         desk.front = PretendFocusDesk.video
         await look(watch, at: 0)
         #expect(await soon {

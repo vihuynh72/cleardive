@@ -55,7 +55,7 @@ import Testing
         drawer.open()
         #expect(names.first == "Today")
         #expect(value("Focus") == "off")
-        drawer.acts.isFocused = { true }
+        drawer.acts.focused = { "your essay, 12 min" }
         #expect(value("Focus") == "on" && drawer.act(named: "focus") == nil && drawer.act(named: "turn off focus") != nil)
         say("Permissions")
         #expect(called == ["set up"] && !drawer.isOpen && notch.state == .asleep)

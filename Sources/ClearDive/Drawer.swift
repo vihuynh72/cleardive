@@ -42,7 +42,8 @@ final class Drawer: ObservableObject {
     }
 
     /// What its lines call.
-    struct Acts { var checkVoice = {}, doze = {}, stayOn = {}, setUp = {}; var ask: (_ thing: String, _ answers: [String], _ why: String, _ isSecret: Bool, _ use: @escaping (String) throws -> Void) -> Void = { _, _, _, _, _ in }; var focus = {}; var isFocused = { false } }
+    struct Acts { var checkVoice = {}, doze = {}, stayOn = {}, setUp = {}; var ask: (_ thing: String, _ answers: [String], _ why: String, _ isSecret: Bool, _ use: @escaping (String) throws -> Void) -> Void = { _, _, _, _, _ in }; var focus = {}; /// What for and since when, while it is on.
+        var focused: () -> String? = { nil } }
 
     /// The way to the page that is on show. Empty while it is closed.
     @Published private(set) var way: [Page] = []
@@ -196,7 +197,7 @@ final class Drawer: ObservableObject {
             .row("clock", "Today", value: requests.isEmpty ? "nothing yet" : "\(requests.count) done", end: .page) { self.go(to: .today) },
             .row("checklist", "Jobs", value: standing, end: .page) { self.go(to: .jobs) },
             .line,
-            .row("scope", "Focus", end: .isOn(acts.isFocused())) { self.leave(self.acts.focus) },
+            .row("scope", "Focus", value: acts.focused() ?? "", end: .isOn(acts.focused() != nil)) { self.leave(self.acts.focus) },
             .row("timer", "Keep listening", value: Listener.patience(in: defaults).map { seconds in Self.allLengths.first { $0.0 == seconds }?.1 ?? "" } ?? "Always", end: .page) { self.go(to: .patience) },
             .row("cpu", "Model", value: engines.chosen.name, end: .page) { self.go(to: .model) },
             .row("waveform", "Voice", value: InputDevice.standing, end: .page) { self.go(to: .voice) },

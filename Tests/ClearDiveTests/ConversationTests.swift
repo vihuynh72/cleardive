@@ -5,7 +5,7 @@ import Testing
 @testable import ClearDive
 
 /// Sound that can be read again. Every word is a quarter of a second at a level of its own, after a mark.
-private enum Voice {
+enum Voice {
     private static let words = Mutex<[Substring]>([])
 
     static func say(_ text: String) -> [Float] {
@@ -32,7 +32,7 @@ private enum Voice {
     }
 }
 
-private struct PretendEars: Hearing {
+struct PretendEars: Hearing {
     func areThere(in folder: URL) -> Bool { true }
     func load(from folder: URL, progress: @escaping @Sendable (Double) -> Void) async throws {}
     func glance(_ sound: [Float]) async throws -> String { Voice.read(sound) }
@@ -42,7 +42,7 @@ private struct PretendEars: Hearing {
 }
 
 /// A microphone that hears what the test plays.
-private final class Tape: SoundSource {
+final class Tape: SoundSource {
     /// A function that lies in a lock by itself gets another wrapper with every look at it, thousands in the end.
     struct Ear { let hear: @Sendable ([Float], Double) -> Void }
     let ear = Mutex<(ear: Ear?, isOpen: Bool)>((nil, false))
@@ -64,7 +64,7 @@ private final class Tape: SoundSource {
 }
 
 /// Answers according to what was said last.
-private final class PretendModel: DriverSource, Driver {
+final class PretendModel: DriverSource, Driver {
     let answer: @Sendable (String) -> String, thinking: Duration
     let asked = Mutex<[String]>([]), earlier = Mutex<[Substring]>([])
 
@@ -76,7 +76,7 @@ private final class PretendModel: DriverSource, Driver {
     func next() async throws -> any Driver { self }
     func end() {}
     func look(_ message: String, picture: Data?) -> AsyncThrowingStream<String, Error> {
-        let said = message.split(separator: "\n").last { $0.hasPrefix("The person said: ") }.map { String($0.dropFirst(17)) } ?? ""
+        let said = message.split(separator: "\n").last { $0.hasPrefix("The person said: ") }.map { String($0.dropFirst(17)) } ?? message
         asked.withLock { $0.append(said) }
         earlier.withLock { $0 += message.split(separator: "\n").filter { $0.hasPrefix("Earlier: ") } }
         return AsyncThrowingStream { stream in
@@ -91,7 +91,7 @@ private final class PretendModel: DriverSource, Driver {
 }
 
 /// Writes down what it was to say, and takes a moment for it.
-@MainActor private final class PretendMouth: Speaking {
+@MainActor final class PretendMouth: Speaking {
     var said: [String] = [], isSpeaking = false, isThere = true
     /// In hundredths of a second.
     var length = 40
@@ -109,7 +109,7 @@ private final class PretendModel: DriverSource, Driver {
 }
 
 /// Everything real between the microphone and the mouse, which are both pretend.
-@MainActor private final class Stage {
+@MainActor final class Stage {
     private final class PretendDesk: WorkingDesk {
         let runner: Runner
         var ticket: Gate.Ticket, isWatching = false, done: [Step] = []
@@ -165,6 +165,8 @@ private final class PretendModel: DriverSource, Driver {
     var isLoud = false, isInACall = false, isMouseInUse = true, deafness: String?
     /// Where another app says that it listens, and whether it runs.
     private let center = NotificationCenter()
+    /// What the clock of the focus says.
+    var time = 0.0
     var isDictationThere = true
 
     init(_ models: PretendModel..., isNew: Bool = false, wakes: Bool = false, longestDictation: Duration = .seconds(900), patience: Int? = 30) {
@@ -183,10 +185,10 @@ private final class PretendModel: DriverSource, Driver {
             runner: { [weak self] in self?.escape = $0; return Runner(gate: gate, hands: hands, watch: nil) },
             desk: { [weak self] in let desk = PretendDesk($0); self?.desk = desk; return desk },
             isAllowed: { true }, log: WorkLog(folder: folder), vocabulary: Words(file: folder.appending(path: "words.txt")),
-            about: AboutMe(file: folder.appending(path: "about me.txt"), copy: folder.appending(path: "rules/about.md")), recall: nil, wakes: { wakes }, isLoud: { [weak self] in self?.isLoud == true }, patience: { patience }, patienceForAnAnswer: 90, staysOn: {}, pace: .milliseconds(20),
+            about: AboutMe(file: folder.appending(path: "about me.txt"), copy: folder.appending(path: "rules/about.md")), recall: nil, wakes: { wakes }, isLoud: { [weak self] in self?.isLoud == true }, patience: { patience }, patienceForAnAnswer: 90, patienceForAGoal: .seconds(2), patienceForACorrection: .milliseconds(600), staysOn: {}, pace: .milliseconds(20),
             isInACall: { [weak self] in self?.isInACall == true },
             mouth: { [mouth] in mouth }, center: center, isDictationThere: { [weak self] in self?.isDictationThere == true }, longestDictation: longestDictation, deafness: { [weak self] in self?.deafness },
-            place: field, corrected: { $0 }, focus: .init(desk: { [focusDesk] _ in focusDesk }, model: { models.last! }, now: { 0 }), isMouseInUse: { [weak self] in self?.isMouseInUse == true },
+            place: field, corrected: { $0 }, focus: .init(desk: { [focusDesk] _ in focusDesk }, model: { models.last! }, now: { [weak self] in self?.time ?? 0 }), isMouseInUse: { [weak self] in self?.isMouseInUse == true },
             isNew: { _ in isNew }))
     }
 
@@ -364,26 +366,6 @@ private final class PretendModel: DriverSource, Driver {
         let stage = Stage(click)
         for dollars in [7.0, 1, 1] { stage.spending.add((dollars, true)) }
         #expect(await stage.soon { stage.notch.state == .did("Your keys have cost $8.00 of $10 this month") })
-    }
-
-    @Test func focusNeedsNoAI() async {
-        let stage = Stage(click), talk = stage.conversation!, how = "Say “stop focusing” to end it"
-        talk.switchFocus()
-        #expect(stage.notch.state == .typing("What are you working on?", why: "Or just press Return", for: .thing) && !talk.focus.isOn)
-        // Whoever leaves the field does not want it.
-        talk.take(typed: nil)
-        #expect(stage.notch.state == .asleep && !talk.focus.isOn)
-        talk.switchFocus()
-        talk.take(typed: "")
-        #expect(stage.notch.state == .did("Focus is on", proof: how) && talk.focus.isOn)
-        talk.switchFocus()
-        #expect(stage.notch.state == .did("Focused for less than a minute") && !talk.focus.isOn)
-        await stage.open()
-        await stage.say("focus on my essay")
-        #expect(await stage.soon { stage.notch.state == .did("Focusing on your essay", proof: how) })
-        await stage.say("stop focusing")
-        #expect(await stage.soon { stage.says == "Focused for less than a minute" && !talk.focus.isOn })
-        #expect(click.asked.withLock { $0 } == [])
     }
 
     @Test func aTypedRequestNeedsNoMicrophone() async {
