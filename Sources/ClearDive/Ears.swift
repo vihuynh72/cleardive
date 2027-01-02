@@ -31,11 +31,13 @@ protocol Hearing: Sendable {
 }
 
 /// Two models that run on this Mac. Parakeet Ultra needs 50 ms and understands a word before it is over. Cohere
-/// Transcribe 2 Nano needs twice as long and makes fewer mistakes with accents.
+/// Transcribe 2 Nano needs twice as long and makes fewer mistakes with accents. Where Downstroke has the large model in
+/// memory, that one reads instead of Nano, because it makes fewer still.
 actor Ears: Hearing {
     private let ultra = AsrManager(config: .default)
-    private let nano = CoherePipeline()
+    private let nano = CoherePipeline(), large = LargeEars()
     private var nanoModels: CoherePipeline.LoadedModels?
+    private var lastWake = ContinuousClock.now - .seconds(60)
     /// Nil as long as Ultra is not loaded.
     private var layers: Int?
     /// Ultra takes no more than this at a time.
@@ -78,6 +80,11 @@ actor Ears: Hearing {
 
     func glance(_ sound: [Float]) async throws -> String {
         guard let layers else { throw CancellationError() }
+        // Somebody has begun to speak. Whoever only waits for its name has not loaded Nano.
+        if nanoModels != nil, lastWake.duration(to: .now) > .seconds(20) {
+            lastWake = .now
+            large.getReady()
+        }
         var state = TdtDecoderState.make(decoderLayers: layers)
         return try await ultra.transcribe(Array(sound.suffix(Self.longest)), decoderState: &state, language: .english).text
     }
@@ -86,7 +93,9 @@ actor Ears: Hearing {
         guard let nanoModels else { throw CancellationError() }
         // Both at once take hardly longer than the slower one. The end of a long sentence would be no second version of it.
         async let other = asText || sound.count > Self.longest ? "" : glance(sound)
-        let text = try await nano.transcribeLong(audio: sound, models: nanoModels, language: .english, transcriptMode: asText ? .clean : .verbatim).text
+        let text = try await large.read(sound) { [nano] in
+            try await nano.transcribeLong(audio: sound, models: nanoModels, language: .english, transcriptMode: asText ? .clean : .verbatim).text
+        }
         let both = try await Heard(text: text, other: other)
         return both.text.isEmpty ? Heard(text: both.other, other: "") : both
     }
