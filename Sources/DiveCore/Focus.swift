@@ -144,6 +144,41 @@ public struct Focus: Sendable {
         return tabs.indices.filter { !tabs[$0].isEmpty && title.hasPrefix(tabs[$0]) }.max { tabs[$0].count < tabs[$1].count }
     }
 
+    // MARK: - The goal
+
+    public enum Answer: Equatable, Sendable { case goal(String), nothing, request, unfinished }
+
+    /// What somebody means who was asked what they are working on: "uh, I need to finish the slides" is "the slides".
+    public static func answer(in said: String) -> Answer {
+        var text = CommandMatcher.request(in: said.replacing("’", with: "'"))
+        func isNothing() -> Bool { nothing.contains(text.lowercased().filter(\.isLetter)) }
+        if isNothing() { return .nothing }
+        if text.contains(requests) || CommandMatcher.isQuestion(said) && !text.lowercased().hasPrefix("have to") { return .request }
+        text = text.split(separator: correction).last.map(String.init) ?? ""
+        text = text.split(separator: #/[.!;]\s+/#).first.map(String.init) ?? ""
+        let whole = text
+        text = text.replacing(beginning, with: "").replacing(ending, with: "").trimmingCharacters(in: CharacterSet(charactersIn: ".,!? "))
+        if isNothing() { return .nothing }
+        // "Writing" alone is a goal, and "I need to" is not all of it.
+        if text.isEmpty { text = whole.split(separator: " ").last.map { $0.hasSuffix("ing") ? $0.lowercased() : "" } ?? "" }
+        guard !text.isEmpty else { return .unfinished }
+        return .goal(text.replacing(#/^(?:My|The|An?|Our|Some|This)\b/#) { $0.output.lowercased() }.split(separator: " ").prefix(12).joined(separator: " "))
+    }
+
+    /// Whether it takes back what was said just before, as in "no, the lab report".
+    public static func corrects(_ said: String) -> Bool { said.contains(#/(?i)^\W*(?:no|sorry|i mean|actually|wait|scratch that)\b/#) }
+
+    public static func asksForTheGoal(_ said: String) -> Bool {
+        CommandMatcher.request(in: said.replacing("’", with: "'")).contains(#/(?i)^what(?:'s| is| was) my (?:goal|task)$|^what (?:am|was) i (?:supposed to (?:do|be doing)|doing|working on|focusing on)$|^what should i be doing$/#)
+    }
+
+    private static let nothing: Set = ["nothing", "nothingspecial", "nothinginparticular", "nogoal", "no", "nope", "none", "focus", "justfocus", "idontknow", "idontknowyet", "idk", "dunno", "notsure", "notsureyet",
+                                       "imnotsure", "noidea", "ihavenoidea", "skip", "skipit", "skipthis", "nevermind", "whatever", "anything", "everything", "stuff", "work", "working"]
+    nonisolated(unsafe) private static let requests = #/(?i)^(?:open(?! source)|go to|go back to|show|click|close|play|pause|scroll|switch|turn|press|dictate)\b/#
+    nonisolated(unsafe) private static let correction = #/(?i)(?:^|[,.;]\s*|\s(?=(?:no|wait|sorry|i mean|actually)[ ,]+(?:my|the|it's)\b))(?:(?:no|wait|sorry|actually|i mean|or rather|scratch that|make that)\b[\s,.]*)+/#
+    nonisolated(unsafe) private static let beginning = #/(?i)^(?:(?:today|right now|currently|probably|maybe|just|still|well|i think|i guess|i(?:'m| am)(?: going to| gonna| trying to)?|i(?:'ll| will)|i(?:'ve| have)? got(?: to)?|i gotta|(?:i )?have to|i have|i need(?: to)?|i want to|i wanna|i should|i must|i(?:'d| would) like to|let's|we're|(?:my|the) goal is(?: to)?|it's|it is|that's|to|working on|work on|on|finish(?:ing)?|doing|do|focus(?:ing)? on|study(?:ing)?(?: for)?|prepar(?:e|ing)(?: for)?|writing|write|get|keep|start(?:ing)?|continue)\b[\s,]*)+/#
+    nonisolated(unsafe) private static let ending = #/(?i)[\s,]+(?:right now|today|tonight|at the moment|i think|i guess|done|please)\W*$/#
+
     // MARK: - Lists
 
     /// Clear Dive, the app to dictate with, and macOS itself are neither work nor the opposite.
