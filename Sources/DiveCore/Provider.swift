@@ -60,7 +60,9 @@ extension Engine {
         let efforts = (own ?? other?.efforts).map { all in all.count < 2 ? all : provider.levels?.filter { $0 != "none" || all.contains("none") } ?? all }
         let name = (about["name"] as? String)?.components(separatedBy: ": ").last ?? other?.name ?? id.components(separatedBy: "/").last!
         self.init(name: name, kind: .server, address: provider.address, model: id, effort: efforts.flatMap(Self.least), efforts: efforts,
-                  isBlind: sees.map { !$0 } ?? other?.isBlind)
+                  isBlind: sees.map { !$0 } ?? other?.isBlind,
+                  prices: provider.name == "OpenRouter" ? (about["pricing"] as? [String: Any]).map(Price.list).flatMap { $0.isEmpty ? nil : $0 } : nil,
+                  listed: others[Self.short(id)]?["id"] as? String)
     }
 
     /// The same for "qwen/qwen3.8-27b" and "qwen-3.8-27b", and for "kimi-k3p2-flash" and "Kimi-K3.2-Flash".
@@ -80,7 +82,7 @@ extension Engine {
         return with(effort: level, isBlind: isBlind)
     }
 
-    public func with(effort: String?, isBlind: Bool?) -> Engine {
-        Engine(name: name, kind: kind, address: address, model: model, effort: effort, efforts: efforts, isBlind: isBlind)
+    public func with(effort: String?, isBlind: Bool?, prices: [Price]? = nil) -> Engine {
+        Engine(name: name, kind: kind, address: address, model: model, effort: effort, efforts: efforts, isBlind: isBlind, prices: prices ?? self.prices, listed: listed)
     }
 }

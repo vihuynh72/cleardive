@@ -5,6 +5,7 @@ import DiveCore
 /// because it can repeat a part of the key.
 struct Scout {
     let provider: Provider, key: String?, session: URLSession
+    var spending: Spending?
 
     /// The best to begin with come first, and then those that see. Nil when the server has no list.
     func models() async throws -> [Engine]? {
@@ -45,6 +46,7 @@ struct Scout {
 
     /// Shows it a small made-up screen. Gives back the model as it works, and how long its first step took. Nil when that was no step.
     func attempt(_ engine: Engine) async throws -> (engine: Engine, seconds: Double?) {
+        let engine = engine.with(effort: engine.effort, isBlind: engine.isBlind, prices: await prices(of: engine))
         // A server can refuse a level of thinking, or pictures, that its list or somebody else's promises.
         let ways = [engine, engine.with(effort: "low", isBlind: engine.isBlind), engine.with(effort: nil, isBlind: engine.isBlind), engine.with(effort: nil, isBlind: true)]
         let start = ContinuousClock.now
@@ -55,13 +57,24 @@ struct Scout {
         throw trouble
     }
 
+    /// The list of OpenRouter has the lowest price of all who run a model. This is the one of this provider, and the highest when there are several.
+    private func prices(of engine: Engine) async -> [Price]? {
+        guard let name = engine.listed, let (data, _) = try? await session.data(for: URLRequest(url: Provider.all[0].address.appending(path: "models/\(name)/endpoints"), timeoutInterval: 5)) else { return nil }
+        let about = (try? JSONSerialization.jsonObject(with: data) as? [String: [String: Any]])?["data"]
+        let own = (about?["endpoints"] as? [[String: Any]] ?? []).filter {
+            ($0["provider_name"] as? String)?.hasPrefix(provider.name.components(separatedBy: " ")[0]) == true && ($0["tag"] as? String)?.contains(#/priority|fast|highspeed|flex|spot/#) == false
+        }
+        let all = own.compactMap { $0["pricing"] as? [String: Any] }.flatMap(Price.list)
+        return all.isEmpty ? nil : all
+    }
+
     private func time(_ engine: Engine) async throws -> Double? {
-        let driver = ChatDriver(engine, key, session, { true }), start = ContinuousClock.now
+        let driver = ChatDriver(engine, key, session, { true }, Prompt.system, spending), start = ContinuousClock.now
         let message = Prompt.start(names: []) + Prompt.look(at: Self.screen, after: [.said("click Save")])
         var reader = StepReader(), line: StepReader.Line?
+        // To the end, where it says what it has used.
         for try await piece in driver.look(message, picture: Self.screen.picture?.jpeg) {
-            line = reader.read(piece).first
-            if line != nil { break }
+            line = line ?? reader.read(piece).first
         }
         return (line ?? reader.finish().first)?.step == nil ? nil : start.duration(to: .now) / .seconds(1)
     }

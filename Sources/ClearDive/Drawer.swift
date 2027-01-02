@@ -297,6 +297,9 @@ final class Drawer: ObservableObject {
         }
         if engines.chosen.kind != .claudePlan { sheet.bottom.append(.text("Looking things up in your notes, calendar and meetings needs Claude Code and a model of your Claude plan")) }
         if engines.chosen.kind == .server, !engines.chosen.isOnThisMac { sheet.bottom.append(sight) }
+        if engines.all.contains(where: { $0.kind != .claudePlan && !$0.hasLocalAddress }) {
+            sheet.bottom.append(.row("dollarsign.circle", "This month", value: engines.spending.standing) { self.change(self.engines.spending.nextCap) })
+        }
         sheet.bottom.append(.row("brain", "For hard parts", value: engines.thinker.name, end: .page) { self.go(to: .thinkers) })
         sheet.bottom.append(.row("plus", "Add a model") { self.askForKey() })
         return sheet

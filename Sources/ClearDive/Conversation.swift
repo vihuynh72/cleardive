@@ -123,6 +123,8 @@ final class Conversation {
     private var returning: Task<Void, Error>?
     /// Opens the microphone again that the person has left on, and whether that takes "Clear Dive" now.
     private var reopening: Task<Void, Error>?, waitsForItsName = false
+    /// The next step of the work would take away what was told too soon to read it.
+    private var readsUntil = Date.distantPast
 
     init(notch: NotchModel, setup: SetupGuide, engines: Engines, jobs: Jobs, parts: Parts = Parts()) {
         self.parts = parts
@@ -151,6 +153,7 @@ final class Conversation {
             return engines.source
         }, adviser: { engines.makeAdviser() }, finder: { engines.makeFinder() }, agenda: { engines.makeAgenda() }, about: parts.about,
         recall: parts.recall, mayKnow: { engines.maySeeScreen }) { [weak self] in
+            if let self, .now < readsUntil, $0.isUnderway { return }
             self?.show($0)
             self?.speak($0)
         }
@@ -183,6 +186,7 @@ final class Conversation {
         setup.onOpen = { [weak self] in self?.close() }
         setup.onReady = { [weak self] in self?.open(with: ("It is ready. Try it", "Say “open Safari”")) }
         jobs.onEnd = { [weak self] in self?.announce($0) }
+        engines.spending.onNear.withLock { $0 = { text in Task { @MainActor [weak self] in self?.tell(text, for: 4) } } }
         work = jobs.changes.sink { [weak self] in self?.showJobs() }
         getReady()
         // Whoever moves the pointer onto the notch is about to click it.
@@ -780,7 +784,8 @@ final class Conversation {
         }
     }
 
-    private func tell(_ text: String) {
+    private func tell(_ text: String, for seconds: Double = 0) {
+        readsUntil = .now + seconds
         show(.did(text))
         // Nobody is heard while it speaks, and then nobody could stop the AI.
         if !assistant.isWorking { say(text) }

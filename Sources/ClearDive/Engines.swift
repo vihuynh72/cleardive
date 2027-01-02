@@ -35,7 +35,7 @@ class Engines {
 
     /// Talks to the chosen one. Every request takes it from here, so a switch counts from the next one on.
     private(set) lazy var source = makeSource(chosen)
-    let keychain: Keychain
+    let keychain: Keychain, spending: Spending
     private let thisMac: URLSession, elsewhere: URLSession
     /// Safe to read from anywhere, although it is not marked so.
     nonisolated(unsafe) private let defaults: UserDefaults
@@ -48,6 +48,8 @@ class Engines {
          elsewhere: URLSession = URLSession(configuration: .ephemeral)) {
         (self.defaults, self.keychain, self.thisMac, self.elsewhere) = (defaults, keychain, thisMac, elsewhere)
         saved = .read(defaults)
+        // What these have cost was a guess, and the sum does not remember that.
+        spending = Spending(defaults, isGuess: saved.servers.contains { $0.known == nil && !$0.hasLocalAddress })
     }
 
     /// The only place that knows what talks to which kind of engine. Tests put a pretend one here.
@@ -56,7 +58,7 @@ class Engines {
     private func makeSource(_ engine: Engine, _ system: String) -> any DriverSource {
         if engine.kind == .claudePlan { return ClaudePlan(model: engine.model, effort: engine.effort, system: system, keepsOneReady: system == Prompt.system) }
         return ChatSource(engine: engine, session: session(for: engine.address), key: { [keychain] in keychain.key(for: engine.provider) },
-                          isTrusted: { [weak self] in self?.isTrusted(engine) ?? false }, system: system)
+                          isTrusted: { [weak self] in self?.isTrusted(engine) ?? false }, system: system, spending: spending)
     }
 
     /// Who thinks about hard parts.
