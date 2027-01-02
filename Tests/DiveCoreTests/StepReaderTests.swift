@@ -84,7 +84,7 @@ private func day(_ year: Int, _ month: Int, _ day: Int, _ hour: Int? = nil, _ mi
     /// Whether carrying out the line as it stands would do nothing to the Mac.
     static func isHarmless(_ line: String) -> Bool {
         switch read(line).first ?? nil {
-        case .none, .look, .read, .careful, .say, .aloud("TEXT"), .ask, .done, .ignore, .heard, .learn("NAME"), .type("TEXT"), .open("NAME"), .choose("NAME"), .menu(["MENU", "ITEM"]),
+        case .none, .look, .read, .careful, .say, .aloud("TEXT"), .ask, .hands, .note, .done, .ignore, .heard, .learn("NAME"), .type("TEXT"), .open("NAME"), .choose("NAME"), .menu(["MENU", "ITEM"]),
              .work("PROJECT", "TEXT"), .consult(_, "QUESTION"), .consult(.almanac, "weather CITY, REGION"), .consult(.almanac, "rate AMOUNT FROM TO"), .remember("SUBJECT: FACT"), .paste, .save, .dictate: true
         default: false
         }

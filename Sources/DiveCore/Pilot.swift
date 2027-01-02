@@ -31,7 +31,7 @@ public actor Pilot {
     }
 
     /// Why a plan ended before the request was finished.
-    private enum Turn: Equatable { case look, person, question(String, [String]), over }
+    private enum Turn: Equatable { case look, person, question(String, [String]), hands(String), over }
 
     private let desk: any Desk
     private let source: any DriverSource
@@ -60,8 +60,20 @@ public actor Pilot {
     private var isOver = false
     /// How often it has said too early that it was done, and whether something has to come to an end first.
     private var early = 0, isUnderway = false
-    /// The question that waits for an answer.
-    private var question: (words: String, answers: [String])?
+    /// The question that waits for an answer, and how often the screen has changed during one for the hands without an end to it.
+    private var question: Turn?, tries = 0, isHandled = false
+    /// `longest` is how many looks one conversation has at most.
+    private let longest: Int
+    /// How many looks there were, after how many of them something was done, how many this conversation has had, and what it has noted for
+    /// the next one.
+    private var looks = 0, busy = 0, age = 0, notes: [String] = []
+    /// Since when nothing of an answer has come, whether that is too long, and how many conversations in a row have broken off.
+    private var silence: ContinuousClock.Instant?, isSilent = false, broken = 0
+    /// Every step in words, those since the last look as they were written, and what was done where before.
+    private var done: [String] = [], moves: [String] = [], rounds: [Round] = []
+    /// It went round in circles and was told so, and then it did it again.
+    private var circled: Int?, isLast = false
+    private struct Round { let scene: Scene, moves: [String], texts: [Control] }
     /// What the model has to be told with the next look.
     private var news: [Prompt.Event] = []
     /// Everything that the person has said, for the helpers.
@@ -76,16 +88,16 @@ public actor Pilot {
     private var words: Prompt.Event?
     /// What is noted about it and not told yet, all that was told, and how many searches go on.
     private var noted: [String] = [], known: [String] = [], searches = 0
-    /// The plan that is being carried out. New words cut it short.
-    private var plan: Task<Turn, Error>?
+    /// The steps that are being carried out. New words cut them short.
+    private var steps: Task<Turn, Error>?
     private var waiting: CheckedContinuation<Void, Never>?
 
     public init(desk: any Desk, source: any DriverSource, background: String = Prompt.start(names: []),
                 notice: Duration = .milliseconds(600), patience: Duration = .milliseconds(150), pause: Duration = .seconds(1),
-                ask: @escaping Ask = { _, _, _ in throw DriverError.missing("There is nobody to ask.") },
+                longest: Int = 80, ask: @escaping Ask = { _, _, _ in throw DriverError.missing("There is nobody to ask.") },
                 recall: @escaping Recall = { _, _ in [] },
                 tell: @escaping @Sendable (Event) -> Void) {
-        (self.desk, self.source, self.background) = (desk, source, background)
+        (self.desk, self.source, self.background, self.longest) = (desk, source, background, longest)
         (self.notice, self.patience, self.pause, self.ask, self.recall, self.tell) = (notice, patience, pause, ask, recall, tell)
     }
 
@@ -100,7 +112,7 @@ public actor Pilot {
         clear = nil
         lookUp(words)
         if isMeant { isAtTheRequest = false }
-        plan?.cancel()
+        steps?.cancel()
         wake()
         return true
     }
@@ -161,12 +173,14 @@ public actor Pilot {
 
     private func work() async throws {
         var before: Scene?, idle = 0
-        // Far more than any sensible request needs. It keeps a model that goes round in circles from going on for ever.
-        for number in 1...60 {
+        // Nothing sensible comes near this. It is there for a fault of our own.
+        for number in 1...600 {
             try Task.checkCancellation()
+            looks = number
             tell(.looking(number))
             if !standing.isEmpty { try await waitForTheServer() }
-            let scene = try await see()
+            let scene = try await see(), place = "In front: \(scene.title)"
+            if done.last(where: { $0.hasPrefix("In front: ") }) != place { done.append(place) }
             if page == nil, isAtTheRequest, scene.picture != nil, WholeText.isNeeded(for: said.last ?? "") { isReading = true }
             if scene == before { sayThatNothingChanged() }
             if isReading { await read() }
@@ -178,7 +192,7 @@ public actor Pilot {
             }
             if let words {
                 news.append(words)
-                idle = 0
+                (idle, isLast) = (0, false)
             }
             words = nil
             if isAtTheRequest, let request = said.last, ByName.areSeveral(for: request, in: scene) {
@@ -196,8 +210,24 @@ public actor Pilot {
             noted = []
             if !lines.isEmpty { news.append(.noted(lines)) }
             news += answers + asked.compactMap { if case .consult(_, let question) = $0.question { .asked(question) } else { nil } }
-            answers = []
-            switch try await follow(answer(to: scene), in: scene) {
+            (answers, moves) = ([], [])
+            let turn: Turn
+            do {
+                turn = try await follow(answer(to: scene), in: scene)
+                broken = 0
+            } catch DriverError.failed(let why) {
+                // Nobody has to say it again only because a connection broke off in the middle of the work.
+                guard number > 1, broken < 4 else { throw DriverError.failed(why) }
+                broken += 1
+                beginAgain()
+                try await Task.sleep(for: pause * (1 << broken))
+                continue
+            }
+            // Who only waits for a page has no long work.
+            if !moves.isEmpty { busy += 1 }
+            switch turn {
+            case .look where isLast && words == nil:
+                return tell(.failed("I kept coming back to the same place, so I stopped."))
             case .over:
                 return
             case .look where isUnderway:
@@ -210,7 +240,8 @@ public actor Pilot {
                 await wait(orAnswer: true)
                 idle = 0
             case .look:
-                let isStuck = answers.isEmpty && !news.contains { if case .carriedOut = $0 { true } else { false } }
+                if await goesRound(at: scene) { warn() }
+                let isStuck = answers.isEmpty && !isReading && !news.contains { if case .carriedOut = $0 { true } else { false } }
                 idle = isStuck ? idle + 1 : 0
                 guard idle < 7 else { return tell(.failed("I am not getting any further.")) }
                 // Something may be loading, and whoever sees the same again knows no more than before. Half a minute in all.
@@ -219,9 +250,13 @@ public actor Pilot {
                 await stepBack()
                 news.append(.person)
             case .question(let words, let answers):
-                question = (words, answers)
+                question = .question(words, answers)
                 tell(.asking(words, answers))
                 await wait()
+            case .hands(let what):
+                question = .hands(what)
+                tell(.asking(what, []))
+                await waitForHands(since: scene)
             }
         }
         tell(.failed("This took too many steps, so I stopped."))
@@ -274,11 +309,75 @@ public actor Pilot {
         let plan = isAtTheRequest ? said.last.flatMap { ByName.plan(for: $0, in: scene) } : nil
         clear = plan?.isClear ?? false
         if let plan { return AsyncThrowingStream { $0.yield(plan.steps); $0.finish() } }
+        handOver()
         if driver == nil { driver = try await source.next() }
+        age += 1
         let message = (isIntroduced ? "" : background) + Prompt.look(at: scene, after: news)
         (isIntroduced, news) = (true, [])
         return driver!.look(message, picture: scene.picture?.jpeg)
     }
+
+    // MARK: - What is long
+
+    /// An answer takes half as long again after 150 looks, and so another conversation goes on before that. The last one writes down first
+    /// what has to be known.
+    private func handOver() {
+        guard age >= longest else { return }
+        notes.isEmpty ? news.append(.told(Prompt.handOver)) : beginAgain()
+    }
+
+    /// The next look goes to somebody new, with all that is known.
+    private func beginAgain() {
+        driver?.end()
+        news = [.takenOver(notes: notes, done: done.suffix(60))] + found.suffix(3).map { .answered($0, $1) } + said.map { .said($0) }
+            + news.filter { if case .said = $0 { false } else { true } }
+        (driver, isIntroduced, age, notes) = (nil, false, 0, [])
+    }
+
+    /// Whether it has done the same for the third time on a screen that looks the same. What is written there is compared only from the
+    /// second time on, because reading it takes a moment.
+    private func goesRound(at scene: Scene) async -> Bool {
+        guard !moves.isEmpty else { return false }
+        let same = rounds.filter { $0.moves == moves && $0.scene.looksLike(scene) }, texts = same.isEmpty ? [] : await desk.standing()
+        rounds = rounds.suffix(40) + [Round(scene: scene, moves: moves, texts: texts)]
+        return same.dropFirst().contains { $0.texts == texts }
+    }
+
+    private func warn() {
+        let what = "Three times now you did this on a screen that looks the same: \(moves.joined(separator: "; ")). "
+        // Much later it is about something else.
+        isLast = circled.map { looks - $0 < 40 } ?? false
+        (circled, rounds) = (looks, [])
+        news.append(.told(what + (isLast ? "So this ends here. Write only done, with what is done and what is not."
+            : "It does not work like that. Take another way. When something only takes its time, write nothing but look.")))
+    }
+
+    /// Goes on by itself once the window or the page is another one, and stays so for a moment. What is typed into a field does not count.
+    private func waitForHands(since scene: Scene) async {
+        let names = Self.outline(scene.controls), now = Self.outline(await desk.standing())
+        // They can have been quicker than the question.
+        let before = now.filter(names.contains).count * 2 < names.count ? nil : now
+        let watching = Task {
+            var last: [String]?
+            while true {
+                try await Task.sleep(for: pause * (1 << min(tries, 5)))
+                let now = Self.outline(await desk.standing())
+                if now != before, now == last { break }
+                last = now
+            }
+            try Task.checkCancellation()
+            isHandled = true
+            wake()
+        }
+        await wait()
+        watching.cancel()
+        guard isHandled, words == nil else { return isHandled = false }
+        (isHandled, question, tries) = (false, nil, tries + 1)
+        news.append(.told("The screen has changed, so they have probably done it. Go on from what is there."))
+        tell(.saying("Going on"))
+    }
+
+    private static func outline(_ controls: [Control]) -> [String] { controls.filter { $0.kind != "text" }.map { "\($0.kind) \($0.name)" } }
 
     private func read() async {
         isReading = false
@@ -311,16 +410,25 @@ public actor Pilot {
         if case .carriedOut(let line)? = news.last { line.lowercased().hasPrefix("click") } else { false }
     }
 
-    /// Carries out a plan until it ends, or until the person says something new.
+    /// Carries out the steps until they end, or until the person says something new.
     private func follow(_ answer: AsyncThrowingStream<String, Error>, in scene: Scene) async throws -> Turn {
-        let plan = Task { try await carryOut(answer, in: scene) }
-        self.plan = plan
-        // They came in the moment before there was a plan to cut short.
-        if words != nil { plan.cancel() }
-        defer { self.plan = nil }
+        let steps = Task { try await carryOut(answer, in: scene) }
+        self.steps = steps
+        // They came in the moment before there was anything to cut short.
+        if words != nil { steps.cancel() }
+        let watch = Task {
+            while looks > 1 {
+                try await Task.sleep(for: pause)
+                guard let silence, .now - silence > pause * 60 else { continue }
+                isSilent = true
+                return steps.cancel()
+            }
+        }
+        defer { (self.steps, silence, isSilent) = (nil, nil, false); watch.cancel() }
         do {
-            return try await withTaskCancellationHandler { try await plan.value } onCancel: { plan.cancel() }
+            return try await withTaskCancellationHandler { try await steps.value } onCancel: { steps.cancel() }
         } catch let error where error is CancellationError || error as? DeskError == .stopped {
+            if isSilent, !Task.isCancelled { throw DriverError.failed("The answer broke off. Try again.") }
             guard words != nil, !Task.isCancelled else { throw error }
             return .look
         }
@@ -329,7 +437,10 @@ public actor Pilot {
     /// Reads the plan while it is being written, and carries out each step as soon as it is there.
     private func carryOut(_ answer: AsyncThrowingStream<String, Error>, in scene: Scene) async throws -> Turn {
         var reader = StepReader(), plan = Plan(scene: scene)
+        silence = .now
         for try await piece in answer {
+            silence = nil
+            defer { silence = .now }
             for line in reader.read(piece) {
                 if let turn = try await take(line, of: &plan) { return turn }
             }
@@ -342,6 +453,7 @@ public actor Pilot {
                 plan.typed = text.count
             }
         }
+        silence = nil
         // An answer that was cut off ends like a complete one, and its last line may be half a line.
         try Task.checkCancellation()
         for line in reader.finish() {
@@ -378,6 +490,8 @@ public actor Pilot {
             return .look
         }
         (plan.talk, plan.isEmpty) = (nil, false)
+        // All that is wanted of it now is an honest end.
+        if isLast { if case .done(let text) = step { return end(with: .failed(text)) } else { return nil } }
         if step != .ignore { question = nil }
         switch step {
         // Two cities can be compared, and those answers are there at once.
@@ -394,6 +508,7 @@ public actor Pilot {
         case .read:
             tell(.doing(step.summary(in: plan.scene), careful: false))
             isReading = true
+            moves.append(line.text)
             return .look
         case .careful(let what): plan.careful = what
         case .say(let text): tell(.saying(text))
@@ -401,6 +516,8 @@ public actor Pilot {
         case .learn(let name): tell(.learned(name))
         case .remember(let fact): tell(.remembered(fact, said: said.joined(separator: " ")))
         case .dictate: tell(.dictates)
+        case .note(let text): notes.append(text)
+        case .hands(let what): return .hands(what)
         case .ask(let question, let answers): return .question(question, answers)
         case .done(let text):
             // The model expects its last click to work, but some links are dead.
@@ -422,7 +539,7 @@ public actor Pilot {
         // In the middle of the work it means the words that were heard then, and the work goes on.
         case .ignore where !isAtTheRequest:
             // Somebody else was spoken to, so the question still stands.
-            if let question { return .question(question.words, question.answers) }
+            if let question { return question }
             news.append(.notForYou)
             return .look
         case .ignore: return end(with: .ignored)
@@ -448,6 +565,7 @@ public actor Pilot {
                 before = await now
             }
             plan.careful = nil
+            moves.append(line.text)
             var parts = [step]
             if case .type(let text) = step {
                 let rest = String(text.dropFirst(plan.typed)), body = rest.replacing(#/\n+$/#, with: "")
@@ -459,6 +577,9 @@ public actor Pilot {
             for part in parts { if let turn = try await act(part, as: line.text, in: plan.scene) { return turn } }
             (isSent, standing) = (isCareful, before)
             news.append(.carriedOut(line.text))
+            done.append(Prompt.withoutSecrets(summary))
+            // Whoever only looks around gets no further with it.
+            if step.changes { tries = 0 }
             switch step { case .open, .save: plan.isOutdated = true; default: break }
         }
         return nil
@@ -525,7 +646,7 @@ public actor Pilot {
     /// Until the person says something, or, with `orAnswer`, a helper does. Who compares the weather in two cities needs both answers,
     /// and the second one is there a moment after the first.
     private func wait(orAnswer: Bool = false) async {
-        while words == nil, !(orAnswer && !answers.isEmpty && !asked.contains { $0.question.isSameHelper(as: .consult(.almanac, "")) }), !Task.isCancelled {
+        while words == nil, !isHandled, !(orAnswer && !answers.isEmpty && !asked.contains { $0.question.isSameHelper(as: .consult(.almanac, "")) }), !Task.isCancelled {
             await withTaskCancellationHandler {
                 await withCheckedContinuation { waiting = $0 }
             } onCancel: {
@@ -550,6 +671,14 @@ private extension Step {
         switch self {
         case .click(.control, _, _, _), .choose: true
         default: false
+        }
+    }
+
+    /// Whether something may be different after it, and not only in another place.
+    var changes: Bool {
+        switch self {
+        case .scroll, .window: false
+        default: true
         }
     }
 
