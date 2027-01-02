@@ -1,0 +1,94 @@
+import Testing
+@testable import DiveCore
+
+@Suite struct FocusTests {
+    private static func page(_ address: String, _ title: String = "A page") -> Focus.Place { .init(app: "com.apple.Safari", name: "Safari", title: title, address: address) }
+    private static func app(_ id: String, _ name: String = "App", _ category: String = "") -> Focus.Place { .init(app: id, name: name, category: category) }
+    private static let video = page("https://www.youtube.com/watch?v=secret", "(3) Graphs, lecture 4")
+
+    /// Without a task only the lists count.
+    @Test(arguments: [
+        (video, false), (page("https://m.youtube.com"), false), (page("https://x.com/home"), false), (page("https://store.steampowered.com"), false),
+        (page("https://www.netflix.com"), false), (page("https://www.amazon.com/dp/1"), false), (app("com.apple.TV", "TV"), false), (app("com.hnc.Discord", "Discord"), false),
+        (app("com.valvesoftware.steam", "Steam"), false), (app("org.example.Racer", "Racer", "public.app-category.racing-games"), false),
+        (app("com.apple.Safari.WebApp.1", "Instagram"), false),
+        (page("https://music.youtube.com"), true), (page("https://docs.aws.amazon.com"), true), (page("https://fox.com"), true), (page("https://notyoutube.com"), true),
+        (page("https://www.nytimes.com"), true), (page("https://example.com/?next=youtube.com"), true), (app("com.apple.Music", "Music"), true),
+        (app("com.apple.dt.Xcode", "Xcode", "public.app-category.developer-tools"), true),
+    ])
+    func knowsTheWellKnownOnes(place: Focus.Place, isWork: Bool) {
+        var focus = Focus(at: 0)
+        #expect(focus.see(place, at: 0) == (isWork ? .work : .away))
+    }
+
+    @Test func coversAfterFourSecondsAndGoesBackAfterFive() {
+        var focus = Focus(at: 0)
+        let sights = [100, 103.9, 104, 105.1, 108.9, 109].map { focus.see(Self.video, at: $0) }
+        #expect(sights == [.away, .away, .covered(5), .covered(4), .covered(1), .over])
+        #expect(focus.bringBack() && !focus.bringBack())
+        // Whoever is back in time sees nothing, and the next time it begins again.
+        #expect(focus.see(Self.video, at: 110) == .away && focus.see(Self.page("https://example.com"), at: 113) == .work && focus.see(Self.video, at: 115) == .away)
+        #expect(focus.see(Self.video, at: 119) == .covered(5))
+        // What they go on to by themselves is not covered for what was there before.
+        #expect(focus.see(Self.page("https://reddit.com"), at: 120) == .away && !focus.bringBack())
+        #expect(focus.summary(at: 52 * 60) == "Focused for 52 minutes, brought back 1 time")
+    }
+
+    @Test func asksOnceForEachPage() {
+        var focus = Focus(task: "my algorithms class.", at: 0)
+        #expect(focus.wayBack == "Back to your algorithms class")
+        #expect(focus.see(Self.video, at: 0) == .ask && focus.see(Self.video, at: 9) == .away)
+        #expect(focus.question(about: Self.video) == "Task: my algorithms class\nSite: youtube.com\nTitle: (3) Graphs, lecture 4")
+        focus.take("Yes.", about: Self.video)
+        // A new message in the title is no new page.
+        #expect(focus.see(Self.page("https://youtube.com", "(4) Graphs, lecture 4"), at: 10) == .work)
+        let feed = Self.page("https://youtube.com", "Cats"), other = Self.page("https://example.com", "Graphs")
+        #expect(focus.see(feed, at: 11) == .ask)
+        focus.take("no", about: feed)
+        #expect(focus.see(feed, at: 15) == .covered(5) && focus.see(other, at: 16) == .ask)
+        focus.take("no", about: other)
+        #expect(focus.see(other, at: 20) == .covered(5))
+        // Apps that nobody knows, and servers on this Mac, are never asked about.
+        for place in [Self.app("org.example.Tool"), Self.page("http://localhost:3000"), Self.page("http://127.0.0.1")] { #expect(focus.see(place, at: 21) == .work) }
+        #expect(focus.see(Self.app("com.valvesoftware.steam", "Steam"), at: 30) == .ask)
+    }
+
+    @Test(arguments: [nil, "", "maybe", "Yes, because the title says so", "yes no"]) func theListsDecideWithoutAnAnswer(answer: String?) {
+        var focus = Focus(task: "essay", at: 0)
+        let other = Self.page("https://example.com")
+        _ = focus.see(other, at: 0)
+        focus.take(answer, about: other)
+        #expect(focus.see(other, at: 5) == .work)
+        _ = focus.see(Self.video, at: 6)
+        focus.take(answer, about: Self.video)
+        #expect(focus.see(Self.video, at: 10) == .covered(5))
+        // On the next visit somebody may know it.
+        #expect(focus.see(other, at: 11) == .ask && focus.see(Self.video, at: 12) == .ask)
+    }
+
+    @Test func whatIsNeededOnceStaysWork() {
+        var focus = Focus(task: "essay", at: 0)
+        _ = focus.see(Self.video, at: 0)
+        focus.allow(Self.video)
+        #expect(focus.see(Self.page("https://m.youtube.com", "Something else"), at: 9) == .work)
+        #expect(focus.see(Self.page("https://reddit.com"), at: 9) == .ask)
+    }
+
+    @Test(arguments: ["app.cleardive.ClearDive", "dev.vihuynh72.downstroke", "com.apple.finder", "com.apple.systempreferences", "com.apple.loginwindow"])
+    func someAreLeftAlone(id: String) {
+        var focus = Focus(task: "essay", at: 0)
+        #expect(!Focus.looks(at: id) && [0, 10, 20].allSatisfy { focus.see(Self.app(id, "Discord"), at: $0) == .none })
+    }
+
+    @Test func saysHowItWent() {
+        let focus = Focus(at: 100)
+        #expect([130, 160, 3700, 7900].map { focus.summary(at: $0) } == ["Focused for less than a minute", "Focused for 1 minute", "Focused for 1 hour", "Focused for 2 hours and 10 minutes"])
+        #expect(focus.wayBack == "Back to work" && Self.video.words == "You are on YouTube" && Self.app("a", "Steam").words == "You are in Steam")
+    }
+
+    @Test func findsTheTabAgain() {
+        let tabs = ["Essay", "", "Essay plan - Google Docs", "(2) Inbox"]
+        #expect(Focus.tab(of: "Essay plan - Google Docs - Google Chrome", among: tabs) == 2)
+        #expect(Focus.tab(of: "(1) Inbox", among: tabs) == 3 && Focus.tab(of: "YouTube", among: tabs) == nil)
+    }
+}
