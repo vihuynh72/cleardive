@@ -155,6 +155,7 @@ private final class PretendModel: DriverSource, Driver {
     private(set) var conversation: Conversation!
     private var engines: PretendEngines!
     var model: String { engines.chosen.name }
+    var spending: Spending { engines.spending }
     /// Whether the model may see the screen.
     var maySee: Bool { get { engines.maySee } set { engines.maySee = newValue } }
     private var desk: PretendDesk!, escape: (@MainActor () -> Void)?
@@ -357,6 +358,12 @@ private final class PretendModel: DriverSource, Driver {
         stage.conversation.type()
         stage.conversation.take(typed: "zoom in")
         #expect(await stage.soon { stage.notch.state == .command("⌘=") })
+    }
+
+    @Test func saysOnceWhatTheKeysCost() async {
+        let stage = Stage(click)
+        for dollars in [7.0, 1, 1] { stage.spending.add((dollars, true)) }
+        #expect(await stage.soon { stage.notch.state == .did("Your keys have cost $8.00 of $10 this month") })
     }
 
     @Test func focusNeedsNoAI() async {

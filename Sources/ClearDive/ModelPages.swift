@@ -38,7 +38,7 @@ extension Drawer {
     }
 
     private func look(at provider: Provider, _ key: String) {
-        let new = Newcomer(Scout(provider: provider, key: key.isEmpty ? nil : key, session: engines.session(for: provider.address)))
+        let new = Newcomer(Scout(provider: provider, key: key.isEmpty ? nil : key, session: engines.session(for: provider.address), spending: engines.spending))
         (newcomer, unclear) = (new, "")
         show(.newcomers)
         Task {

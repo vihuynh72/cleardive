@@ -81,7 +81,7 @@ What you dictate stays on your Mac. The corrections are made by the model that c
 You choose the model in the menu, or you just say it: "switch to Haiku", "use Opus". The next request goes to the new one.
 
 - **Your Claude plan:** Sonnet 5.6 to start with, or Sonnet 5.5, Haiku 5.5, Opus 5.6 or Fable 5.2.
-- **With a key:** the same models through the Claude API, three from OpenAI, and nearly everything that the providers below have. These cost what the provider asks.
+- **With a key:** the same models through the Claude API, three from OpenAI, and nearly everything that the providers below have. These cost what the provider asks, all keys together $10 a month at most: then the work stops before the next question. A click on "This month" changes that, to $50 at the very most. The answer that reaches the cap can go a little beyond it, and "about" stands before a sum that holds a guess.
 - **On this Mac:** what Ollama and LM Studio have, as long as it can see pictures.
 
 To plug in your own:

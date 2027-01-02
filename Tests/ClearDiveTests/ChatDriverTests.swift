@@ -84,7 +84,7 @@ final class PretendServer: URLProtocol {
         let forClaude: [String: Any] = ["max_tokens": 16_000, "messages": [talk[0], marked, talk[2]],
                                         "system": [["type": "text", "text": Prompt.system, "cache_control": cached]]]
         for (engine, url, own) in [
-            (luna, "https://api.openai.com/v1/chat/completions", ["reasoning_effort": "none", "store": false]),
+            (luna, "https://api.openai.com/v1/chat/completions", ["reasoning_effort": "none", "store": false, "stream_options": ["include_usage": true]]),
             (elsewhere, "https://api.example.com/v1/chat/completions", [:]),
             (claude[0], "https://api.anthropic.com/v1/messages", ["output_config": ["effort": "low"]]),
             (claude[1], "https://api.anthropic.com/v1/messages", ["thinking": ["type": "between_tools"]]),

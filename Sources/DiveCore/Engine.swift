@@ -19,10 +19,12 @@ public struct Engine: Codable, Equatable, Sendable {
     public let effort: String?
     /// All the levels that it has, and whether it takes no pictures. Nil where nobody knows.
     public let efforts: [String]?, isBlind: Bool?
+    /// What it costs there, and what OpenRouter calls it.
+    public let prices: [Price]?, listed: String?
 
-    public init(name: String, kind: Kind, address: URL, model: String, effort: String? = nil, efforts: [String]? = nil, isBlind: Bool? = nil) {
+    public init(name: String, kind: Kind, address: URL, model: String, effort: String? = nil, efforts: [String]? = nil, isBlind: Bool? = nil, prices: [Price]? = nil, listed: String? = nil) {
         (self.name, self.kind, self.address, self.model, self.effort) = (name, kind, address, model, effort)
-        (self.efforts, self.isBlind) = (efforts, isBlind)
+        (self.efforts, self.isBlind, self.prices, self.listed) = (efforts, isBlind, prices, listed)
     }
 
     /// The first one is the default. Those with an effort always think, and at a low one only a little.

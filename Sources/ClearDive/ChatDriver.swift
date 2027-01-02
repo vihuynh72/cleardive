@@ -4,13 +4,13 @@ import Synchronization
 
 /// Starts conversations with the Claude API, OpenAI, Ollama and any other server that speaks OpenAI's chat completions.
 final class ChatSource: DriverSource {
-    private let engine: Engine, session: URLSession, key: @Sendable () -> String?, isTrusted: @Sendable () -> Bool, system: String
+    private let engine: Engine, session: URLSession, key: @Sendable () -> String?, isTrusted: @Sendable () -> Bool, system: String, spending: Spending?
     private let lastWarmUp = Mutex<ContinuousClock.Instant?>(nil)
 
     /// The key is read for each conversation, so that a new one counts at once. `isTrusted` is the person's word that a
     /// server elsewhere may see the screen. It is asked for with each picture, because they can take it back at any time.
-    init(engine: Engine, session: URLSession, key: @escaping @Sendable () -> String?, isTrusted: @escaping @Sendable () -> Bool, system: String = Prompt.system) {
-        (self.engine, self.session, self.key, self.isTrusted, self.system) = (engine, session, key, isTrusted, system)
+    init(engine: Engine, session: URLSession, key: @escaping @Sendable () -> String?, isTrusted: @escaping @Sendable () -> Bool, system: String = Prompt.system, spending: Spending? = nil) {
+        (self.engine, self.session, self.key, self.isTrusted, self.system, self.spending) = (engine, session, key, isTrusted, system, spending)
     }
 
     func warmUp() async {
@@ -34,7 +34,7 @@ final class ChatSource: DriverSource {
     func next() async throws -> any Driver {
         let key = key()
         guard key != nil || engine.kind == .server else { throw engine.missingKey }
-        return ChatDriver(engine, key, session, isTrusted, system)
+        return ChatDriver(engine, key, session, isTrusted, system, spending)
     }
 }
 
@@ -43,12 +43,13 @@ final class ChatDriver: Driver {
     /// The server said no, or its answer ended for another reason than being whole.
     private enum Trouble: Error { case refused(HTTPURLResponse), cutOff(String?) }
 
-    private let engine: Engine, key: String?, session: URLSession, isTrusted: @Sendable () -> Bool, system: String
+    private let engine: Engine, key: String?, session: URLSession, isTrusted: @Sendable () -> Bool, system: String, spending: Spending?
     /// What was said so far, without pictures, and what has come of the newest answer.
     private let talk = Mutex<(messages: [[String: Any]], answer: String, work: Task<Void, Never>?)>(([], "", nil))
 
-    init(_ engine: Engine, _ key: String?, _ session: URLSession, _ isTrusted: @escaping @Sendable () -> Bool = { false }, _ system: String = Prompt.system) {
+    init(_ engine: Engine, _ key: String?, _ session: URLSession, _ isTrusted: @escaping @Sendable () -> Bool = { false }, _ system: String = Prompt.system, _ spending: Spending? = nil) {
         (self.engine, self.key, self.session, self.isTrusted, self.system) = (engine, key, session, isTrusted, system)
+        self.spending = engine.isFree ? nil : spending
     }
 
     func look(_ message: String, picture: Data?) -> AsyncThrowingStream<String, Error> {
@@ -69,6 +70,7 @@ final class ChatDriver: Driver {
             talk.answer = ""
             let work = Task {
                 do {
+                    try spending?.check()
                     try await answer(request) { piece in
                         // What comes after a cancel does not count any more, not in the conversation either.
                         self.talk.withLock { if !Task.isCancelled { $0.answer += piece } }
@@ -122,6 +124,8 @@ final class ChatDriver: Driver {
         } else if engine.seller == "Together", engine.effort == "none" { body["reasoning"] = ["enabled": false] } else { body["reasoning_effort"] = engine.effort }
         // Left out it means yes for some accounts, and OpenAI would keep the pictures of the screen.
         if engine.kind == .openAI { body["store"] = false }
+        // The others that are known say what was used unasked.
+        if ["OpenAI", "Google Gemini", "xAI", "DeepSeek", "Moonshot", "Cerebras"].contains(engine.seller) { body["stream_options"] = ["include_usage": true] }
         return body
     }
 
@@ -139,7 +143,10 @@ final class ChatDriver: Driver {
     private func read(_ request: URLRequest, _ say: (String) -> Void) async throws {
         let (bytes, response) = try await session.bytes(for: request, delegate: NoDetours()), head = response as! HTTPURLResponse
         guard head.statusCode == 200 else { throw Trouble.refused(head) }
-        var line: [UInt8] = [], end: String?
+        var line: [UInt8] = [], end: String?, usage: [String: Any] = [:], length = 0
+        // What an answer that was cut off has used costs too. At least three letters make a token, and a picture is a few thousand.
+        let size = talk.withLock { $0.messages.reduce(system.utf8.count) { $0 + (($1["content"] as? String)?.utf8.count ?? 0) } } / 3 + 3000
+        defer { spending?.add(engine.cost(of: usage, least: (size, length / 3), isWhole: end != nil)) }
         for try await byte in bytes {
             guard byte == UInt8(ascii: "\n") else { line.append(byte); continue }
             defer { line = [] }
@@ -149,6 +156,9 @@ final class ChatDriver: Driver {
             // The piece is in the first of the choices. The Claude API has it at the top, and Ollama calls it a message.
             let choice = (event["choices"] as? [[String: Any]])?.first
             let piece = ((choice ?? event)["delta"] ?? event["message"]) as? [String: Any]
+            // Claude tells what went in when it begins, and Groq puts it into a box of its own.
+            for box in [event, event["message"], choice, event["x_groq"]] { usage.merge((box as? [String: Any])?["usage"] as? [String: Any] ?? [:]) { $1 is NSNull ? $0 : $1 } }
+            length += ["content", "text", "thinking", "reasoning", "reasoning_content"].reduce(0) { $0 + ((piece?[$1] as? String)?.utf8.count ?? 0) }
             let content = piece?["text"] ?? piece?["content"]
             // Mistral sends a list of parts while it thinks, and only those with a text are the answer.
             if let text = content as? String ?? (content as? [[String: Any]])?.compactMap({ $0["text"] as? String }).joined(), !text.isEmpty { say(text) }
