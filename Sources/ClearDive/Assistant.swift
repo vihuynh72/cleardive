@@ -25,7 +25,7 @@ final class Assistant {
 
     private let desk: any WorkingDesk
     private let names: () -> [String], work: () -> [String], model: () -> String, tip: () -> String, status: () -> String
-    private let source: () -> any DriverSource, adviser: () -> (any DriverSource)?, team: () -> Team, finder: () -> Finder?, agenda: () -> Agenda?
+    private let source: () -> any DriverSource, team: () -> Team, finder: () -> Finder?, agenda: () -> Agenda?
     private let about: AboutMe, advice = Advice(), recall: Recall?, mayKnow: () -> Bool
     private let show: (NotchState) -> Void
     private let log: WorkLog
@@ -48,18 +48,18 @@ final class Assistant {
     private var earlier: [(time: Date, what: String, end: String)] = []
 
     /// `source` is asked for every request, so that a switch to another model counts from the next one on, and so are its name in
-    /// `model`, `adviser`, `team`, `finder` and `agenda`. `names` are those of the apps, `status` is how this Mac is doing, and `work` how the work stands
+    /// `model`, `team`, `finder` and `agenda`. `names` are those of the apps, `status` is how this Mac is doing, and `work` how the work stands
     /// that goes on by itself.
     /// `tip` stands below the title of a request until there is more to say. Notes and earlier answers can say more than the screen,
     /// so `mayKnow` is false for a model that may not see that.
     init(desk: any WorkingDesk, log: WorkLog = WorkLog(), vocabulary: Words = Words(), names: @escaping () -> [String],
          work: @escaping () -> [String] = { [] }, status: @escaping () -> String = { "" }, model: @escaping () -> String = { "" }, tip: @escaping () -> String = { "" },
-         source: @escaping () -> any DriverSource, adviser: @escaping () -> (any DriverSource)? = { nil }, team: @escaping () -> Team = { Team() },
+         source: @escaping () -> any DriverSource, team: @escaping () -> Team = { Team() },
          finder: @escaping () -> Finder? = { nil }, agenda: @escaping () -> Agenda? = { nil }, about: AboutMe = AboutMe(),
          recall: Recall? = nil, mayKnow: @escaping () -> Bool = { true }, show: @escaping (NotchState) -> Void) {
         (self.desk, self.log, self.vocabulary) = (desk, log, vocabulary)
         (self.names, self.work, self.status, self.model, self.tip) = (names, work, status, model, tip)
-        (self.source, self.adviser, self.team, self.finder, self.agenda, self.about, self.show) = (source, adviser, team, finder, agenda, about, show)
+        (self.source, self.team, self.finder, self.agenda, self.about, self.show) = (source, team, finder, agenda, about, show)
         (self.recall, self.mayKnow) = (recall, mayKnow)
     }
 
@@ -167,9 +167,9 @@ final class Assistant {
     func handOver() { job?.commentary?.handsOver = true }
 
     private func start(on heard: Heard) -> Job {
-        let (events, tell) = AsyncStream<Pilot.Event>.makeStream(), adviser = adviser(), team = team(), finder = finder()
+        let (events, tell) = AsyncStream<Pilot.Event>.makeStream(), team = team(), finder = finder()
         let ask: Pilot.Ask = { [advice] helper, question, picture in
-            if helper == .thinker { return try await advice.answer(question, picture, from: adviser) }
+            if case .thinker(let effort) = helper { return try await advice.answer(question, picture, from: team.advisers[effort], effort: effort) }
             guard helper == .almanac || finder != nil else { throw DriverError.missing("There is nobody who could look it up.") }
             let answer = try await helper == .almanac ? Almanac().answer(question) : finder!.answer(question)
             return AsyncThrowingStream { $0.yield(answer); $0.finish() }

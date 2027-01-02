@@ -270,7 +270,7 @@ final class MacDesk: WorkingDesk {
         case .aloud(let text): try recite(text)
         case .remind(let text, let time, let list): try await remind(text, time, list)
         // Those are words for the person, which the loop passes on itself.
-        case .careful, .look, .read, .say, .ask, .hands, .note, .done, .ignore, .heard, .learn, .remember, .consult, .dictate: break
+        case .careful, .look, .read, .say, .ask, .hands, .level, .note, .done, .ignore, .heard, .learn, .remember, .consult, .dictate: break
         }
     }
 

@@ -17,13 +17,13 @@ extension Step {
         case .work(let project, let wish): wish.lowercased() == "stop" ? "Stopping the work on \(project)" : "Starting to work on \(project)"
         case .remind: "Setting a reminder"
         case .aloud: "Reading aloud"
-        case .consult(.thinker, _): "Thinking it through"
+        case .consult(.thinker, _): Self.thinking
         case .consult(.finder, let question): "Looking up: \(Self.short(question))"
         case .consult(.almanac, let question): question.hasPrefix("rate") ? "Checking the rate" : "Checking the weather"
         case .paste(let text): "Putting in \(Self.short(text?.words ?? ""))"
         case .save(let name, _): "Opening \(name)"
         case .read: "Reading the page"
-        case .careful, .look, .say, .ask, .hands, .note, .done, .ignore, .heard, .learn, .remember, .dictate: ""
+        case .careful, .look, .say, .ask, .hands, .level, .note, .done, .ignore, .heard, .learn, .remember, .dictate: ""
         }
     }
 
@@ -48,8 +48,8 @@ extension Step {
     }
 
     /// What a helper does once it knows the way.
-    static let writing = "Writing it"
+    static let writing = "Writing it", thinking = "Thinking it through"
 
     /// Whether it is what a helper does. That can take a minute, and nothing else may happen meanwhile.
-    static func asksAHelper(_ summary: String) -> Bool { ["Thinking it through", writing, "Checking the rate", "Checking the weather"].contains(summary) || summary.hasPrefix("Looking up: ") }
+    static func asksAHelper(_ summary: String) -> Bool { [thinking, writing, "Checking the rate", "Checking the weather"].contains(summary) || summary.hasPrefix("Looking up: ") }
 }

@@ -78,7 +78,7 @@ class Engines {
     }
 
     /// For questions that take thought while the chosen one goes on with the work.
-    func makeAdviser() -> (any DriverSource)? { makeThinker(effort: "medium") }
+    func makeAdviser(effort: Effort = .medium) -> (any DriverSource)? { makeThinker(effort: effort.rawValue) }
 
     /// Looks things up for the chosen one. It goes to Claude, whatever is chosen, and only on the plan.
     func makeFinder() -> Finder? { chosen.kind == .claudePlan ? finder : nil }

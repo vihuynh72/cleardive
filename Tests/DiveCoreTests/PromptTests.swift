@@ -20,11 +20,11 @@ import Testing
 
     @Test func teachesOnlyWhatCanBeRead() {
         let examples = Prompt.system.split(separator: "\n").filter { $0.contains("\t") }.map(String.init)
-        #expect(examples.count == 32)
+        #expect(examples.count == 33)
         for var example in examples {
             // The table has nothing in it that could be carried out as it stands, because small models copy examples.
             #expect(StepReaderTests.isHarmless(String(example)), "\(example)")
-            for (sign, meant) in [("#N", "#12"), ("X,Y", "10,20"), (" N", " 3"), ("KEYS", "cmd+t"), ("PLACE", "left"), ("DATE TIME", "2027-03-04 09:00")] {
+            for (sign, meant) in [("#N", "#12"), ("X,Y", "10,20"), (" N", " 3"), ("KEYS", "cmd+t"), ("PLACE", "left"), ("LEVEL", "hard"), ("DATE TIME", "2027-03-04 09:00")] {
                 example.replace(sign, with: meant)
             }
             var reader = StepReader()
