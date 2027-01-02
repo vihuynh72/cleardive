@@ -40,7 +40,7 @@ import Testing
         #expect(AppDelegate.icon?.size == CGSize(width: 18, height: 18) && AppDelegate.icon?.isTemplate == true)
         #expect(names.isEmpty && drawer.act(named: "Model") == nil)
         drawer.open()
-        #expect(names == ["Today", "Jobs", "-", "Keep listening", "Model", "Voice", "About me", "Permissions", "-", "What you can say", "Quit Clear Dive"])
+        #expect(names == ["Today", "Jobs", "-", "Focus", "Keep listening", "Model", "Voice", "About me", "Permissions", "-", "What you can say", "Quit Clear Dive"])
         #expect(["Today", "Jobs", "Model", "About me", "Permissions"].map(value) == ["nothing yet", "none", "Sonnet 5.6", "0 facts", "all on"])
         // The notch stays open under it, wherever the pointer is.
         #expect(notch.state == .peek)
@@ -54,6 +54,9 @@ import Testing
         }
         drawer.open()
         #expect(names.first == "Today")
+        #expect(value("Focus") == "off")
+        drawer.acts.isFocused = { true }
+        #expect(value("Focus") == "on" && drawer.act(named: "focus") == nil && drawer.act(named: "turn off focus") != nil)
         say("Permissions")
         #expect(called == ["set up"] && !drawer.isOpen && notch.state == .asleep)
     }
