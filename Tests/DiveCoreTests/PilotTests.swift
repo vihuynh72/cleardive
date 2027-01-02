@@ -760,8 +760,8 @@ private final class ScriptedModel: DriverSource, Driver {
     private let all = Mutex<[Pilot.Event]>([])
     private var events: [Pilot.Event] { all.withLock { $0 } }
 
-    private func pilot(_ desk: PretendDesk, _ model: ScriptedModel, longest: Int = 1000) -> Pilot {
-        Pilot(desk: desk, source: model, background: "Now: today\n", notice: .milliseconds(5), pause: .milliseconds(20), longest: longest) { [self] event in all.withLock { $0.append(event) } }
+    private func pilot(_ desk: PretendDesk, _ model: ScriptedModel, _ team: Team = Team(), longest: Int = 1000) -> Pilot {
+        Pilot(desk: desk, source: model, background: "Now: today\n", notice: .milliseconds(5), pause: .milliseconds(20), team: team, longest: longest) { [self] event in all.withLock { $0.append(event) } }
     }
 
     private func script(_ answers: [String], thinking: Duration = .zero) -> ScriptedModel {
@@ -820,6 +820,37 @@ private final class ScriptedModel: DriverSource, Driver {
         #expect(events.last == .failed("It broke off."))
     }
 
+    @Test(arguments: ["Production saved. Preview still needs it.", "Listed 7 places; two unchecked.", "Deployed. Key untested.", "Saved, not confirmed", "All in except for two", "Three remaining"])
+    func whatIsLeftIsNotDone(end: String) async {
+        #expect(Early(end, for: "change it everywhere") == .left && Early(end, for: "how many are there?") == nil)
+        let model = script(["click #1\ndone \(end)", "click #2\ndone All of it is in"])
+        await pilot(PretendDesk(), model).run("change it everywhere")
+        #expect(events.last == .finished("All of it is in") && model.last.contains("You say yourself that something is left."))
+    }
+
+    /// Whoever had to confirm it might order a second time.
+    @Test func whatWasSentMayStayUnconfirmed() async {
+        let model = script(["careful Ordering\nclick #1\ndone Ordered, not confirmed yet"])
+        await pilot(PretendDesk(), model).run("place the order")
+        #expect(events.last == .finished("Ordered, not confirmed yet"))
+    }
+
+    /// What somebody else finds missing is done, and whoever says nothing or always no does not hold it up.
+    @Test(arguments: [(["missing: the test", "finished"], 2), (["finished"], 1), ([], 1), (["missing: a", "missing: b", "missing: c", "missing: d"], 4)])
+    func somebodyElseChecks(answers: [String], asked: Int) async {
+        let judge = script(answers), model = script(Array(repeating: "click #1\nlook", count: 7) + ["done Deployed", "done Tested", "done Tested", "done Tested"])
+        await pilot(PretendDesk(), model, Team(judge: judge)).run("deploy it and test it")
+        #expect(model.asked.withLock { $0.count } == asked + 7 && events.last == .finished(asked == 1 ? "Deployed" : "Tested"))
+        #expect(asked == 1 || model.asked.withLock { $0[8] }.contains("Reason: Somebody else has checked that. missing: "))
+        #expect(judge.last.contains("The person said: deploy it and test it") && judge.last.contains("It says at the end: "))
+    }
+
+    @Test func aCheckThatHangsCountsAsGood() async {
+        let judge = ScriptedModel("missing: all", thinking: .seconds(60)), start = ContinuousClock.now
+        await pilot(PretendDesk(), script(Array(repeating: "click #1\nlook", count: 7) + ["done Deployed"]), Team(judge: judge)).run("deploy it")
+        #expect(events.last == .finished("Deployed") && .now - start < .seconds(20))
+    }
+
     /// The person touches the key and says nothing.
     @Test func goesOnWhenTheHandsAreDone() async {
         let desk = PretendDesk(), model = script(["hands Put your finger on the key", "click #3\ndone Signed in"])
@@ -838,16 +869,17 @@ private final class ScriptedModel: DriverSource, Driver {
         #expect(model.last.hasSuffix("The person said: never mind") && events.last == .finished("Left it"))
     }
 
-    /// In a circle, in the hands of the person, and while another conversation takes over.
-    @Test(arguments: 0..<3) func aStopEndsAllOfIt(moment: Int) async throws {
-        let desk = PretendDesk(isFrozen: moment == 0)
-        let model = script([Array(repeating: "key cmd+c\nlook", count: 50), ["hands Sign in"], Array(repeating: "click #1\nlook", count: 4) + ["note Four"]][moment], thinking: .milliseconds(30))
-        let longest = [1000, 1000, 4][moment]
-        let pilot = pilot(desk, model, longest: longest), work = Task { await pilot.run("pay all of them") }
+    /// In a circle, in the hands of the person, while somebody checks, and while another conversation takes over.
+    @Test(arguments: 0..<4) func aStopEndsAllOfIt(moment: Int) async throws {
+        let slow = ScriptedModel("finished", thinking: .seconds(60)), desk = PretendDesk(isFrozen: moment == 0)
+        let model = script([Array(repeating: "key cmd+c\nlook", count: 50), ["hands Sign in"], Array(repeating: "click #1\nlook", count: 7) + ["done Ok"], Array(repeating: "click #1\nlook", count: 4) + ["note Four"]][moment], thinking: .milliseconds(30))
+        let team = [Team(), Team(), Team(judge: slow), Team()][moment]
+        let pilot = pilot(desk, model, team, longest: moment == 3 ? 4 : 1000), work = Task { await pilot.run("pay all of them") }
         try await soon {
             switch moment {
             case 0: model.last.contains("Three times now")
             case 1: events.contains(.asking("Sign in", []))
+            case 2: slow.asked.withLock { $0.count } == 1
             default: model.last.contains("This conversation ends")
             }
         }

@@ -155,7 +155,7 @@ final class Conversation {
                               model: { engines.chosen.name }, tip: { [weak self] in self?.tip ?? "" }, source: {
             mac.showsScreen = engines.maySeeScreen
             return engines.source
-        }, adviser: { engines.makeAdviser() }, finder: { engines.makeFinder() }, agenda: { engines.makeAgenda() }, about: parts.about,
+        }, adviser: { engines.makeAdviser() }, team: { Team.standingBy(engines) }, finder: { engines.makeFinder() }, agenda: { engines.makeAgenda() }, about: parts.about,
         recall: parts.recall, mayKnow: { engines.maySeeScreen }) { [weak self] in
             if let self, .now < readsUntil, $0.isUnderway { return }
             self?.show($0)
