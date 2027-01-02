@@ -255,6 +255,8 @@ actor Listener {
     private static let leadIn = SpeechTurns.sampleRate * 36 / 100
     /// How often it glances at the words while somebody speaks.
     private static let glance = SpeechTurns.sampleRate * 16 / 100
+    /// Each time it goes through the whole sentence, so after this much it looks half as often. Hardly any command is that long.
+    private static let longCommand = SpeechTurns.sampleRate * 4
     /// The same while it is asleep, and how much it remembers then. The phrase takes less than a second.
     private static let drowsy = SpeechTurns.sampleRate * 40 / 100, memory = SpeechTurns.sampleRate * 24 / 10
 
@@ -356,7 +358,8 @@ actor Listener {
             // The voice is back, so what was read is not all.
             if turns.sameWords < 1 { (sentence.heard, sentence.isComplete) = (nil, false) }
             let new = sentence.sound[sentence.start...]
-            guard new.count >= Self.leadIn, sentence.sound.count - sentence.glanced >= Self.glance else { return }
+            let isLong = new.count - sentence.woken >= Self.longCommand
+            guard new.count >= Self.leadIn, sentence.sound.count - sentence.glanced >= Self.glance * (isLong ? 2 : 1) else { return }
             sentence.glanced = sentence.sound.count
             // Only the first part of a sentence has the phrase in it.
             let seen = try await asked(Heard(text: parts.ears.glance(Array(new)), other: ""), isWoken: sentence.woken > 0 && sentence.start == 0)
