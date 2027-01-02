@@ -22,14 +22,15 @@ public struct Focus: Sendable {
         }
 
         /// A site that was put into the Dock is an app that has its name.
-        var isDistracting: Bool { site != nil || host.isEmpty && (isGame || app == "com.apple.TV" || Focus.sites.values.contains(name)) }
+        public var isDistracting: Bool { site != nil || host.isEmpty && (isGame || app == "com.apple.TV" || Focus.sites.values.contains(name)) }
         /// A server on this Mac or in the house is no site that anybody could know.
         var isUnknownSite: Bool { site == nil && host.contains(where: \.isLetter) && host.contains(".") && !host.hasSuffix(".local") }
         /// What "I need this" is about.
         var key: String { site?.key ?? (host.isEmpty ? app : host) }
         /// Without numbers, because some titles count messages or seconds.
         var page: String { key + " " + title.filter(\.isLetter) }
-        public var words: String { host.isEmpty ? "You are in \(name)" : "You are on \(site?.value ?? host)" }
+        public var label: String { host.isEmpty ? name : site?.value ?? host }
+        public var words: String { "You are \(host.isEmpty ? "in" : "on") \(label)" }
     }
 
     public enum Sight: Equatable, Sendable {
@@ -45,25 +46,34 @@ public struct Focus: Sendable {
         case over
     }
 
-    public let task: String
+    public private(set) var task = ""
     private let began: Double
+    /// Whether anything was seen yet, and whether any of it was work. Before that there is nothing to go back to.
+    private var hasBegun = false
+    public private(set) var hasWorked = false
     private var returns = 0
     private var left: Double?, covered: (key: String, since: Double)?
     private var allowed: Set<String> = [], answers: [String: Bool] = [:]
     /// The page that was seen last, and how far the question about it has come.
     private var page = "", isAsked = false, isSilent = false
 
-    public init(task: String = "", at now: Double) { (self.task, began) = (task.trimmingCharacters(in: CharacterSet(charactersIn: ".,!? \n")), now) }
+    public init(at now: Double) { began = now }
+
+    /// The time and what was allowed stay. Whether a page belongs to it has to be asked again.
+    public mutating func aim(at task: String) { (self.task, answers, page) = (task, [:], "") }
 
     public mutating func see(_ place: Place?, at now: Double) -> Sight {
         guard let place, Self.looks(at: place.app) else {
-            (left, covered) = (nil, nil)
+            (left, covered, hasBegun) = (nil, nil, hasBegun || place != nil)
             return .none
         }
+        // What they have in front when they switch it on is their work, whatever it is.
+        if !hasBegun, !place.isDistracting { allowed.insert(place.key) }
+        hasBegun = true
         if place.page != page { (page, isAsked, isSilent) = (place.page, false, false) }
         let isWork = isWork(place)
         if isWork == true {
-            (left, covered) = (nil, nil)
+            (left, covered, hasWorked) = (nil, nil, true)
             return .work
         }
         if let covered, covered.key == place.key {
@@ -77,7 +87,8 @@ public struct Focus: Sendable {
             defer { isAsked = true }
             return isAsked ? .away : .ask
         }
-        guard now - left! >= 4 else { return .away }
+        // Whoever begins at a distraction gets a minute to get to their work.
+        guard now - left! >= 4, hasWorked || now - began >= 60 else { return .away }
         covered = (place.key, now)
         return .covered(5)
     }
@@ -115,12 +126,20 @@ public struct Focus: Sendable {
 
     /// The task as the app says it: "my essay" is "your essay".
     public static func yours(_ task: String) -> String { task.replacing(#/(?i)\bmy\b/#, with: "your") }
-    public var wayBack: String { "Back to \(task.isEmpty ? "work" : Self.yours(task))" }
+    public var wayBack: String { !hasWorked ? "Open what you want to work on" : "Back to \(task.isEmpty ? "work" : Self.yours(task))" }
+    public var words: String { task.isEmpty ? "Focus is on" : "Focus: \(Self.yours(task))" }
 
+    /// What for, and since when, for the menu.
+    public func standing(at now: Double) -> String {
+        let minutes = Int(now - began) / 60
+        return [task.isEmpty ? nil : Self.yours(task), minutes == 0 ? nil : minutes < 60 ? "\(minutes) min" : NotchCopy.clock(now - began)].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    /// Empty in the first minute, when there is nothing to tell.
     public func summary(at now: Double) -> String {
         func count(_ number: Int, _ unit: String) -> String? { number == 0 ? nil : "\(number) \(unit)\(number == 1 ? "" : "s")" }
         let minutes = Int(now - began) / 60, time = [count(minutes / 60, "hour"), count(minutes % 60, "minute")].compactMap { $0 }.joined(separator: " and ")
-        return "Focused for \(time.isEmpty ? "less than a minute" : time)" + (count(returns, "time").map { ", brought back \($0)" } ?? "")
+        return time.isEmpty ? "" : time + (returns == 0 ? "" : ", brought back \(returns == 1 ? "once" : "\(returns) times")")
     }
 
     /// Never the whole address, nor anything that stands on the page.
@@ -184,7 +203,7 @@ public struct Focus: Sendable {
     /// Clear Dive, the app to dictate with, and macOS itself are neither work nor the opposite.
     public static func looks(at app: String) -> Bool { !leftAlone.contains(app) }
 
-    private static let leftAlone: Set = ["app.cleardive.ClearDive", "dev.vihuynh72.downstroke", "com.apple.finder", "com.apple.systempreferences", "com.apple.loginwindow",
+    private static let leftAlone: Set = ["app.cleardive.ClearDive", "dev.vihuynh72.dictation", "com.apple.finder", "com.apple.systempreferences", "com.apple.loginwindow",
                                          "com.apple.ScreenSaver.Engine", "com.apple.SecurityAgent", "com.apple.UserNotificationCenter"]
     /// Parts of those below that are for work, or only play music.
     private static let useful = ["music.youtube.com", "studio.youtube.com", "aws.amazon.com", "music.amazon.com", "developers.facebook.com"]

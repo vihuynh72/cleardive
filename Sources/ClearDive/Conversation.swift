@@ -22,6 +22,8 @@ final class Conversation {
         var patience: @MainActor () -> Int? = { Listener.patience() }
         /// The same while it waits for an answer. The person may have to look it up, and without it the work is given up.
         var patienceForAnAnswer = 1800
+        /// How long the question stays what they are working on, and how long the answer can be put right.
+        var patienceForAGoal = Duration.seconds(8), patienceForACorrection = Duration.seconds(3)
         var staysOn: @MainActor () -> Void = { UserDefaults.standard.set(0, forKey: Listener.length) }
         /// How often it looks whether a call is over.
         var pace = Duration.seconds(2)
@@ -61,10 +63,12 @@ final class Conversation {
     private let jobs: Jobs
     private var assistant: Assistant!
     private let recordings = Recordings()
-    /// It waits while somebody has asked for what is on the screen, or has the notch in hand.
+    /// It waits while somebody has asked for what is on the screen, has the notch in hand, or speaks. What a film says does not count.
     private(set) lazy var focus = FocusWatch(parts.focus, isBusy: { [weak self] in
-        self.map { $0.isLocked || $0.isTyping || $0.running > 0 || $0.assistant.isWorking } ?? true
-    }, mayAsk: { [engines] in engines.chosen.kind == .claudePlan }, pause: { [commands] in Task { try? await commands.run(.playPause) } })
+        self.map { $0.isLocked || $0.isTyping || $0.running > 0 || $0.assistant.isWorking || $0.scribe != nil || $0.isElsewhere || $0.parts.isInACall() || $0.isMidSentence && !$0.parts.isLoud() } ?? true
+    }, mayAsk: { [engines] in engines.chosen.kind == .claudePlan }, pause: { [commands] in Task { try? await commands.run(.playPause) } }, tell: { [weak self] in self?.show(.did($0)) })
+    /// Waits for what they are working on. Once that is known, only a correction counts.
+    private var question: Task<Void, Error>?, isSettled = false, closesAfterQuestion = false
     private var sentence = SentenceReader()
     private var check: VoiceCheck?
     private var isOpen = false
@@ -256,7 +260,7 @@ final class Conversation {
     /// closes after each request then, and the next one begins with "Clear Dive", or with a click.
     /// The same after three sentences in a row that were not meant for it: somebody is there, but they talk to somebody else.
     private func hush() {
-        guard isOpen, scribe == nil, !assistant.isWorking, running == 0 else { return }
+        guard isOpen, scribe == nil, question == nil, !assistant.isWorking, running == 0 else { return }
         let isInACall = parts.isInACall()
         guard assistant.ignored >= 3 || isInACall || isWoken && parts.isLoud() else { return }
         waitsForItsName = parts.patience() == nil && !isInACall
@@ -348,6 +352,7 @@ final class Conversation {
         if isTyping { return take(typed: nil) }
         if assistant.isWorking { return carryOut(.stop) }
         if talking != nil { return silence() }
+        if question != nil { return endQuestion() }
         // While it says what went wrong it looks closed, so a click means: listen again.
         if isOpen, case .trouble = notch.state { return show(resting) }
         if !isOpen, parts.isAllowed(), !setup.isUnderway, let why = parts.deafness() { return askForWords(why: "\(why), so type it") }
@@ -359,6 +364,14 @@ final class Conversation {
         if isTyping { return take(typed: nil) }
         guard parts.isAllowed() else { return setup.open() }
         endDictation()
+        if question != nil {
+            let goesOn = !closesAfterQuestion
+            ask(for: "What are you working on?", orNothing: true) { [weak self] in
+                guard let self else { return }
+                if let command = match($0) { carryOut(command) } else if !takeGoal($0) { ask(Heard(text: $0, other: "")) }
+            }
+            return goesOn ? stayOn() : ()
+        }
         // The microphone would hear the keys. The work goes on, because what is typed can be meant for it.
         if isOpen { assistant.isWorking ? stopListening() : close() }
         commands.apps.refresh()
@@ -383,12 +396,68 @@ final class Conversation {
         }
     }
 
+    // MARK: Focus
+
+    private static let promise = NotchState.did("Focus is on", proof: "I'll bring you back from YouTube, Instagram and the like")
+
     /// For the line in the menu.
-    func switchFocus() {
-        if focus.isOn { return carryOut(.stopFocus) }
-        let wasOpen = isOpen
-        ask(for: "What are you working on?", why: "Or just press Return", orNothing: true) { [weak self] in self?.carryOut(.focus($0)) }
-        if wasOpen { stayOn() }
+    func switchFocus() { carryOut(focus.isOn ? .stopFocus : .focus("")) }
+
+    private func focus(on task: String) {
+        guard parts.isAllowed(), !setup.isUnderway else { return setup.open() }
+        if !focus.isOn { focus.start() }
+        // "Just focus" is an answer too.
+        if !task.isEmpty || question != nil { return _ = takeGoal(task) }
+        if focus.hasGoal { return tell(focus.words) }
+        guard parts.deafness() == nil, !parts.isInACall(), !isElsewhere else { return show(Self.promise) }
+        guard parts.isLoud() else { return askForGoal() }
+        // Nobody can be heard over the film that they want to get away from.
+        show(Self.promise)
+        Task { if await !focus.isAtPlay, focus.isOn, !focus.hasGoal { askForGoal() } }
+    }
+
+    private func askForGoal() {
+        (isSettled, closesAfterQuestion) = (false, !isOpen)
+        waitForGoal(parts.patienceForAGoal)
+        isOpen ? show(resting) : open()
+    }
+
+    private func waitForGoal(_ time: Duration) {
+        question?.cancel()
+        question = Task {
+            // A headset can need a while.
+            for _ in 0..<500 where !isHearing { try await Task.sleep(for: .milliseconds(20)) }
+            try await Task.sleep(for: time)
+            while isMidSentence || !isAnswered { try await Task.sleep(for: .milliseconds(20)) }
+            endQuestion()
+        }
+    }
+
+    /// False for what is no goal but a request.
+    private func takeGoal(_ said: String) -> Bool {
+        switch said.isEmpty ? .nothing : Focus.answer(in: said) {
+        case .request: return false
+        case .unfinished: return true
+        case .nothing: show(Self.promise)
+        case .goal(let goal):
+            focus.aim(at: goal)
+            show(.did(focus.words))
+        }
+        if question != nil {
+            isSettled = true
+            waitForGoal(parts.patienceForACorrection)
+        }
+        return true
+    }
+
+    /// The microphone is again as it was before.
+    private func endQuestion(says: Bool = true) {
+        let wasOpenOnlyForIt = closesAfterQuestion && question != nil, isUnanswered = !isSettled
+        question?.cancel()
+        question = nil
+        if wasOpenOnlyForIt { stopListening() }
+        guard says, !assistant.isWorking else { return }
+        if isUnanswered { show(Self.promise) } else if case .listening = notch.state { show(resting) }
     }
 
     /// A click on an answer counts like saying it.
@@ -430,7 +499,7 @@ final class Conversation {
         // A headset can need a while.
         Task {
             try? await Task.sleep(for: .seconds(1))
-            guard isOpen, !isHearing, case .listening = notch.state else { return }
+            guard isOpen, !isHearing, question == nil, case .listening = notch.state else { return }
             show(.listening("Almost ready", such: "The microphone is switching on", isReady: false))
         }
     }
@@ -468,6 +537,8 @@ final class Conversation {
     private func stopListening() {
         (isOpen, isHearing) = (false, false)
         check = nil
+        question?.cancel()
+        question = nil
         // The next session begins afresh, and what is still being worked out for this one comes too late.
         (sentence, isMidSentence, meaning, isAnswered) = (SentenceReader(), false, nil, true)
         sentences += 1
@@ -625,6 +696,7 @@ final class Conversation {
 
     private func match(_ text: String) -> Command? {
         if commands.numbers.isShown, let pick = CommandMatcher.pick(in: text) { return pick }
+        if focus.isOn, Focus.asksForTheGoal(text) { return .focus("") }
         let command = CommandMatcher.match(text, isApp: commands.apps.has) { engines.named($0) != nil }
         // While the menu is open its lines come first, and short words alone are often misheard.
         if command != .stop, menuLine(text, command == nil) != nil { return .menu(text) }
@@ -670,7 +742,7 @@ final class Conversation {
         if let first = Dictation.begun(by: heard.text) { return first.isEmpty }
         let meaning = await understand(heard, sound)
         self.meaning = meaning
-        guard meaning.command == nil, check == nil, isOpen, !Self.isNothing(heard) else { return meaning.command != nil }
+        guard meaning.command == nil, check == nil, question == nil, isOpen, !Self.isNothing(heard) else { return meaning.command != nil }
         assistant.guess(heard)
         return await assistant.isClear(heard.text)
     }
@@ -688,6 +760,7 @@ final class Conversation {
              reading == .done ? "done early" : isNothing ? "nothing" : meaning.command.map(commands.summary) ?? "asked the model")
         if reading == .done { return }
         if isNothing { return assistant.isWorking ? () : assistant.stop() }
+        if question != nil, meaning.command == nil, !assistant.isWorking, !isSettled || Focus.corrects(heard.text), takeGoal(heard.text) { return }
         // "Scroll down a bit and open the second story": the first half is done.
         if case .rest(let words) = reading {
             return match(words).map(carryOut) ?? ask(Heard(text: words, other: ""))
@@ -720,6 +793,8 @@ final class Conversation {
     // MARK: Doing
 
     private func carryOut(_ command: Command) {
+        // Whoever says it to the question means the focus.
+        if command == .stop, question != nil, !isSettled, running == 0, !assistant.isWorking { return carryOut(.stopFocus) }
         // Without work this ends a guess at what turned out to be a command. And the AI could do nothing while it keeps
         // scrolling.
         let isInstead = switch command { case .stop, .keepScrolling: true; default: !assistant.isWorking }
@@ -747,11 +822,10 @@ final class Conversation {
         case .stayOn:
             parts.staysOn()
             return show(.did(command.summary))
-        case .focus(let task):
-            // "Focus" alone does not make it forget the task.
-            if !focus.isOn || !task.isEmpty { focus.start(task) }
-            return show(.did(command.summary, proof: "Say “stop focusing” to end it"))
-        case .stopFocus: return show(.did(focus.stop() ?? command.summary))
+        case .focus(let task): return focus(on: task)
+        case .stopFocus:
+            endQuestion(says: false)
+            return show(.did(command.summary, proof: focus.stop() ?? ""))
         case .news: return tell(jobs.news)
         case .stopWork:
             tell(jobs.going.isEmpty ? jobs.news : command.summary)
@@ -835,6 +909,7 @@ final class Conversation {
     /// What the notch shows while nothing is going on.
     private var resting: NotchState {
         guard isOpen else { return assistant.state ?? .asleep }
+        let hint = question != nil && !isSettled ? ("Focus is on", "What are you working on? Just say it") : hint
         guard isHearing else { return .listening(hint.0, such: hint.1, isReady: false) }
         if let state = check?.state() ?? assistant.state { return state }
         guard let scribe else { return .listening(hint.0, such: hint.1) }

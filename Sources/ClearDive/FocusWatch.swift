@@ -10,9 +10,10 @@ import DiveCore
     func place() async -> Focus.Place?
     /// What was in front at the last look is work, so the way back leads there.
     func remember() async
-    func goBack() async
+    /// Without any work so far, what is in front only goes out of sight.
+    func goBack(toWork: Bool) async
     /// Also stops what plays there. Called again with every second that is left.
-    func cover(_ title: String, _ words: String, seconds: Int, back: @escaping () -> Void, stay: @escaping () -> Void)
+    func cover(with view: CurtainView)
     func uncover()
     var isCovered: Bool { get }
 }
@@ -27,25 +28,36 @@ import DiveCore
         var now: () -> Double = { ProcessInfo.processInfo.systemUptime }
     }
 
-    private let parts: Parts, desk: any FocusDesk, isBusy: () -> Bool, mayAsk: () -> Bool
+    private let parts: Parts, desk: any FocusDesk, isBusy: () -> Bool, mayAsk: () -> Bool, tell: (String) -> Void
     private var focus: Focus?, place: Focus.Place?, judge: Finder?
     private var looking: Task<Void, Never>?, asking: Task<Void, Never>?, watch: AnyCancellable?
 
-    /// `isBusy` while something goes on that the person has asked for, and `mayAsk` when Claude may hear of the page.
-    init(_ parts: Parts, isBusy: @escaping () -> Bool, mayAsk: @escaping () -> Bool, pause: @escaping () -> Void) {
-        (self.parts, self.isBusy, self.mayAsk, desk) = (parts, isBusy, mayAsk, parts.desk(pause))
+    /// `isBusy` while the person speaks, or something goes on that they have asked for, and `mayAsk` when Claude may hear of the page.
+    init(_ parts: Parts, isBusy: @escaping () -> Bool, mayAsk: @escaping () -> Bool, pause: @escaping () -> Void, tell: @escaping (String) -> Void) {
+        (self.parts, self.isBusy, self.mayAsk, self.tell, desk) = (parts, isBusy, mayAsk, tell, parts.desk(pause))
     }
 
     var isOn: Bool { focus != nil }
+    var hasGoal: Bool { focus?.task.isEmpty == false }
+    var words: String { focus?.words ?? "Focus is off" }
+    /// Nil when it is off.
+    var standing: String? { focus?.standing(at: parts.now()) }
+    var isAtPlay: Bool { get async { await desk.place()?.isDistracting == true } }
 
-    func start(_ task: String) {
-        stop()
-        focus = Focus(task: task, at: parts.now())
-        if !task.isEmpty, mayAsk() {
+    /// The time goes on when there is a new goal.
+    func aim(at task: String) {
+        focus?.aim(at: task)
+        if judge == nil, mayAsk() {
             let model = parts.model()
             judge = Finder(limit: .seconds(3), source: model, longest: 20) { "" }
             Task { await model.warmUp() }
         }
+        look()
+    }
+
+    func start() {
+        stop()
+        focus = Focus(at: parts.now())
         watch = NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didActivateApplicationNotification)
             .sink { [weak self] _ in MainActor.assumeIsolated { self?.look() } }
         look()
@@ -77,7 +89,8 @@ import DiveCore
         switch sight {
         case .covered(let seconds):
             guard let focus, let place else { return }
-            return desk.cover(focus.wayBack, place.words, seconds: seconds, back: { [weak self] in Task { await self?.back() } }, stay: { [weak self] in self?.stay() })
+            return desk.cover(with: CurtainView(title: focus.wayBack, words: place.words, seconds: seconds, button: focus.hasWorked ? "Back" : "Close this",
+                                                back: { [weak self] in Task { await self?.back() } }, stay: { [weak self] in self?.stay() }))
         case .over: return await back()
         case .work: await desk.remember()
         case .ask: ask()
@@ -87,14 +100,16 @@ import DiveCore
     }
 
     private func back() async {
-        guard focus?.bringBack() == true else { return }
-        await desk.goBack()
+        guard let focus, self.focus?.bringBack() == true else { return }
+        await desk.goBack(toWork: focus.hasWorked)
         desk.uncover()
     }
 
     private func stay() {
-        if let place { focus?.allow(place) }
         desk.uncover()
+        guard let place else { return }
+        focus?.allow(place)
+        tell("\(place.label) is fine until you stop focusing")
     }
 
     private func ask() {
@@ -135,19 +150,19 @@ import DiveCore
 
     func remember() async { await windows.remember() }
 
-    func goBack() async {
+    func goBack(toWork: Bool) async {
         // Through Launch Services, because macOS lets an app in the background bring up others only this way.
-        if let home = await windows.goBack(), let app = NSRunningApplication(processIdentifier: home)?.bundleURL,
+        if toWork, let home = await windows.goBack(), let app = NSRunningApplication(processIdentifier: home)?.bundleURL,
            (try? await NSWorkspace.shared.openApplication(at: app, configuration: .init())) != nil { return }
         // There is no way back, but nobody has to look at it. Nothing of it is closed.
         front?.hide()
     }
 
-    func cover(_ title: String, _ words: String, seconds: Int, back: @escaping () -> Void, stay: @escaping () -> Void) {
+    func cover(with view: CurtainView) {
         if !isCovered, let id = front?.bundleIdentifier, Self.plays(id) { pause() }
         let number = display(of: frontWindow(of: front?.processIdentifier) ?? CGDisplayBounds(CGMainDisplayID()))
         let screen = NSScreen.screens.first { $0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID == number }
-        curtain.show(CurtainView(title: title, words: words, seconds: seconds, back: back, stay: stay), on: screen ?? NSScreen.main)
+        curtain.show(view, on: screen ?? NSScreen.main)
     }
 
     func uncover() { curtain.close() }

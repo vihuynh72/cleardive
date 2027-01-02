@@ -6,6 +6,14 @@ import Testing
     private static func app(_ id: String, _ name: String = "App", _ category: String = "") -> Focus.Place { .init(app: id, name: name, category: category) }
     private static let video = page("https://www.youtube.com/watch?v=secret", "(3) Graphs, lecture 4")
 
+    /// After a first look at something else, because what is in front at the beginning is work.
+    private static func focus(_ task: String = "") -> Focus {
+        var focus = Focus(at: 0)
+        focus.aim(at: task)
+        _ = focus.see(app("com.apple.Pages"), at: 0)
+        return focus
+    }
+
     /// Without a task only the lists count.
     @Test(arguments: [
         (video, false), (page("https://m.youtube.com"), false), (page("https://x.com/home"), false), (page("https://store.steampowered.com"), false),
@@ -17,12 +25,12 @@ import Testing
         (app("com.apple.dt.Xcode", "Xcode", "public.app-category.developer-tools"), true),
     ])
     func knowsTheWellKnownOnes(place: Focus.Place, isWork: Bool) {
-        var focus = Focus(at: 0)
+        var focus = Self.focus()
         #expect(focus.see(place, at: 0) == (isWork ? .work : .away))
     }
 
     @Test func coversAfterFourSecondsAndGoesBackAfterFive() {
-        var focus = Focus(at: 0)
+        var focus = Self.focus()
         let sights = [100, 103.9, 104, 105.1, 108.9, 109].map { focus.see(Self.video, at: $0) }
         #expect(sights == [.away, .away, .covered(5), .covered(4), .covered(1), .over])
         #expect(focus.bringBack() && !focus.bringBack())
@@ -31,11 +39,11 @@ import Testing
         #expect(focus.see(Self.video, at: 119) == .covered(5))
         // What they go on to by themselves is not covered for what was there before.
         #expect(focus.see(Self.page("https://reddit.com"), at: 120) == .away && !focus.bringBack())
-        #expect(focus.summary(at: 52 * 60) == "Focused for 52 minutes, brought back 1 time")
+        #expect(focus.summary(at: 52 * 60) == "52 minutes, brought back once")
     }
 
     @Test func asksOnceForEachPage() {
-        var focus = Focus(task: "my algorithms class.", at: 0)
+        var focus = Self.focus("my algorithms class")
         #expect(focus.wayBack == "Back to your algorithms class")
         #expect(focus.see(Self.video, at: 0) == .ask && focus.see(Self.video, at: 9) == .away)
         #expect(focus.question(about: Self.video) == "Task: my algorithms class\nSite: youtube.com\nTitle: (3) Graphs, lecture 4")
@@ -54,7 +62,7 @@ import Testing
     }
 
     @Test(arguments: [nil, "", "maybe", "Yes, because the title says so", "yes no"]) func theListsDecideWithoutAnAnswer(answer: String?) {
-        var focus = Focus(task: "essay", at: 0)
+        var focus = Self.focus("essay")
         let other = Self.page("https://example.com")
         _ = focus.see(other, at: 0)
         focus.take(answer, about: other)
@@ -67,23 +75,35 @@ import Testing
     }
 
     @Test func whatIsNeededOnceStaysWork() {
-        var focus = Focus(task: "essay", at: 0)
+        var focus = Self.focus("essay")
         _ = focus.see(Self.video, at: 0)
         focus.allow(Self.video)
         #expect(focus.see(Self.page("https://m.youtube.com", "Something else"), at: 9) == .work)
         #expect(focus.see(Self.page("https://reddit.com"), at: 9) == .ask)
     }
 
-    @Test(arguments: ["app.cleardive.ClearDive", "dev.vihuynh72.downstroke", "com.apple.finder", "com.apple.systempreferences", "com.apple.loginwindow"])
+    @Test(arguments: ["app.cleardive.ClearDive", "dev.vihuynh72.dictation", "com.apple.finder", "com.apple.systempreferences", "com.apple.loginwindow"])
     func someAreLeftAlone(id: String) {
-        var focus = Focus(task: "essay", at: 0)
+        var focus = Self.focus("essay")
         #expect(!Focus.looks(at: id) && [0, 10, 20].allSatisfy { focus.see(Self.app(id, "Discord"), at: $0) == .none })
     }
 
     @Test func saysHowItWent() {
-        let focus = Focus(at: 100)
-        #expect([130, 160, 3700, 7900].map { focus.summary(at: $0) } == ["Focused for less than a minute", "Focused for 1 minute", "Focused for 1 hour", "Focused for 2 hours and 10 minutes"])
-        #expect(focus.wayBack == "Back to work" && Self.video.words == "You are on YouTube" && Self.app("a", "Steam").words == "You are in Steam")
+        var focus = Self.focus()
+        #expect([30, 60, 3600, 7800].map { focus.summary(at: $0) } == ["", "1 minute", "1 hour", "2 hours and 10 minutes"] && focus.standing(at: 59) == "" && focus.standing(at: 720) == "12 min")
+        #expect(focus.wayBack == "Back to work" && focus.words == "Focus is on" && Self.video.words == "You are on YouTube" && Self.app("a", "Steam").words == "You are in Steam")
+    }
+
+    @Test func whatIsInFrontAtTheBeginningIsWork() {
+        var focus = Focus(at: 0)
+        let news = Self.page("https://news.example.com")
+        #expect(focus.see(news, at: 0) == .work)
+        focus.aim(at: "essay")
+        #expect(focus.see(news, at: 1) == .work && focus.see(Self.page("https://other.example.com"), at: 2) == .ask)
+        // Unless it is on the lists. Then there is a minute to get to work.
+        focus = Focus(at: 0)
+        #expect([0, 5, 59].allSatisfy { focus.see(Self.video, at: $0) == .away } && focus.see(Self.video, at: 60) == .covered(5) && focus.wayBack == "Open what you want to work on")
+        #expect(focus.see(news, at: 61) == .work && focus.wayBack == "Back to work")
     }
 
     @Test(arguments: [
