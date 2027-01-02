@@ -60,6 +60,14 @@ import Testing
         #expect((0.3 + 0.5 + 0.24...0.3 + 0.5 + 0.36).contains(Double(sound.count) / 16_000))
     }
 
+    @Test func aLongSentenceIsLookedAtLessOften() async {
+        let words = (1...60).map(String.init), (events, _) = await play(words.joined(separator: " "), 12, 2)
+        let counts = events.compactMap { if case .hearing(let text) = $0 { text.split(separator: " ").count } else { nil } }
+        // As long as it can be a command, every word is there when it has been said. After that two can come at once.
+        #expect(Array(counts.prefix(14)) == Array(1...14) && counts.count < 44, "\(counts)")
+        #expect(said(events).map { $0.split(separator: " ").count } == [47])
+    }
+
     @Test func aPauseToThinkDoesNotEndASentence() async {
         let (events, asked) = await play("Find a quiet place near the station", 1, 1.2, 0.75, 1.7)
         #expect(said(events) == ["Find a quiet place near the station"])
