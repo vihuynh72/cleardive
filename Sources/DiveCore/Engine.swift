@@ -17,9 +17,12 @@ public struct Engine: Codable, Equatable, Sendable {
     public let model: String
     /// How much it thinks before it answers. Nil for not at all, and for servers that may not know the word.
     public let effort: String?
+    /// All the levels that it has, and whether it takes no pictures. Nil where nobody knows.
+    public let efforts: [String]?, isBlind: Bool?
 
-    public init(name: String, kind: Kind, address: URL, model: String, effort: String? = nil) {
+    public init(name: String, kind: Kind, address: URL, model: String, effort: String? = nil, efforts: [String]? = nil, isBlind: Bool? = nil) {
         (self.name, self.kind, self.address, self.model, self.effort) = (name, kind, address, model, effort)
+        (self.efforts, self.isBlind) = (efforts, isBlind)
     }
 
     /// The first one is the default. Those with an effort always think, and at a low one only a little.
@@ -38,7 +41,9 @@ public struct Engine: Codable, Equatable, Sendable {
 
     /// Whose key it takes. Two servers on one host differ in the port.
     public var provider: String { kind == .server ? host + (address.port.map { ":\($0)" } ?? "") : kind.rawValue }
-    public var missingKey: DriverError { .missing("There is no key for \(provider). Add one in the menu, under Model.") }
+    /// The same, as people call it.
+    public var seller: String { kind == .server ? Provider.at(address)?.name ?? provider : provider }
+    public var missingKey: DriverError { .missing("There is no key for \(seller). Add one in the menu, under Model.") }
 
     private var host: String { address.host()?.lowercased() ?? "" }
     public var hasLocalAddress: Bool { ["127.0.0.1", "localhost", "::1"].contains(host) }
@@ -55,7 +60,7 @@ public struct Engine: Codable, Equatable, Sendable {
         // A bare number is more likely an answer or a page than a model, and "the plan" and "the API" can be anything.
         guard wanted.subtracting(["plan", "api"]).contains(where: { Int($0) == nil }) else { return nil }
         // "Five point six" is also heard as 56.
-        return engines.first { wanted.isSubset(of: words("\($0.provider) \($0.name) \($0.name.replacing(".", with: ""))")) }
+        return engines.first { wanted.isSubset(of: words("\($0.seller) \($0.name) \($0.name.replacing(".", with: ""))")) }
     }
 
     private static func words(_ text: String) -> Set<String> {

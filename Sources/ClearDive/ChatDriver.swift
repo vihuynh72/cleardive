@@ -4,13 +4,13 @@ import Synchronization
 
 /// Starts conversations with the Claude API, OpenAI, Ollama and any other server that speaks OpenAI's chat completions.
 final class ChatSource: DriverSource {
-    private let engine: Engine, session: URLSession, key: @Sendable () -> String?, isTrusted: @Sendable () -> Bool
+    private let engine: Engine, session: URLSession, key: @Sendable () -> String?, isTrusted: @Sendable () -> Bool, system: String
     private let lastWarmUp = Mutex<ContinuousClock.Instant?>(nil)
 
     /// The key is read for each conversation, so that a new one counts at once. `isTrusted` is the person's word that a
     /// server elsewhere may see the screen. It is asked for with each picture, because they can take it back at any time.
-    init(engine: Engine, session: URLSession, key: @escaping @Sendable () -> String?, isTrusted: @escaping @Sendable () -> Bool) {
-        (self.engine, self.session, self.key, self.isTrusted) = (engine, session, key, isTrusted)
+    init(engine: Engine, session: URLSession, key: @escaping @Sendable () -> String?, isTrusted: @escaping @Sendable () -> Bool, system: String = Prompt.system) {
+        (self.engine, self.session, self.key, self.isTrusted, self.system) = (engine, session, key, isTrusted, system)
     }
 
     func warmUp() async {
@@ -34,7 +34,7 @@ final class ChatSource: DriverSource {
     func next() async throws -> any Driver {
         let key = key()
         guard key != nil || engine.kind == .server else { throw engine.missingKey }
-        return ChatDriver(engine, key, session, isTrusted)
+        return ChatDriver(engine, key, session, isTrusted, system)
     }
 }
 
@@ -43,18 +43,18 @@ final class ChatDriver: Driver {
     /// The server said no, or its answer ended for another reason than being whole.
     private enum Trouble: Error { case refused(HTTPURLResponse), cutOff(String?) }
 
-    private let engine: Engine, key: String?, session: URLSession, isTrusted: @Sendable () -> Bool
+    private let engine: Engine, key: String?, session: URLSession, isTrusted: @Sendable () -> Bool, system: String
     /// What was said so far, without pictures, and what has come of the newest answer.
     private let talk = Mutex<(messages: [[String: Any]], answer: String, work: Task<Void, Never>?)>(([], "", nil))
 
-    init(_ engine: Engine, _ key: String?, _ session: URLSession, _ isTrusted: @escaping @Sendable () -> Bool = { false }) {
-        (self.engine, self.key, self.session, self.isTrusted) = (engine, key, session, isTrusted)
+    init(_ engine: Engine, _ key: String?, _ session: URLSession, _ isTrusted: @escaping @Sendable () -> Bool = { false }, _ system: String = Prompt.system) {
+        (self.engine, self.key, self.session, self.isTrusted, self.system) = (engine, key, session, isTrusted, system)
     }
 
     func look(_ message: String, picture: Data?) -> AsyncThrowingStream<String, Error> {
         let (stream, out) = AsyncThrowingStream<String, Error>.makeStream()
-        // Here the picture would leave the Mac, so here it is dropped when the engine may not see the screen.
-        let shown = engine.maySeeScreen || isTrusted() ? picture : nil
+        // Here the picture would leave the Mac, so here it is dropped when the engine may not see the screen, or cannot.
+        let shown = engine.isBlind != true && (engine.maySeeScreen || isTrusted()) ? picture : nil
         let kept = question(picture == nil ? message : message + "\n(This picture is not shown.)")
         talk.withLock { talk in
             talk.work?.cancel()
@@ -102,24 +102,24 @@ final class ChatDriver: Driver {
     func request(_ messages: [[String: Any]]) -> URLRequest {
         let isClaude = engine.kind == .claudeAPI, path = isClaude ? "messages" : "chat/completions"
         let url = engine.isOllama ? URL(string: "/api/chat", relativeTo: engine.address)! : engine.address.appending(path: path)
-        // For that long there may be no byte. A model on this Mac may have to be loaded first.
-        var request = URLRequest(url: url, timeoutInterval: engine.isOnThisMac ? 100 : 20)
+        // For that long there may be no byte. A model on this Mac may have to be loaded first, and some say nothing while they think hard.
+        var request = URLRequest(url: url, timeoutInterval: system != Prompt.system ? 300 : engine.isOnThisMac ? 100 : 20)
         request.httpMethod = "POST"
         request.allHTTPHeaderFields = isClaude ? ClaudeAPI.headers(key) : key.map { ["Authorization": "Bearer \($0)"] }
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let body = isClaude ? ClaudeAPI.body(messages, engine) : body(messages)
+        let body = isClaude ? ClaudeAPI.body(messages, engine, system) : body(messages)
         request.httpBody = try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys, .withoutEscapingSlashes])
         return request
     }
 
     private func body(_ messages: [[String: Any]]) -> [String: Any] {
-        let messages = [["role": "system", "content": Prompt.system]] + messages
+        let messages = [["role": "system", "content": system]] + messages
         var body: [String: Any] = ["model": engine.model, "stream": true, "messages": messages]
         if engine.isOllama {
             // On most Macs it has room for 4,096 tokens unless told otherwise, and drops the request without a word to fit in.
             body.merge(["options": ["num_ctx": 16_384], "truncate": false, "shift": false]) { $1 }
             body["think"] = engine.effort.map { $0 == "none" ? false : $0 as Any }
-        } else { body["reasoning_effort"] = engine.effort }
+        } else if engine.seller == "Together", engine.effort == "none" { body["reasoning"] = ["enabled": false] } else { body["reasoning_effort"] = engine.effort }
         // Left out it means yes for some accounts, and OpenAI would keep the pictures of the screen.
         if engine.kind == .openAI { body["store"] = false }
         return body
@@ -149,7 +149,9 @@ final class ChatDriver: Driver {
             // The piece is in the first of the choices. The Claude API has it at the top, and Ollama calls it a message.
             let choice = (event["choices"] as? [[String: Any]])?.first
             let piece = ((choice ?? event)["delta"] ?? event["message"]) as? [String: Any]
-            if let text = (piece?["text"] ?? piece?["content"]) as? String, !text.isEmpty { say(text) }
+            let content = piece?["text"] ?? piece?["content"]
+            // Mistral sends a list of parts while it thinks, and only those with a text are the answer.
+            if let text = content as? String ?? (content as? [[String: Any]])?.compactMap({ $0["text"] as? String }).joined(), !text.isEmpty { say(text) }
             end = (piece?["stop_reason"] ?? choice?["finish_reason"] ?? event["done_reason"]) as? String ?? end
         }
         // Half a line must not pass for a whole one: "click #1" may have been on its way to "click #12".
@@ -159,7 +161,7 @@ final class ChatDriver: Driver {
     /// What to tell the person, and after how many seconds a second try can help.
     /// What the server wrote is not passed on, because it can repeat a part of the key.
     private func explain(_ error: Error) -> (words: DriverError, pause: Int?) {
-        let name = engine.name, provider = engine.provider, question = engine.isOnThisMac ? "Is its server running?" : "Is this Mac online?"
+        let name = engine.name, provider = engine.seller, question = engine.isOnThisMac ? "Is its server running?" : "Is this Mac online?"
         switch error {
         case URLError.timedOut: return (.failed("\(name) took too long. Try again, or take another model."), nil)
         case let error as URLError:
@@ -175,7 +177,7 @@ final class ChatDriver: Driver {
             // It says the same when there is no credit left, or when the person's own spend limit is reached.
             case 400 where engine.kind == .claudeAPI:
                 .limit("The Claude API turned this down. Your credit or spend limit may be used up, see platform.claude.com.")
-            case 400 where engine.isOnThisMac: .failed("\(name) cannot take this. It has to see pictures and hold 16,000 tokens.")
+            case 400 where engine.isOnThisMac: .failed("\(name) cannot take this. It has to \(engine.isBlind == true ? "" : "see pictures and ")hold 16,000 tokens.")
             case 404 where engine.kind == .server && !engine.isOllama, 300..<400:
                 .failed("\(provider) found nothing. Check the model and the address, which often ends in /v1.")
             case 404: .failed("\(provider) has no model called \(engine.model).")
@@ -191,7 +193,7 @@ final class ChatDriver: Driver {
 }
 
 /// Follows no redirect, because it could take the key and the picture to another server.
-private final class NoDetours: NSObject, URLSessionTaskDelegate {
+final class NoDetours: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest) async -> URLRequest? { nil }
 }

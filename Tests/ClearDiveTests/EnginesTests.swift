@@ -4,6 +4,12 @@ import Synchronization
 import Testing
 @testable import ClearDive
 
+private extension Engines {
+    func addServer(at address: String, model: String, key: String) throws {
+        try add(Engine(name: model.components(separatedBy: "/").last!, kind: .server, address: Self.place(address), model: model), key: key)
+    }
+}
+
 extension ServerTests {
     @MainActor @Suite(.onAScreen) final class EnginesTests {
         private final class Memory: UserDefaults {
@@ -40,6 +46,28 @@ extension ServerTests {
             #expect(keychain.key(for: "OpenAI") == "second" && keychain.key(for: "Claude API") == "other")
             keychain.delete("OpenAI")
             #expect(!keychain.has("OpenAI") && keychain.key(for: "OpenAI") == nil && keychain.has("Claude API"))
+        }
+
+        /// A hard question holds the text of the screen, so it goes only to somebody who may see that.
+        @Test func somebodyElseCanThinkAboutHardParts() async throws {
+            let engines = engines()
+            #expect(engines.thinker.name == "Opus 5.6" && engines.thinkers.allSatisfy { $0.kind == .claudePlan })
+            try engines.addServer(at: example, model: "big", key: "not-a-real-key")
+            let big = engines.chosen
+            #expect(engines.thinker == big)
+            engines.toggleSight()
+            try engines.choose(try #require(engines.named("haiku")))
+            engines.pickedThinker = big
+            #expect(self.engines().thinker == big && engines.thinkers.last == big)
+            let talk = try await engines.makeThinker(effort: "high").next()
+            #expect(talk.isRunning)
+            // Without its key it may think no more, and it does not get the next question either.
+            engines.removeKey(for: big.provider)
+            #expect(engines.thinker.name == "Opus 5.6" && engines.pickedThinker == nil && !talk.isRunning)
+            try engines.addServer(at: example, model: "big", key: "")
+            try engines.choose(try #require(engines.named("haiku")))
+            engines.pickedThinker = big
+            #expect(engines.thinker.name == "Opus 5.6")
         }
 
         @Test func aSwitchCountsAtOnceAndStays() async throws {
@@ -88,11 +116,13 @@ extension ServerTests {
             #expect(await engines.refresh())
             let local = engines.all.filter(\.isOnThisMac)
             #expect(local.map(\.name) == ["a:8b", "b", "E"] && local.map(\.effort) == ["low", "none", nil])
-            #expect(await !engines.refresh())
+            #expect(await !engines.refresh() && engines.idle.isEmpty)
             // The one in use stays in the list when its server is not running.
             try engines.choose(local[0])
             #expect(self.engines().all.last == local[0])
             #expect(URLSession.thisMac.configuration.connectionProxyDictionary?.isEmpty == true)
+            PretendServer.answers.withLock { $0 = ["/api/tags": [.init(text: #"{"models":[]}"#)]] }
+            #expect(await engines.refresh() && engines.idle == ["Ollama"])
         }
 
         @Test func asksOllamaForRoomAndSendsNoOldLists() async throws {

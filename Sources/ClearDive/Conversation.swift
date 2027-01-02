@@ -392,7 +392,7 @@ final class Conversation {
             try Engines.place(address)
             self?.ask(for: "Name of the model") { model in
                 self?.ask(for: "Key for the server", ["No key"], why: place, isSecret: true) { key in
-                    try engines.addServer(at: address, model: model, key: key == "No key" ? "" : key)
+                    try engines.add(Engine(name: model.components(separatedBy: "/").last!, kind: .server, address: Engines.place(address), model: model), key: key == "No key" ? "" : key)
                     then()
                 }
             }

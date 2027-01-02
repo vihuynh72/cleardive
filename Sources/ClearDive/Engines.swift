@@ -19,6 +19,14 @@ class Engines {
         var servers: [Engine] = []
         /// The providers that may see the screen because the person said so.
         var trusted: Set<String> = []
+        /// Whom the person has picked for hard parts.
+        var thinker: Engine?
+
+        /// The text of the screen goes along with a hard question, so only somebody who may see that is asked instead of the chosen one.
+        var thinks: Engine {
+            if let thinker, thinker.maySeeScreen || trusted.contains(thinker.provider) { return thinker }
+            return chosen.kind == .claudePlan ? Engine.claude(.claudePlan).first { $0.model == "claude-opus-5-6" }! : chosen
+        }
 
         static func read(_ defaults: UserDefaults) -> Saved {
             defaults.data(forKey: "engines").flatMap { try? JSONDecoder().decode(Saved.self, from: $0) } ?? Saved()
@@ -33,6 +41,8 @@ class Engines {
     nonisolated(unsafe) private let defaults: UserDefaults
     private var saved: Saved { didSet { defaults.set(try? JSONEncoder().encode(saved), forKey: "engines") } }
     private var local: [Engine] = []
+    /// What runs on this Mac without a model that can see pictures.
+    private(set) var idle: [String] = []
 
     init(defaults: UserDefaults = .standard, keychain: Keychain = Keychain(), thisMac: URLSession = .thisMac,
          elsewhere: URLSession = URLSession(configuration: .ephemeral)) {
@@ -41,11 +51,28 @@ class Engines {
     }
 
     /// The only place that knows what talks to which kind of engine. Tests put a pretend one here.
-    func makeSource(_ engine: Engine) -> any DriverSource {
-        if engine.kind == .claudePlan { return ClaudePlan(model: engine.model, effort: engine.effort, system: Prompt.system) }
-        return ChatSource(engine: engine, session: engine.hasLocalAddress ? thisMac : elsewhere,
-                          key: { [keychain] in keychain.key(for: engine.provider) },
-                          isTrusted: { [weak self] in self?.isTrusted(engine) ?? false })
+    func makeSource(_ engine: Engine) -> any DriverSource { makeSource(engine, Prompt.system) }
+
+    private func makeSource(_ engine: Engine, _ system: String) -> any DriverSource {
+        if engine.kind == .claudePlan { return ClaudePlan(model: engine.model, effort: engine.effort, system: system, keepsOneReady: system == Prompt.system) }
+        return ChatSource(engine: engine, session: session(for: engine.address), key: { [keychain] in keychain.key(for: engine.provider) },
+                          isTrusted: { [weak self] in self?.isTrusted(engine) ?? false }, system: system)
+    }
+
+    /// Who thinks about hard parts.
+    var thinker: Engine { saved.thinks }
+    /// Who can be picked for that.
+    var thinkers: [Engine] { all.filter { $0.maySeeScreen || isTrusted($0) } }
+    /// Nil leaves it to the chosen one, and to Opus on the plan.
+    var pickedThinker: Engine? { get { saved.thinker } set { saved.thinker = newValue } }
+
+    /// Talks to whoever thinks about hard parts, at "medium", "high" or "xhigh". As soon as that is somebody else, or they may not see
+    /// the screen any more, the conversation is over.
+    func makeThinker(effort: String) -> any DriverSource {
+        let engine = thinker
+        return Thinker(source: makeSource(engine.thinking(effort), Prompt.advice)) { [weak self] in
+            self.map { Saved.read($0.defaults).thinks == engine } ?? false
+        }
     }
 
     /// The strongest one, for questions that take thought while the chosen one goes on with the work. Only on the plan, where
@@ -105,12 +132,15 @@ class Engines {
         return url
     }
 
-    func addServer(at address: String, model: String, key: String) throws {
-        let engine = Engine(name: model.components(separatedBy: "/").last!, kind: .server, address: try Self.place(address), model: model)
-        guard !engine.name.isEmpty else { throw DriverError.failed("It takes the name of a model") }
+    func session(for address: URL) -> URLSession { Engine(name: "", kind: .server, address: address, model: "").hasLocalAddress ? thisMac : elsewhere }
+
+    /// Keeps the key, and takes the model for the next request.
+    func add(_ engine: Engine, key: String) throws {
         try keychain.save(key, for: engine.provider)
-        saved.servers.removeAll { $0.address == engine.address && $0.model == model }
-        saved.servers.append(engine)
+        if engine.kind == .server {
+            saved.servers.removeAll { $0.address == engine.address && $0.model == engine.model }
+            saved.servers.append(engine)
+        }
         try choose(engine)
     }
 
@@ -119,6 +149,7 @@ class Engines {
         keychain.delete(provider)
         saved.servers.removeAll { $0.provider == provider }
         saved.trusted.remove(provider)
+        if saved.thinker?.provider == provider { saved.thinker = nil }
         if chosen.provider == provider { try? choose(Saved().chosen) }
     }
 
@@ -127,7 +158,8 @@ class Engines {
     func refresh() async -> Bool {
         var found: [Engine] = []
         let ollama = URL(string: "http://127.0.0.1:11434")!, studio = URL(string: "http://127.0.0.1:1234")!
-        for model in await ask(ollama, "api/tags")["models"] as? [[String: Any]] ?? [] {
+        let inOllama = await ask(ollama, "api/tags")["models"] as? [[String: Any]], inStudio = await ask(studio, "api/v1/models")["models"] as? [[String: Any]]
+        for model in inOllama ?? [] {
             // With a remote host, Ollama only passes on what it is sent.
             guard model["remote_host"] == nil, let id = model["name"] as? String else { continue }
             let about = await ask(ollama, "api/show", ["model": id])
@@ -135,19 +167,21 @@ class Engines {
             // As little as it can: told not to think, a model that always does writes its thoughts into the answer.
             let levels = (about["thinking"] as? [String: Any])?["values"] as? [Any] ?? [false]
             let names = levels.map { $0 as? Bool == false ? "none" : "\($0)" }
-            let effort = ["none", "minimal", "low", "medium"].first(where: names.contains)
             found.append(Engine(name: id.replacing(":latest", with: ""), kind: .server, address: ollama.appending(path: "v1"),
-                                model: id, effort: effort))
+                                model: id, effort: Engine.least(of: names), efforts: names))
         }
-        for model in await ask(studio, "api/v1/models")["models"] as? [[String: Any]] ?? [] {
+        for model in inStudio ?? [] {
             // Its server cannot be told not to think, so a model that thinks unasked would be slow at every look.
             guard let id = model["key"] as? String, let can = model["capabilities"] as? [String: Any],
                   can["vision"] as? Bool == true,
                   (can["reasoning"] as? [String: Any])?["default"] as? String ?? "off" == "off" else { continue }
             found.append(Engine(name: model["display_name"] as? String ?? id, kind: .server, address: studio.appending(path: "v1"), model: id))
         }
-        defer { local = found }
-        return local != found
+        let empty = [("Ollama", inOllama, ollama), ("LM Studio", inStudio, studio)].filter { _, models, server in models != nil && !found.contains { $0.address.port == server.port } }.map(\.0)
+        // What is known about the chosen one can have grown since it was chosen.
+        if let new = found.first(where: { $0.address == chosen.address && $0.model == chosen.model }) { try? choose(new) }
+        defer { (local, idle) = (found, empty) }
+        return local != found || idle != empty
     }
 
     /// Empty when nobody answers.
@@ -157,5 +191,21 @@ class Engines {
         request.httpBody = question.flatMap { try? JSONEncoder().encode($0) }
         guard let (data, _) = try? await thisMac.data(for: request) else { return [:] }
         return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+    }
+}
+
+/// A conversation that knows when somebody else is to be asked.
+private struct Thinker: DriverSource {
+    let source: any DriverSource, isWanted: @Sendable () -> Bool
+    func warmUp() async { await source.warmUp() }
+    func next() async throws -> any Driver { Talk(driver: try await source.next(), isWanted: isWanted) }
+
+    private final class Talk: Driver {
+        private let driver: any Driver, isWanted: @Sendable () -> Bool
+        init(driver: any Driver, isWanted: @escaping @Sendable () -> Bool) { (self.driver, self.isWanted) = (driver, isWanted) }
+        deinit { driver.end() }
+        func look(_ message: String, picture: Data?) -> AsyncThrowingStream<String, Error> { driver.look(message, picture: picture) }
+        func end() { driver.end() }
+        var isRunning: Bool { driver.isRunning && isWanted() }
     }
 }
