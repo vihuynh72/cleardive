@@ -369,33 +369,13 @@ final class Conversation {
     }
 
     /// Asks for something that is no request. When it cannot be used, it says why and asks again.
-    private func ask(for thing: String, _ answers: [String] = [], why: String = "", isSecret: Bool = false, orNothing: Bool = false, _ use: @escaping (String) throws -> Void) {
+    func ask(for thing: String, _ answers: [String] = [], why: String = "", isSecret: Bool = false, orNothing: Bool = false, _ use: @escaping (String) throws -> Void) {
         if isOpen { close() }
         askForWords(thing, answers, why: why, for: isSecret ? .secret : .thing)
         takesNothing = orNothing
         self.use = { [weak self] text in
             self?.notch.state = self?.resting ?? .asleep
             do { try use(text) } catch { self?.ask(for: thing, answers, why: error.localizedDescription, isSecret: isSecret, use) }
-        }
-    }
-
-    /// For a provider, and without one for another server, which also needs an address and a model.
-    func askForKey(_ provider: String?, then: @escaping () -> Void) {
-        let place = "It stays in the keychain of this Mac"
-        if let provider {
-            return ask(for: "Key for \(provider)", why: place, isSecret: true) { [engines] in
-                try engines.keychain.save($0, for: provider)
-                then()
-            }
-        }
-        ask(for: "Address of the server", why: "Such as https://example.com/v1") { [weak self, engines] address in
-            try Engines.place(address)
-            self?.ask(for: "Name of the model") { model in
-                self?.ask(for: "Key for the server", ["No key"], why: place, isSecret: true) { key in
-                    try engines.add(Engine(name: model.components(separatedBy: "/").last!, kind: .server, address: Engines.place(address), model: model), key: key == "No key" ? "" : key)
-                    then()
-                }
-            }
         }
     }
 

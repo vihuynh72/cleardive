@@ -64,7 +64,7 @@ import Testing
     @Test func isUsedByVoiceToo() {
         drawer.open()
         say("Open the model.")
-        #expect(names == ["Sonnet 5.6", "Sonnet 5.5", "Haiku 5.5", "Opus 5.6", "Fable 5.2", "Claude API", "OpenAI", "-", "Another server"])
+        #expect(names == ["Sonnet 5.6", "Sonnet 5.5", "Haiku 5.5", "Opus 5.6", "Fable 5.2", "-", "For hard parts", "Add a model"])
         say("Okay, Opus 5.6")
         #expect(drawer.engines.chosen.name == "Opus 5.6")
         say("go back")
@@ -88,7 +88,7 @@ import Testing
     @Test func aQuestionSwitchesNothing() {
         drawer.open()
         for (page, questions) in [("voice", ["do you keep recordings for three days", "are you listening for clear dive", "check how it hears me"]),
-                                  ("about me", ["Does Claude Code know it too?"]), ("model", ["another serve", "open a I"])] {
+                                  ("about me", ["Does Claude Code know it too?"]), ("model", ["add a mode", "open a I"])] {
             say(page)
             for words in questions { #expect(drawer.act(named: words, isLoose: true) == nil, "\(words)") }
             drawer.back()

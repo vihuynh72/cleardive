@@ -81,17 +81,39 @@ What you dictate stays on your Mac. The corrections are made by the model that c
 You choose the model in the menu, or you just say it: "switch to Haiku", "use Opus". The next request goes to the new one.
 
 - **Your Claude plan:** Sonnet 5.6 to start with, or Sonnet 5.5, Haiku 5.5, Opus 5.6 or Fable 5.2.
-- **With a key:** the same models through the Claude API, three from OpenAI, and any other server that speaks OpenAI's chat completions. These cost what the provider asks. The key stays in the keychain of your Mac.
+- **With a key:** the same models through the Claude API, three from OpenAI, and nearly everything that the providers below have. These cost what the provider asks.
 - **On this Mac:** what Ollama and LM Studio have, as long as it can see pictures.
 
-On your Claude plan, it asks Opus 5.6 in the background when something takes thought, such as a scene in Blender or a page of writing, and goes on meanwhile with what is clear.
+To plug in your own:
+
+1. In the menu, open "Model" and press "Add a model".
+2. Paste a key. Clear Dive sees whose it is, or asks you, and shows the models that the key can use. The quick one to begin with stands first.
+3. Click one. It is tried with a small made-up screen, and you read how quick it is: "Works, 0.9 s for a step".
+4. Switch on "May see my screen", or it works from the names of the buttons and fields alone. A model that cannot see pictures always does.
+5. For a server of your own, press "Choose a provider" and "My own server". It has to speak OpenAI's chat completions, over https unless it runs on your Mac.
+
+| Provider | Its keys begin with | Where you get one |
+|---|---|---|
+| OpenRouter | `sk-or-` | openrouter.ai/keys |
+| Google Gemini | `AIza`, `AQ.` | aistudio.google.com/apikey |
+| Groq | `gsk_` | console.groq.com/keys |
+| Claude API | `sk-ant-` | platform.claude.com |
+| OpenAI | `sk-proj-`, `sk-svcacct-` | platform.openai.com/api-keys |
+| xAI | `xai-` | console.x.ai |
+| Together | `tgp_v1_` | api.together.ai |
+| Fireworks | `fw_` | app.fireworks.ai |
+| Cerebras | `csk-` | cloud.cerebras.ai |
+| Mistral, DeepSeek, Moonshot | nothing of their own, so you choose | console.mistral.ai, platform.deepseek.com, platform.kimi.ai |
+
+When something takes thought, such as a scene in Blender or a page of writing, it asks a model in the background and goes on meanwhile with what is clear. On your Claude plan that is Opus 5.6, and otherwise the model that you have chosen. "For hard parts", on the same page, takes another one. Looking things up in your notes, calendar and meetings needs Claude Code and a model of your Claude plan.
 
 ## What leaves your Mac
 
 - Your Mac turns speech into text itself. No sound leaves it, and none is kept, unless you turn on "Keep recordings for 3 days" under "Voice" in the menu. Then your sentences stay in a folder on this Mac for that long, so that you can check what was misheard.
 - In a call, or while another app records, it listens for one request at a time: the microphone closes after each, and what you say to the others goes nowhere. Then it takes another click, or "Clear Dive". It never speaks into a call.
 - While it listens for "Clear Dive", the microphone is on, and macOS shows its orange dot. Only the last two seconds are kept, in memory, and nothing leaves this Mac or is written down. It stops while the screen is locked.
-- For a request that goes to a model, whoever runs that model gets your words, a picture of the screen, the names of the buttons, links and fields in the window in front with what the fields hold, the text that is selected, how full the battery and the disk are, the names of your apps and which are open, the words from "My words", and how your last jobs stand. When you ask about what is written there, the text of the whole page or document goes along too. That is Anthropic to start with, and nobody when the model runs on your Mac. A server that you add gets no picture, no selected text, no page, no open apps and no earlier answers until you allow it in the menu. For a known command nobody gets anything.
+- For a request that goes to a model, whoever runs that model gets your words, a picture of the screen, the names of the buttons, links and fields in the window in front with what the fields hold, the text that is selected, how full the battery and the disk are, the names of your apps and which are open, the words from "My words", and how your last jobs stand. When you ask about what is written there, the text of the whole page or document goes along too. That is Anthropic to start with, and nobody when the model runs on your Mac. A server that you add gets no picture, no selected text, no page, no open apps and no earlier answers until you allow it in the menu. A model that you pick for hard parts is asked only while it may see your screen. For a known command nobody gets anything.
+- When you add a key, it goes to its provider and into the keychain of your Mac, and nowhere else. Most providers do not say what their models can do, so Clear Dive reads the public list of openrouter.ai then, without your key.
 - For work that goes on by itself, Anthropic gets what the session reads in the copy of the project, as when you use Claude Code yourself.
 - The page "About me" goes along with every request, to whoever runs the model, and so do your requests of the last hour with how they ended, so that you can say "and two days later?".
 - What is looked up for you is read by Claude, whatever model you have chosen, and only on your Claude plan. With each such question it gets a list of your projects with their folders, what was committed there in the last week, and the titles of the notes that Claude Code has taken.

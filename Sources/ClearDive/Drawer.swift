@@ -8,7 +8,7 @@ import SwiftUI
 @MainActor
 final class Drawer: ObservableObject {
     /// A job by its folder, and a request by its place in the list.
-    enum Page: Equatable { case home, today, request(Int), jobs, job(URL), model, voice, patience, microphone, words, about, phrases }
+    enum Page: Equatable { case home, today, request(Int), jobs, job(URL), model, providers, newcomers, trial, thinkers, voice, patience, microphone, words, about, phrases }
 
     /// What stands on a page. Whoever draws it and whoever hears its words read the same.
     enum Item {
@@ -42,7 +42,7 @@ final class Drawer: ObservableObject {
     }
 
     /// What its lines call.
-    struct Acts { var checkVoice = {}, doze = {}, stayOn = {}, setUp = {}; var askForKey: (_ provider: String?) -> Void = { _ in }; var focus = {}; var isFocused = { false } }
+    struct Acts { var checkVoice = {}, doze = {}, stayOn = {}, setUp = {}; var ask: (_ thing: String, _ answers: [String], _ why: String, _ isSecret: Bool, _ use: @escaping (String) throws -> Void) -> Void = { _, _, _, _, _ in }; var focus = {}; var isFocused = { false } }
 
     /// The way to the page that is on show. Empty while it is closed.
     @Published private(set) var way: [Page] = []
@@ -51,6 +51,8 @@ final class Drawer: ObservableObject {
     /// What was asked for today, the newest first, and whether everything is allowed. Both are looked up when it opens.
     private(set) var requests: [PastRequest] = [], isAllowed = true
     var acts = Acts()
+    /// What somebody adds at the moment, and a key that does not tell whose it is.
+    var newcomer: Newcomer?, unclear = ""
 
     let notch: NotchModel, engines: Engines, jobs: Jobs, about: AboutMe, words: Words, defaults: UserDefaults
     private let setup: SetupGuide, log: WorkLog, isReady: () -> Bool
@@ -99,7 +101,7 @@ final class Drawer: ObservableObject {
     func close() {
         outside.map(NSEvent.removeMonitor)
         outside = nil
-        way = []
+        (way, newcomer, unclear) = ([], nil, "")
         notch.holdsDrawer = false
     }
 
@@ -174,6 +176,10 @@ final class Drawer: ObservableObject {
         case .jobs: allJobs
         case .job(let folder): jobs.runners.first { $0.folder == folder }.map(sheet) ?? Sheet()
         case .model: models
+        case .providers: providers
+        case .newcomers: newcomers
+        case .trial: trial
+        case .thinkers: thinkers
         case .voice: voice
         case .patience: lengths
         case .microphone: microphones
@@ -282,16 +288,17 @@ final class Drawer: ObservableObject {
                 .choice(engine.name, isChosen: engine == self.engines.chosen) { self.change { try? self.engines.choose(engine) } }
             }
         }
-        if engines.chosen.kind == .server, !engines.chosen.isOnThisMac {
-            sheet.bottom.append(.row("eye", "May see my screen", end: .isOn(engines.maySeeScreen)) { self.change(self.engines.toggleSight) })
-        }
+        for app in engines.idle { sheet.list.append(.text("\(app) runs, but none of its models can see pictures")) }
         // There can be many of them too.
-        sheet.list.append(.heading("Keys"))
-        for name in Set(engines.providers + ["Claude API", "OpenAI"]).sorted() {
-            sheet.list.append(engines.providers.contains(name) ? .row("key", name, value: "remove the key") { self.change { self.engines.removeKey(for: name) } }
-                : .row("key", name, value: "add a key") { self.leave { self.acts.askForKey(name) } })
+        if !engines.providers.isEmpty { sheet.list.append(.heading("Keys")) }
+        for id in engines.providers {
+            let name = Provider.all.first { $0.id == id }?.name ?? id
+            sheet.list.append(.row("key", name, value: "remove the key") { self.change { self.engines.removeKey(for: id) } })
         }
-        sheet.bottom.append(.row("plus", "Another server") { self.leave { self.acts.askForKey(nil) } })
+        if engines.chosen.kind != .claudePlan { sheet.bottom.append(.text("Looking things up in your notes, calendar and meetings needs Claude Code and a model of your Claude plan")) }
+        if engines.chosen.kind == .server, !engines.chosen.isOnThisMac { sheet.bottom.append(sight) }
+        sheet.bottom.append(.row("brain", "For hard parts", value: engines.thinker.name, end: .page) { self.go(to: .thinkers) })
+        sheet.bottom.append(.row("plus", "Add a model") { self.askForKey() })
         return sheet
     }
 
