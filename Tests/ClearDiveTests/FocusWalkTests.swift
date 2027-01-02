@@ -40,6 +40,13 @@ import Testing
         // The notch has said what it had to say by then.
         #expect(curtain == sees, "\(place.label) at \(times)")
     }
+    /// Looks again and again, for three seconds, because the model takes a moment to say whether a page belongs to the work.
+    func look(until isSo: () -> Bool) async {
+        for _ in 0..<150 where !isSo() {
+            await stage.conversation.focus.step()
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+    }
     var menu: String { stage.conversation.focus.standing ?? "off" }
 }
 
@@ -97,16 +104,17 @@ import Testing
     }
 
     @Test func aLectureAndTheNextVideo() async {
-        let walk = Walk("e", PretendModel { $0.contains("Graphs") ? "yes" : "no" })
+        let walk = Walk("e", PretendModel(thinking: .milliseconds(400)) { $0.contains("Graphs") ? "yes" : "no" })
         await walk.click()
         await walk.say("my algorithms class", sees: "listens: Focus: your algorithms class")
         await walk.go(to: Walk.essay, at: 0)
         func video(_ title: String) -> Focus.Place { .init(app: "com.apple.Safari", name: "Safari", title: title, address: "https://youtube.com/watch") }
         await walk.go(to: video("Graphs, lecture 4"), at: 10)
-        await walk.stage.wait()
+        await walk.look { walk.desk.home?.title == "Graphs, lecture 4" }
         await walk.go(to: video("Graphs, lecture 4"), at: 12, 3000)
         await walk.go(to: video("Cats"), at: 3010)
-        await walk.stage.wait()
+        walk.stage.time = 3014
+        await walk.look { walk.desk.isCovered }
         await walk.go(to: video("Cats"), at: 3014, sees: "curtain: Back to your algorithms class / You are on YouTube / Back 5")
         await walk.step("press Back", sees: "") { walk.desk.shown?.back() }
         #expect(walk.desk.front?.title == "Graphs, lecture 4")
