@@ -63,7 +63,7 @@ public actor Pilot {
     /// The question that waits for an answer, and how often the screen has changed during one for the hands without an end to it.
     private var question: Turn?, tries = 0, isHandled = false
     /// `longest` is how many looks one conversation has at most.
-    private let longest: Int
+    private let team: Team, longest: Int
     /// How many looks there were, after how many of them something was done, how many this conversation has had, and what it has noted for
     /// the next one.
     private var looks = 0, busy = 0, age = 0, notes: [String] = []
@@ -71,6 +71,8 @@ public actor Pilot {
     private var silence: ContinuousClock.Instant?, isSilent = false, broken = 0
     /// Every step in words, those since the last look as they were written, and what was done where before.
     private var done: [String] = [], moves: [String] = [], rounds: [Round] = []
+    /// How often it was told in a row that something is missing, how often in all, and what that was.
+    private var refused = 0, refusals = 0, missed: [String] = []
     /// It went round in circles and was told so, and then it did it again.
     private var circled: Int?, isLast = false
     private struct Round { let scene: Scene, moves: [String], texts: [Control] }
@@ -94,10 +96,10 @@ public actor Pilot {
 
     public init(desk: any Desk, source: any DriverSource, background: String = Prompt.start(names: []),
                 notice: Duration = .milliseconds(600), patience: Duration = .milliseconds(150), pause: Duration = .seconds(1),
-                longest: Int = 80, ask: @escaping Ask = { _, _, _ in throw DriverError.missing("There is nobody to ask.") },
+                team: Team = Team(), longest: Int = 80, ask: @escaping Ask = { _, _, _ in throw DriverError.missing("There is nobody to ask.") },
                 recall: @escaping Recall = { _, _ in [] },
                 tell: @escaping @Sendable (Event) -> Void) {
-        (self.desk, self.source, self.background, self.longest) = (desk, source, background, longest)
+        (self.desk, self.source, self.background, self.team, self.longest) = (desk, source, background, team, longest)
         (self.notice, self.patience, self.pause, self.ask, self.recall, self.tell) = (notice, patience, pause, ask, recall, tell)
     }
 
@@ -177,6 +179,7 @@ public actor Pilot {
         for number in 1...600 {
             try Task.checkCancellation()
             looks = number
+            if busy == 5 { getReadyToCheck() }
             tell(.looking(number))
             if !standing.isEmpty { try await waitForTheServer() }
             let scene = try await see(), place = "In front: \(scene.title)"
@@ -319,6 +322,8 @@ public actor Pilot {
 
     // MARK: - What is long
 
+    private func getReadyToCheck() { Task { await team.judge?.warmUp() } }
+
     /// An answer takes half as long again after 150 looks, and so another conversation goes on before that. The last one writes down first
     /// what has to be known.
     private func handOver() {
@@ -350,6 +355,18 @@ public actor Pilot {
         (circled, rounds) = (looks, [])
         news.append(.told(what + (isLast ? "So this ends here. Write only done, with what is done and what is not."
             : "It does not work like that. Take another way. When something only takes its time, write nothing but look.")))
+    }
+
+    /// What is missing in the eyes of somebody else. Nil when nothing is, or nobody says so in time. Short work is not checked.
+    private func missing(at end: String) async throws -> String? {
+        guard busy > 6 else { return nil }
+        let answer = await team.judge(Prompt.check(end, said: said, done: done, before: missed), within: pause * 3)
+        try Task.checkCancellation()
+        guard let answer, answer.lowercased().contains("missing:") else { return nil }
+        missed.append(answer)
+        // For the next time.
+        getReadyToCheck()
+        return "Somebody else has checked that. \(answer) Do it now, or bring into view that it is done, and say done as short as always. What was sent, paid or ordered is never done again."
     }
 
     /// Goes on by itself once the window or the page is another one, and stays so for a moment. What is typed into a field does not count.
@@ -529,10 +546,18 @@ public actor Pilot {
                 return .look
             }
             // Twice at most, because what it waits for can take hours, or never come.
-            if early < 2, let early = Early(text, for: said.last ?? "") {
+            let early = Early(text, for: said.last ?? "")
+            if self.early < 2, let early, early != .left {
                 self.early += 1
                 isUnderway = early == .begun
                 news.append(.failed(line.text, why: early.rawValue))
+                return .look
+            }
+            // Nobody can confirm what was just sent when the page does not, and whoever has to might send it again.
+            let isLeft = early == .left && !(isSent && text.contains("confirmed"))
+            if refused < 3, refusals < 12, let why = isLeft ? early?.rawValue : try await missing(at: text) {
+                (refused, refusals) = (refused + 1, refusals + 1)
+                news.append(.failed(line.text, why: why))
                 return .look
             }
             return end(with: .finished(text))
@@ -579,7 +604,7 @@ public actor Pilot {
             news.append(.carriedOut(line.text))
             done.append(Prompt.withoutSecrets(summary))
             // Whoever only looks around gets no further with it.
-            if step.changes { tries = 0 }
+            if step.changes { (refused, tries) = (0, 0) }
             switch step { case .open, .save: plan.isOutdated = true; default: break }
         }
         return nil
