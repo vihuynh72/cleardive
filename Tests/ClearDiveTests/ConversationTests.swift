@@ -219,9 +219,9 @@ final class PretendModel: DriverSource, Driver {
         escape?()
     }
 
-    /// Whether it becomes true within three seconds.
+    /// Whether it becomes true within twenty seconds. Sound is played faster than it was said, so a slow machine is far behind with hearing it.
     func soon(_ isTrue: () -> Bool) async -> Bool {
-        for _ in 0..<600 where !isTrue() { try? await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0..<4000 where !isTrue() { try? await Task.sleep(for: .milliseconds(5)) }
         return isTrue()
     }
 
