@@ -125,8 +125,10 @@ public struct StepReader: Sendable {
         case "dictate" where text.isEmpty: return .dictate
         case "heard" where !text.isEmpty: return .heard(text)
         case "learn" where !text.isEmpty: return .learn(withoutStop(text))
-        case "think" where !text.isEmpty: return .consult(.thinker, text)
+        case "think" where text.lowercased().hasPrefix("hard "): return .consult(.thinker(.high), String(text.dropFirst(5)))
+        case "think" where !text.isEmpty: return .consult(.thinker(), text)
         case "hands" where !text.isEmpty: return .hands(text)
+        case "level": return Level(text).map { .level($0) }
         case "note" where !text.isEmpty: return .note(text)
         case "find" where !text.isEmpty: return .consult(.finder, text)
         case "weather" where !text.isEmpty, "rate" where !text.isEmpty: return .consult(.almanac, "\(verb.lowercased()) \(withoutStop(text))")

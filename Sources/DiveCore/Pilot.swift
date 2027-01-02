@@ -14,6 +14,8 @@ public actor Pilot {
         case saying(String)
         /// The person has the Mac. `isAsked` when macOS has a question for them.
         case steppedBack(isAsked: Bool = false)
+        /// How hard it is, as far as that is known by now.
+        case judged(Level)
         /// With the likely answers.
         case asking(String, [String])
         /// A name to remember from now on.
@@ -64,6 +66,9 @@ public actor Pilot {
     private var question: Turn?, tries = 0, isHandled = false
     /// `longest` is how many looks one conversation has at most.
     private let team: Team, longest: Int
+    private var level = Level.simple, planned: [String] = []
+    /// What the strongest model has planned, and whether it is at it.
+    private var plan: String?, planning: Task<Void, Never>?
     /// How many looks there were, after how many of them something was done, how many this conversation has had, and what it has noted for
     /// the next one.
     private var looks = 0, busy = 0, age = 0, notes: [String] = []
@@ -71,8 +76,8 @@ public actor Pilot {
     private var silence: ContinuousClock.Instant?, isSilent = false, broken = 0
     /// Every step in words, those since the last look as they were written, and what was done where before.
     private var done: [String] = [], moves: [String] = [], rounds: [Round] = []
-    /// How often it was told in a row that something is missing, how often in all, and what that was.
-    private var refused = 0, refusals = 0, missed: [String] = []
+    /// How often it was told in a row that something is missing, how often in all, and how often a stronger model was asked because of trouble.
+    private var refused = 0, refusals = 0, helped = 0, missed: [String] = []
     /// It went round in circles and was told so, and then it did it again.
     private var circled: Int?, isLast = false
     private struct Round { let scene: Scene, moves: [String], texts: [Control] }
@@ -128,6 +133,7 @@ public actor Pilot {
         lookUp(request)
         defer {
             isOver = true
+            planning?.cancel()
             for question in asked { question.work.cancel() }
         }
         defer { driver?.end() }
@@ -242,12 +248,16 @@ public actor Pilot {
                 tell(.doing(asked[0].isWriting ? Step.writing : asked[0].question.summary(in: scene), careful: false))
                 await wait(orAnswer: true)
                 idle = 0
+            case .look where news.isEmpty && planning != nil && level == .severe:
+                tell(.doing(Step.thinking, careful: false))
+                await wait(orAnswer: true)
             case .look:
-                if await goesRound(at: scene) { warn() }
+                if await goesRound(at: scene) { warn(at: scene) }
                 let isStuck = answers.isEmpty && !isReading && !news.contains { if case .carriedOut = $0 { true } else { false } }
                 idle = isStuck ? idle + 1 : 0
-                guard idle < 7 else { return tell(.failed("I am not getting any further.")) }
-                // Something may be loading, and whoever sees the same again knows no more than before. Half a minute in all.
+                guard idle < (level > .medium ? 10 : 7) else { return tell(.failed("I am not getting any further.")) }
+                if idle == 6, level > .medium { getHelp("Nothing that it does changes anything here.", at: scene) }
+                // Something may be loading, and whoever sees the same again knows no more than before. Half a minute in all, and some minutes for what is hard.
                 if idle > 1, news.isEmpty { try await waitForChange(of: scene, upTo: pause * (1 << (idle - 2))) }
             case .person:
                 await stepBack()
@@ -312,6 +322,15 @@ public actor Pilot {
         let plan = isAtTheRequest ? said.last.flatMap { ByName.plan(for: $0, in: scene) } : nil
         clear = plan?.isClear ?? false
         if let plan { return AsyncThrowingStream { $0.yield(plan.steps); $0.finish() } }
+        // New words belong into the plan, but "yes" does not.
+        if question != nil, said.last!.words < 5, !planned.isEmpty { planned = said }
+        // It takes longer than it looked.
+        if busy > 8 { rise(to: .hard) }
+        // Of what is only hard, more gets done with a plan only when it takes long.
+        if level == .severe || busy > 8, planned != said {
+            planned = said
+            makePlan(at: scene)
+        }
         handOver()
         if driver == nil { driver = try await source.next() }
         age += 1
@@ -320,9 +339,49 @@ public actor Pilot {
         return driver!.look(message, picture: scene.picture?.jpeg)
     }
 
-    // MARK: - What is long
+    // MARK: - What is hard, and what is long
+
+    /// It only goes up. New words, or a higher level, take a new plan.
+    private func rise(to new: Level) {
+        guard new > level else { return }
+        (level, planned) = (new, [])
+        if level > .medium { getReadyToCheck() }
+        tell(.judged(level))
+    }
+
+    /// The strongest model writes down the parts and how each is proven, while the work goes on. A new plan is made from the old one.
+    private func makePlan(at scene: Scene) {
+        // Who is asked for the whole text already knows the way too.
+        guard let planner = team.advisers[level == .severe ? .xhigh : .high], level == .severe || !asked.contains(where: { $0.question.isSameHelper(as: .consult(.thinker(), "")) }) else { return }
+        if level == .severe, plan == nil {
+            news.append(.told("A mistake is expensive here. A stronger model is writing the plan. Until you have it, only open and read, and change nothing. That a page says it has saved something proves nothing: open it again and look."))
+        }
+        planning?.cancel()
+        planning = Task { [said, page, known, plan, level] in
+            let before = [("What was done so far?", done.joined(separator: "\n")), ("The plan so far?", plan ?? "")].filter { !$1.isEmpty }.map { ($0, Answer($1)) }
+            let question = background + Prompt.question(Prompt.plan(isSevere: level == .severe), said: said, found: found + before, noted: known, text: page, at: scene)
+            var text = ""
+            if let driver = try? await planner.next() {
+                do { for try await piece in driver.look(question, picture: scene.picture?.jpeg) { text += piece } } catch { text = "" }
+                driver.end()
+            }
+            guard !Task.isCancelled else { return }
+            planning = nil
+            if !text.isEmpty { self.plan = text }
+            answers.append(text.isEmpty ? .told("There is no plan. Go on without one.") : .plan(text))
+            wake()
+        }
+    }
 
     private func getReadyToCheck() { Task { await team.judge?.warmUp() } }
+
+    /// When nothing helps, the strongest model is asked before the work is given up.
+    private func getHelp(_ trouble: String, at scene: Scene) {
+        let question = "\(trouble) What is another way?", step = Step.consult(.thinker(.xhigh), question)
+        guard helped < 2, team.advisers[.xhigh] != nil, !asked.contains(where: { $0.question.isSameHelper(as: step) }) else { return }
+        (helped, level) = (helped + 1, max(level, .hard))
+        consult(.thinker(.xhigh), question, step, at: scene)
+    }
 
     /// An answer takes half as long again after 150 looks, and so another conversation goes on before that. The last one writes down first
     /// what has to be known.
@@ -334,8 +393,8 @@ public actor Pilot {
     /// The next look goes to somebody new, with all that is known.
     private func beginAgain() {
         driver?.end()
-        news = [.takenOver(notes: notes, done: done.suffix(60))] + found.suffix(3).map { .answered($0, $1) } + said.map { .said($0) }
-            + news.filter { if case .said = $0 { false } else { true } }
+        news = [.takenOver(notes: notes, done: done.suffix(60))] + (plan.map { [.plan($0)] } ?? []) + found.suffix(3).map { .answered($0, $1) } + said.map { .said($0) }
+            + news.filter { if case .said = $0 { false } else if case .plan = $0 { false } else { true } }
         (driver, isIntroduced, age, notes) = (nil, false, 0, [])
     }
 
@@ -348,19 +407,22 @@ public actor Pilot {
         return same.dropFirst().contains { $0.texts == texts }
     }
 
-    private func warn() {
+    private func warn(at scene: Scene) {
         let what = "Three times now you did this on a screen that looks the same: \(moves.joined(separator: "; ")). "
         // Much later it is about something else.
         isLast = circled.map { looks - $0 < 40 } ?? false
         (circled, rounds) = (looks, [])
         news.append(.told(what + (isLast ? "So this ends here. Write only done, with what is done and what is not."
             : "It does not work like that. Take another way. When something only takes its time, write nothing but look.")))
+        if !isLast { getHelp(what, at: scene) }
     }
 
     /// What is missing in the eyes of somebody else. Nil when nothing is, or nobody says so in time. Short work is not checked.
     private func missing(at end: String) async throws -> String? {
-        guard busy > 6 else { return nil }
-        let answer = await team.judge(Prompt.check(end, said: said, done: done, before: missed), within: pause * 3)
+        guard busy > 6 || level > .medium else { return nil }
+        // How each part is proven only matters where a mistake is expensive.
+        let parts = level == .severe ? plan : plan?.replacing(#/\|.*/#, with: "")
+        let answer = await team.judge(Prompt.check(end, said: said, done: done, plan: parts, before: missed), within: pause * 3)
         try Task.checkCancellation()
         guard let answer, answer.lowercased().contains("missing:") else { return nil }
         missed.append(answer)
@@ -533,6 +595,7 @@ public actor Pilot {
         case .learn(let name): tell(.learned(name))
         case .remember(let fact): tell(.remembered(fact, said: said.joined(separator: " ")))
         case .dictate: tell(.dictates)
+        case .level(let level): rise(to: level)
         case .note(let text): notes.append(text)
         case .hands(let what): return .hands(what)
         case .ask(let question, let answers): return .question(question, answers)
@@ -558,6 +621,7 @@ public actor Pilot {
             if refused < 3, refusals < 12, let why = isLeft ? early?.rawValue : try await missing(at: text) {
                 (refused, refusals) = (refused + 1, refusals + 1)
                 news.append(.failed(line.text, why: why))
+                if refused == 2 { getHelp("It said \"\(text)\", and it was told: \(why)", at: plan.scene) }
                 return .look
             }
             return end(with: .finished(text))
@@ -580,6 +644,13 @@ public actor Pilot {
             }
             let summary = step.summary(in: plan.scene)
             let isCareful = plan.careful != nil
+            if isCareful, level == .severe, self.plan == nil, planning != nil || planned.isEmpty && team.advisers[.xhigh] != nil {
+                tell(.doing(Step.thinking, careful: false))
+                await wait(forPlan: true)
+                try Task.checkCancellation()
+                news.append(.failed(line.text, why: "The plan comes first. Do this when you have it, and it fits."))
+                return .look
+            }
             tell(.doing(plan.careful.flatMap { $0.isEmpty ? nil : $0 } ?? summary, careful: isCareful))
             var before: [Control] = []
             if isCareful {
@@ -636,13 +707,14 @@ public actor Pilot {
 
     /// The answer comes with the next look after it has arrived. Meanwhile the work goes on.
     private func consult(_ helper: Step.Helper, _ question: String, _ step: Step, at scene: Scene) {
+        let helper = if case .thinker(let effort) = helper { Step.Helper.thinker(max(effort, Effort(for: question, at: level))) } else { helper }
         asked.append((step, Task { [said, found, page, known] in
             var written = "", answer: Answer
             do {
                 let noted = helper == .finder ? await recall("\(question) \(said.joined(separator: " "))", true) : known
                 // That is a question to a website, which may not learn anything else.
                 let message = helper == .almanac ? question : background + Prompt.question(question, said: said, found: found, noted: noted, text: page, at: scene)
-                for try await piece in try await ask(helper, message, helper == .thinker ? scene.picture?.jpeg : nil) {
+                for try await piece in try await ask(helper, message, helper.sees ? scene.picture?.jpeg : nil) {
                     let hadText = written.contains("\n<<<")
                     written += piece
                     guard !hadText, let mark = written.range(of: "\n<<<") else { continue }
@@ -670,8 +742,8 @@ public actor Pilot {
 
     /// Until the person says something, or, with `orAnswer`, a helper does. Who compares the weather in two cities needs both answers,
     /// and the second one is there a moment after the first.
-    private func wait(orAnswer: Bool = false) async {
-        while words == nil, !isHandled, !(orAnswer && !answers.isEmpty && !asked.contains { $0.question.isSameHelper(as: .consult(.almanac, "")) }), !Task.isCancelled {
+    private func wait(orAnswer: Bool = false, forPlan: Bool = false) async {
+        while words == nil, !isHandled, !(forPlan && (plan != nil || planning == nil)), !(orAnswer && !answers.isEmpty && !asked.contains { $0.question.isSameHelper(as: .consult(.almanac, "")) }), !Task.isCancelled {
             await withTaskCancellationHandler {
                 await withCheckedContinuation { waiting = $0 }
             } onCancel: {
@@ -688,7 +760,7 @@ public actor Pilot {
 
 private extension Step {
     func isSameHelper(as other: Step) -> Bool {
-        if case .consult(let mine, _) = self, case .consult(let theirs, _) = other { mine == theirs } else { false }
+        if case .consult(let mine, _) = self, case .consult(let theirs, _) = other { mine == theirs || mine.sees && theirs.sees } else { false }
     }
 
     /// Whether it clicks something that has a name.

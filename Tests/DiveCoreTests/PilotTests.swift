@@ -836,18 +836,18 @@ private final class ScriptedModel: DriverSource, Driver {
     }
 
     /// What somebody else finds missing is done, and whoever says nothing or always no does not hold it up.
-    @Test(arguments: [(["missing: the test", "finished"], 2), (["finished"], 1), ([], 1), (["missing: a", "missing: b", "missing: c", "missing: d"], 4)])
-    func somebodyElseChecks(answers: [String], asked: Int) async {
-        let judge = script(answers), model = script(Array(repeating: "click #1\nlook", count: 7) + ["done Deployed", "done Tested", "done Tested", "done Tested"])
+    @Test(arguments: [("level hard\n", ["missing: the test", "finished"], 2), ("level hard\n", ["finished"], 1), ("level severe\n", [], 1), ("level hard\n", ["missing: a", "missing: b", "missing: c", "missing: d"], 4), ("", ["missing: a"], 1)])
+    func somebodyElseChecks(level: String, answers: [String], asked: Int) async {
+        let judge = script(answers), model = script([level + "done Deployed", "done Tested", "done Tested", "done Tested"])
         await pilot(PretendDesk(), model, Team(judge: judge)).run("deploy it and test it")
-        #expect(model.asked.withLock { $0.count } == asked + 7 && events.last == .finished(asked == 1 ? "Deployed" : "Tested"))
-        #expect(asked == 1 || model.asked.withLock { $0[8] }.contains("Reason: Somebody else has checked that. missing: "))
-        #expect(judge.last.contains("The person said: deploy it and test it") && judge.last.contains("It says at the end: "))
+        #expect(model.asked.withLock { $0.count } == asked && events.last == .finished(asked == 1 ? "Deployed" : "Tested"))
+        #expect(asked == 1 || model.asked.withLock { $0[1] }.contains("Reason: Somebody else has checked that. missing: "))
+        #expect(level.isEmpty ? judge.asked.withLock { $0.isEmpty } : judge.last.contains("The person said: deploy it and test it") && judge.last.contains("It says at the end: "))
     }
 
     @Test func aCheckThatHangsCountsAsGood() async {
         let judge = ScriptedModel("missing: all", thinking: .seconds(60)), start = ContinuousClock.now
-        await pilot(PretendDesk(), script(Array(repeating: "click #1\nlook", count: 7) + ["done Deployed"]), Team(judge: judge)).run("deploy it")
+        await pilot(PretendDesk(), script(["level hard\ndone Deployed"]), Team(judge: judge)).run("deploy it")
         #expect(events.last == .finished("Deployed") && .now - start < .seconds(20))
     }
 
@@ -869,17 +869,48 @@ private final class ScriptedModel: DriverSource, Driver {
         #expect(model.last.hasSuffix("The person said: never mind") && events.last == .finished("Left it"))
     }
 
-    /// In a circle, in the hands of the person, while somebody checks, and while another conversation takes over.
-    @Test(arguments: 0..<4) func aStopEndsAllOfIt(moment: Int) async throws {
-        let slow = ScriptedModel("finished", thinking: .seconds(60)), desk = PretendDesk(isFrozen: moment == 0)
-        let model = script([Array(repeating: "key cmd+c\nlook", count: 50), ["hands Sign in"], Array(repeating: "click #1\nlook", count: 7) + ["done Ok"], Array(repeating: "click #1\nlook", count: 4) + ["note Four"]][moment], thinking: .milliseconds(30))
-        let team = [Team(), Team(), Team(judge: slow), Team()][moment]
-        let pilot = pilot(desk, model, team, longest: moment == 3 ? 4 : 1000), work = Task { await pilot.run("pay all of them") }
+    /// The plan comes while the work goes on, and new words change it. Short work gets none, and long work gets one on the way.
+    @Test func planOnlyForWhatNeedsOne() async throws {
+        let strong = script(["1. Save | it stands there", "1. Save both | they stand there"]), model = script(["level severe\nclick #1\nlook", "ask Which?", "look", "done Saved"], thinking: .milliseconds(60))
+        let pilot = pilot(PretendDesk(), model, Team(judge: script(["finished"]), advisers: [.xhigh: strong]))
+        async let work: Void = pilot.run("save it everywhere")
+        try await soon { events.contains(.asking("Which?", [])) }
+        await pilot.hear("and the other one as well please")
+        await work
+        let asked = model.asked.withLock { $0 }
+        #expect(asked[2].contains("The plan, from the stronger model.") && asked[2].contains("| 1. Save | it stands there\n") && asked[3].contains("| 1. Save both"))
+        #expect(strong.last.contains("The answer to: The plan so far?\n| 1. Save | it stands there") && events.last == .finished("Saved"))
+
+        let idle = script([])
+        await self.pilot(PretendDesk(), script(["click #1\ndone Ok"]), Team(judge: idle, advisers: [.high: idle, .xhigh: idle])).run("save it")
+        #expect(idle.asked.withLock { $0.isEmpty } && events.last == .finished("Ok"))
+
+        let late = script(["1. Save | it stands there"]), long = script(Array(repeating: "click #1\nlook", count: 11) + ["done All"])
+        await self.pilot(PretendDesk(), long, Team(advisers: [.high: late])).run("save them")
+        #expect(late.last.contains("What was done so far?\n| In front: 0\n| Clicking One\n") && events.contains(.judged(.hard)) && long.asked.withLock { !$0[9].contains("The plan, from") && $0[11].contains("The plan, from") || $0[10].contains("The plan, from") })
+    }
+
+    /// Nothing that matters happens before there is a plan.
+    @Test func whatIsSevereWaitsForThePlan() async {
+        let strong = script(["1. Pay | it says so"], thinking: .milliseconds(200)), desk = PretendDesk()
+        let pay = "careful Paying\nclick #2\nlook", model = script(["level severe\nclick #1\n" + pay, pay, pay, "done Paid"])
+        await pilot(desk, model, Team(advisers: [.xhigh: strong])).run("pay all of them")
+        #expect(events.contains(.judged(.severe)) && events.last == .finished("Paid") && desk.done.withLock { $0 } == [.click(.control(1)), .click(.control(2))])
+        #expect(model.asked.withLock { $0.count == 4 && $0[1].contains("The plan comes first.") && $0[2].contains("| 1. Pay | it says so") })
+    }
+
+    /// In a circle, in the hands of the person, while somebody checks or plans, and while another conversation takes over.
+    @Test(arguments: 0..<5) func aStopEndsAllOfIt(moment: Int) async throws {
+        let slow = ScriptedModel("finished", thinking: .seconds(60)), planner = script(["1. Pay"], thinking: .seconds(60)), desk = PretendDesk(isFrozen: moment == 0)
+        let model = script([Array(repeating: "key cmd+c\nlook", count: 50), ["hands Sign in"], ["level hard\ndone Ok"], ["level severe\nlook", "careful Paying\nclick #1\nlook"], Array(repeating: "click #1\nlook", count: 4) + ["note Four"]][moment], thinking: .milliseconds(30))
+        let team = [Team(), Team(), Team(judge: slow), Team(advisers: [.xhigh: planner]), Team()][moment]
+        let pilot = pilot(desk, model, team, longest: 4), work = Task { await pilot.run("pay all of them") }
         try await soon {
             switch moment {
             case 0: model.last.contains("Three times now")
             case 1: events.contains(.asking("Sign in", []))
             case 2: slow.asked.withLock { $0.count } == 1
+            case 3: events.contains(.doing("Thinking it through", careful: false))
             default: model.last.contains("This conversation ends")
             }
         }
@@ -888,11 +919,15 @@ private final class ScriptedModel: DriverSource, Driver {
         await work.value
         let done = desk.done.withLock { $0.count }, asked = model.asked.withLock { $0.count }
         try await Task.sleep(for: .milliseconds(80))
-        #expect(desk.done.withLock { $0.count } == done && model.asked.withLock { $0.count } == asked)
+        #expect(desk.done.withLock { $0.count } == done && model.asked.withLock { $0.count } == asked && (moment != 3 || done == 0))
         #expect(!events.contains { if case .finished = $0 { true } else if case .failed = $0 { true } else { false } })
     }
 
-    @Test func keepsSecretsOut() {
+    @Test func knowsLevelsAndSecrets() {
+        var reader = StepReader()
+        #expect(reader.read("level hard\nthink hard Why?\nthink Why?\n").map(\.step) == [.level(.hard), .consult(.thinker(.high), "Why?"), .consult(.thinker(), "Why?")])
+        #expect(["Hard.", "severe", "so so"].map { Level($0) } == [.hard, .severe, nil])
+        #expect(Effort(for: "Why does it fail?", at: .simple) == .high && Effort(for: "A letter to Sam", at: .medium) == .medium && Effort(for: "A letter to Sam", at: .hard) == .high)
         #expect(Prompt.withoutSecrets("351 872 and sk_live_9aB3xT77, 240 dollars, docs.test/d/1jPu1GoistjUQtZAr-Elp0W") == "(left out) and (left out), 240 dollars, docs.test/d/1jPu1GoistjUQtZAr-Elp0W")
     }
 }

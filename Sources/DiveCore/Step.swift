@@ -10,13 +10,15 @@ public enum Step: Equatable, Sendable {
     }
 
     /// Who answers a question while the work goes on.
-    public enum Helper: Sendable {
-        /// A stronger model that sees the screen too.
-        case thinker
+    public enum Helper: Equatable, Sendable {
+        /// A stronger model that sees the screen too. The model can ask for more thought than the loop would.
+        case thinker(Effort = .medium)
         /// Reads in the person's own notes, mail, calendar and files, and on the web.
         case finder
         /// Knows the weather and the rates of currencies, as in "weather Portland, Maine" and "rate 100 EUR USD".
         case almanac
+
+        var sees: Bool { if case .thinker = self { true } else { false } }
     }
 
     /// `holding` opens a link in a new tab, or adds to what is selected.
@@ -51,6 +53,8 @@ public enum Step: Equatable, Sendable {
     case ask(String, [String])
     /// Only the person can do the next thing, such as Touch ID or a password. What to do.
     case hands(String)
+    /// How hard the request is, in the eyes of the one that begins with it.
+    case level(Level)
     /// What the next conversation has to know, when this one has become too long.
     case note(String)
     /// The request is finished. A few words on the result.

@@ -143,7 +143,7 @@ final class PretendModel: DriverSource, Driver {
         override var maySeeScreen: Bool { maySee }
         /// The first model is the default, and the last one stands for all others.
         override func makeSource(_ engine: Engine) -> any DriverSource { engine.name == "Sonnet 5.6" ? models[0] : models.last! }
-        override func makeAdviser() -> (any DriverSource)? { nil }
+        override func makeAdviser(effort: Effort) -> (any DriverSource)? { nil }
         override func makeFinder() -> Finder? { nil }
         override func makeAgenda() -> Agenda? { nil }
         override func refresh() async -> Bool { false }
